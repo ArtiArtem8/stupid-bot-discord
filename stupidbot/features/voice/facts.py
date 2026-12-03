@@ -1,7 +1,7 @@
 """Immutable facts shared by collection, persistence and timeline reconstruction."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 from math import isfinite
 
@@ -57,6 +57,11 @@ class VoiceStateSnapshot:
             require_aware(self.requested_to_speak_at)
             if self.requested_to_speak is False:
                 raise ValueError("A raised-hand timestamp contradicts a false request")
+            object.__setattr__(
+                self,
+                "requested_to_speak_at",
+                self.requested_to_speak_at.astimezone(UTC),
+            )
             object.__setattr__(self, "requested_to_speak", True)
 
 
@@ -103,10 +108,13 @@ class ObservationGap:
     def __post_init__(self) -> None:
         """Require aware, chronologically ordered gap bounds."""
         require_aware(self.started_at)
+        object.__setattr__(self, "started_at", self.started_at.astimezone(UTC))
         if self.ended_at is not None:
             require_aware(self.ended_at)
-            if self.ended_at < self.started_at:
+            end = self.ended_at.astimezone(UTC)
+            if end < self.started_at:
                 raise ValueError("Gap ends before it starts")
+            object.__setattr__(self, "ended_at", end)
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,7 +136,7 @@ type VoiceFact = (
 
 @dataclass(frozen=True, slots=True)
 class VoiceJournalRecord:
-    """One ordered fact; sequence is process-wide within a unique boot ID."""
+    """One fact with a UTC wall instant and a process-wide boot sequence."""
 
     sequence: int
     boot_id: str
@@ -140,6 +148,7 @@ class VoiceJournalRecord:
     def __post_init__(self) -> None:
         """Require a boot identity, finite clocks and consistent guild scope."""
         require_aware(self.observed_at)
+        object.__setattr__(self, "observed_at", self.observed_at.astimezone(UTC))
         if not isfinite(self.monotonic):
             raise ValueError("Monotonic time must be finite")
         if not self.boot_id or self.sequence < 0:

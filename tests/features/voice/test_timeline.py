@@ -204,6 +204,48 @@ class TestVoiceTimeline(unittest.TestCase):
         self.assertEqual(timeline.gaps[0].reason, GapReason.PROCESS_RESTART)
         self.assertEqual(timeline.gaps[0].started_at, at(10))
 
+    def test_missing_openings_leave_overlapping_epochs_unknown(self) -> None:
+        timeline = build_timeline(
+            [
+                record(100, VoiceSnapshot(())),
+                record(120, VoiceCheckpoint()),
+                record(110, VoiceSnapshot(()), boot="two"),
+                record(130, VoiceSnapshot(()), boot="two"),
+                record(140, VoiceCheckpoint(), boot="two"),
+            ]
+        )
+        self.assertEqual(
+            timeline.coverage,
+            (
+                ObservationInterval(1, at(100), at(110)),
+                ObservationInterval(1, at(130), at(140)),
+            ),
+        )
+        self.assertIn(
+            ObservationGap(at(110), at(130), GapReason.PROCESS_RESTART, 1, False),
+            timeline.gaps,
+        )
+
+    def test_repeated_opening_requires_new_authoritative_state(self) -> None:
+        timeline = build_timeline(
+            [
+                record(0, VoiceLifecycle(), guild=None),
+                record(0, VoiceSnapshot(()), sequence=1),
+                record(10, VoiceCheckpoint()),
+                record(15, VoiceLifecycle(), guild=None),
+                record(16, VoiceSnapshot((), authoritative=False)),
+                record(20, VoiceSnapshot(())),
+                record(30, VoiceCheckpoint()),
+            ]
+        )
+        self.assertEqual(
+            timeline.coverage,
+            (
+                ObservationInterval(1, at(0), at(10)),
+                ObservationInterval(1, at(20), at(30)),
+            ),
+        )
+
     def test_retrospective_loss_invalidates_already_emitted_intervals(self) -> None:
         timeline = build_timeline(
             [

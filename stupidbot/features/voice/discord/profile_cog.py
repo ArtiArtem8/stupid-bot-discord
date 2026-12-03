@@ -66,7 +66,7 @@ _ASSET_TIMEOUT = 5
 
 @dataclass(frozen=True, slots=True)
 class ProfileSnapshot:
-    """An immutable timeline paired with its owner and persisted generation."""
+    """An immutable timeline paired with its owner epoch and analytical version."""
 
     timeline: VoiceTimeline
     epoch: int
@@ -403,7 +403,7 @@ class VoiceProfileCog(GenericBaseCog["StupidBot"]):
             snapshot = await analytics.snapshot(guild_id)
         except AnalyticsUnavailableError as error:
             raise RenderBusyError("Voice analytics is recovering") from error
-        return ProfileSnapshot(snapshot.timeline, self._epoch, snapshot.generation)
+        return ProfileSnapshot(snapshot.timeline, self._epoch, snapshot.version)
 
     async def _prepare(
         self,

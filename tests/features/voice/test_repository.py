@@ -23,7 +23,7 @@ from stupidbot.features.voice.facts import (
 from stupidbot.features.voice.journal import Submission, VoiceJournal
 from stupidbot.features.voice.repository import VoiceRepository
 from stupidbot.features.voice.runtime import VoiceAnalytics
-from stupidbot.features.voice.timeline import build_timeline
+from stupidbot.features.voice.timeline import ObservationInterval, build_timeline
 from stupidbot.storage.database import Database, migrate, open_engine
 from stupidbot.storage.schema import voice_batches
 from tests.features.voice.fixtures import at, human, record
@@ -72,8 +72,14 @@ class TestVoiceRepository(unittest.IsolatedAsyncioTestCase):
         snapshot = await self.store.history()
         restored = snapshot.records
         self.assertEqual(restored, facts)
-        self.assertEqual(build_timeline(restored), build_timeline(facts))
+        timeline = build_timeline(restored)
+        self.assertIn(
+            ObservationGap(at(2), at(4), GapReason.WRITER_OVERFLOW, 1),
+            timeline.gaps,
+        )
+        self.assertEqual(timeline.rooms[0].states, (state,))
         self.assertEqual(await self.store.append("one", facts), revision)
+        self.assertEqual(await self.store.history(), snapshot)
         changed_state = replace(state, self_mute=False)
         changed_snapshot = replace(facts[1], fact=VoiceSnapshot((changed_state,)))
         for change, retry in (
@@ -85,6 +91,31 @@ class TestVoiceRepository(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(ValueError, "different content"):
                     await self.store.append("one", retry)
                 self.assertEqual(await self.store.history(), snapshot)
+
+    async def test_equal_sequence_loss_masks_snapshot_even_if_committed_first(
+        self,
+    ) -> None:
+        gap = ObservationGap(at(5), None, GapReason.WRITE_FAILURE, 1)
+        facts = (
+            record(0, VoiceSnapshot(())),
+            record(5, gap),
+            record(5, VoiceSnapshot(())),
+            record(10, VoiceCheckpoint()),
+            record(15, VoiceSnapshot(())),
+            record(20, VoiceCheckpoint()),
+        )
+        await self.analytics.append("equal-sequence", facts)
+        await self.analytics.start()
+        history = await self.store.history()
+        self.assertEqual(history.records, facts)
+        timeline = (await self.analytics.snapshot(1)).timeline
+        self.assertEqual(
+            timeline.coverage,
+            (
+                ObservationInterval(1, at(0), at(5)),
+                ObservationInterval(1, at(15), at(20)),
+            ),
+        )
 
     async def test_revision_changes_only_for_relevant_guild_and_shared_facts(
         self,

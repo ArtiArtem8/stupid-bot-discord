@@ -2,6 +2,7 @@
 
 import unittest
 from dataclasses import replace
+from fractions import Fraction
 
 from stupidbot.features.voice.facts import (
     GapReason,
@@ -15,6 +16,7 @@ from stupidbot.features.voice.metrics.companions import companions
 from stupidbot.features.voice.metrics.presence import presence
 from stupidbot.features.voice.metrics.xp import VoiceXpPolicy
 from stupidbot.features.voice.timeline import (
+    ObservationInterval,
     RoomInterval,
     VoiceReplayState,
     _split_at_gaps,
@@ -73,6 +75,31 @@ class TestReplayState(unittest.TestCase):
         self.assertEqual(presence(old, 1).total_seconds, 10)
         self.assertEqual(presence(new, 1).total_seconds, 20)
         self.assertEqual(len(new.rooms), 1)
+
+    def test_exact_xp_uses_only_observed_intervals_with_or_without_checkpoints(
+        self,
+    ) -> None:
+        opening = record(0, VoiceSnapshot((human(),)))
+        gap = record(7, ObservationGap(at(2), None, GapReason.WRITE_FAILURE, 1))
+        recovered = record(8, VoiceSnapshot((human(),)))
+        end = record(11, VoiceCheckpoint())
+        expected = (
+            ObservationInterval(1, at(0), at(2)),
+            ObservationInterval(1, at(8), at(11)),
+        )
+        unsplit = build_timeline([opening, gap, recovered, end])
+        split = VoiceReplayState([opening])
+        for fact in (
+            record(1, VoiceCheckpoint()),
+            gap,
+            recovered,
+            record(10, VoiceCheckpoint()),
+            end,
+        ):
+            self.assertTrue(split.apply_many([fact]))
+        for timeline in (unsplit, split.snapshot()):
+            self.assertEqual(timeline.coverage, expected)
+            self.assertEqual(VoiceXpPolicy().calculate(timeline, 1), Fraction(5, 12))
 
     def test_unsafe_batch_is_rejected_before_any_mutation(self) -> None:
         initial = [record(0, VoiceSnapshot((human(),)))]

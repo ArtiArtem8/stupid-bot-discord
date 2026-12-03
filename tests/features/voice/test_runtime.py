@@ -3,16 +3,22 @@
 import asyncio
 import unittest
 from collections.abc import Callable, Sequence
+from dataclasses import replace
+from datetime import UTC, datetime
 from typing import override
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import event, text
 
 from stupidbot.common.asyncio import run_in_thread
 from stupidbot.features.voice import runtime
 from stupidbot.features.voice.facts import (
+    GapReason,
+    ObservationGap,
     VoiceCheckpoint,
     VoiceJournalRecord,
+    VoiceLifecycle,
     VoiceSnapshot,
 )
 from stupidbot.features.voice.journal import VoiceJournal
@@ -23,11 +29,11 @@ from stupidbot.features.voice.repository import (
 )
 from stupidbot.features.voice.runtime import AnalyticsUnavailableError, VoiceAnalytics
 from stupidbot.features.voice.timeline import (
+    ObservationInterval,
     VoiceReplayState,
-    VoiceTimeline,
     build_timeline,
 )
-from tests.features.voice.fixtures import human, record
+from tests.features.voice.fixtures import at, human, record
 from tests.storage.fixtures import temporary_database
 
 
@@ -42,8 +48,68 @@ class TestVoiceAnalytics(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.analytics.close)
         await self.analytics.start()
 
+    async def test_unrelated_wall_inversion_keeps_scoped_coverage(self) -> None:
+        _, database = await temporary_database(self)
+        store = VoiceRepository(database)
+        for boot, wall in (("a", 100), ("b", 200)):
+            await store.append(
+                boot,
+                [
+                    record(wall, VoiceLifecycle(), boot=boot, guild=None, sequence=1),
+                    record(wall, VoiceSnapshot(()), boot=boot, sequence=2),
+                    record(wall + 10, VoiceCheckpoint(), boot=boot, sequence=3),
+                ],
+            )
+        analytics = VoiceAnalytics(store)
+        self.addAsyncCleanup(analytics.close)
+        await analytics.start()
+        expected = (
+            ObservationInterval(1, at(100), at(110)),
+            ObservationInterval(1, at(200), at(210)),
+        )
+        before = await analytics.snapshot(1)
+        self.assertEqual(before.timeline.coverage, expected)
+
+        late = record(50, VoiceSnapshot(()), boot="b", guild=2, sequence=4)
+        await analytics.append("inversion", [replace(late, monotonic=220)])
+        await analytics.start()
+        after = await analytics.snapshot(1)
+        self.assertEqual(after.timeline.coverage, expected)
+        self.assertEqual(after.version, before.version)
+        rebuilt = VoiceAnalytics(store)
+        self.addAsyncCleanup(rebuilt.close)
+        await rebuilt.start()
+        self.assertEqual((await rebuilt.snapshot(1)).timeline, after.timeline)
+
+    async def test_incremental_replay_uses_utc_across_a_clock_fold(self) -> None:
+        _, database = await temporary_database(self)
+        store = VoiceRepository(database)
+        zone = ZoneInfo("America/New_York")
+        first = datetime(2026, 11, 1, 1, 45, tzinfo=zone)
+        second = datetime(2026, 11, 1, 1, 15, tzinfo=zone, fold=1)
+        await store.append(
+            "first", [replace(record(0, VoiceSnapshot(())), observed_at=first)]
+        )
+        analytics = VoiceAnalytics(store)
+        self.addAsyncCleanup(analytics.close)
+        await analytics.start()
+        with patch.object(store, "history", side_effect=AssertionError("Full read")):
+            await analytics.append(
+                "second", [replace(record(1800, VoiceCheckpoint()), observed_at=second)]
+            )
+            tail = await analytics.snapshot(1)
+        self.assertEqual(
+            tail.timeline.coverage,
+            (ObservationInterval(1, first.astimezone(UTC), second.astimezone(UTC)),),
+        )
+        replay = VoiceAnalytics(store)
+        self.addAsyncCleanup(replay.close)
+        await replay.start()
+        self.assertEqual((await replay.snapshot(1)).timeline, tail.timeline)
+
     async def test_fast_append_retry_and_snapshot_do_not_read_history(self) -> None:
         before = await self.analytics.snapshot(1)
+        other = await self.analytics.snapshot(2)
         fact = record(10, VoiceCheckpoint())
         with patch.object(
             self.store, "history", side_effect=AssertionError("Full read")
@@ -51,10 +117,12 @@ class TestVoiceAnalytics(unittest.IsolatedAsyncioTestCase):
             revision = await self.analytics.append("next", [fact])
             self.assertEqual(await self.analytics.append("next", [fact]), revision)
             after = await self.analytics.snapshot(1)
-            self.assertEqual(after.timeline, build_timeline([self.initial, fact]))
-            self.assertEqual(after.generation, revision)
+            self.assertEqual(
+                after.timeline.coverage, (ObservationInterval(1, at(0), at(10)),)
+            )
+            self.assertGreater(after.version, before.version)
             self.assertEqual(before.timeline.rooms, ())
-            self.assertEqual((await self.analytics.snapshot(2)).generation, 0)
+            self.assertEqual(await self.analytics.snapshot(2), other)
         self.assertEqual(len((await self.store.history()).records), 2)
 
     async def test_committed_apply_reports_updating_until_publication(self) -> None:
@@ -73,12 +141,13 @@ class TestVoiceAnalytics(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self.analytics.status, "updating")
             finally:
                 release.set()
-                revision = await writing
+                await writing
 
         self.assertEqual(self.analytics.status, "ready")
         snapshot = await self.analytics.snapshot()
-        self.assertEqual(snapshot.generation, revision)
-        self.assertEqual(snapshot.timeline, build_timeline([self.initial, fact]))
+        self.assertEqual(
+            snapshot.timeline.coverage, (ObservationInterval(1, at(0), at(10)),)
+        )
 
     async def test_failed_recovery_stays_unavailable_during_next_sql_append(
         self,
@@ -135,40 +204,92 @@ class TestVoiceAnalytics(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(statements, [])
 
-    async def test_snapshot_cache_is_scoped_bounded_and_immutable(self) -> None:
+    async def test_scoped_and_global_late_gaps_invalidate_affected_snapshots(
+        self,
+    ) -> None:
         await self.analytics.append(
-            "establish-other", [record(1, VoiceSnapshot(()), guild=2)]
+            "establish-other", [record(0, VoiceSnapshot(()), guild=2, sequence=1)]
         )
         await self.analytics.start()
-        original = VoiceReplayState.snapshot
-        builds: list[int | None] = []
+        await self.analytics.append(
+            "horizon", [record(10, VoiceCheckpoint(), guild=None)]
+        )
+        first = await self.analytics.snapshot(1)
+        second = await self.analytics.snapshot(2)
 
-        def counted(
-            state: VoiceReplayState, guild_id: int | None = None
-        ) -> VoiceTimeline:
-            builds.append(guild_id)
-            return original(state, guild_id)
+        await self.analytics.append(
+            "scoped-loss",
+            [record(12, ObservationGap(at(5), at(7), GapReason.WRITE_FAILURE, 1))],
+        )
+        scoped = await self.analytics.snapshot(1)
+        self.assertGreater(scoped.version, first.version)
+        self.assertEqual(
+            scoped.timeline.coverage, (ObservationInterval(1, at(0), at(5)),)
+        )
+        self.assertEqual(await self.analytics.snapshot(2), second)
 
-        with patch.object(VoiceReplayState, "snapshot", new=counted):
-            first = await self.analytics.snapshot(1)
-            self.assertIs(await self.analytics.snapshot(1), first)
-            await self.analytics.append(
-                "other", [record(10, VoiceCheckpoint(), guild=2)]
+        await self.analytics.append(
+            "shared-loss",
+            [
+                record(
+                    16,
+                    ObservationGap(at(2), at(4), GapReason.WRITE_FAILURE),
+                    guild=None,
+                )
+            ],
+        )
+        rebuilt = VoiceAnalytics(self.store)
+        self.addAsyncCleanup(rebuilt.close)
+        await rebuilt.start()
+        for guild, previous in ((1, scoped), (2, second)):
+            fresh = await self.analytics.snapshot(guild)
+            self.assertGreater(fresh.version, previous.version)
+            self.assertEqual(
+                fresh.timeline.coverage, (ObservationInterval(guild, at(0), at(2)),)
             )
-            self.assertIs(await self.analytics.snapshot(1), first)
-            self.assertEqual(builds, [1])
-            await self.analytics.append("local", [record(20, VoiceCheckpoint())])
-            second = await self.analytics.snapshot(1)
-            self.assertIsNot(second, first)
-            self.assertEqual(first.timeline.rooms, ())
-            await self.analytics.append(
-                "shared", [record(30, VoiceCheckpoint(), guild=None)]
+            self.assertEqual(
+                fresh.timeline,
+                (await rebuilt.snapshot(guild)).timeline,
             )
-            self.assertIsNot(await self.analytics.snapshot(1), second)
-            for guild in range(2, 10):
-                await self.analytics.snapshot(guild)
-            await self.analytics.snapshot(1)
-            self.assertEqual(builds.count(1), 4)
+        self.assertEqual(
+            first.timeline.coverage, (ObservationInterval(1, at(0), at(10)),)
+        )
+
+    async def test_mixed_history_ignores_import_row_order_and_live_backdating(
+        self,
+    ) -> None:
+        _, database = await temporary_database(self)
+        store = VoiceRepository(database)
+        # Import traversed files by scope. B's first SQL ID is older than A's.
+        await store.append(
+            "import:fixture:0",
+            [
+                record(wall + delta, fact, boot=boot)
+                for boot, wall in (("b", 200), ("a", 100))
+                for delta, fact in ((0, VoiceSnapshot(())), (10, VoiceCheckpoint()))
+            ],
+        )
+        await store.append(
+            "native",
+            [
+                record(300, VoiceLifecycle(), boot="c", guild=None),
+                record(300, VoiceSnapshot(()), boot="c", sequence=3001),
+                record(310, VoiceCheckpoint(), boot="c"),
+            ],
+        )
+        analytics = VoiceAnalytics(store)
+        self.addAsyncCleanup(analytics.close)
+        await analytics.start()
+        expected = tuple(
+            ObservationInterval(1, at(wall), at(wall + 10)) for wall in (100, 200, 300)
+        )
+        before = await analytics.snapshot(1)
+        self.assertEqual(before.timeline.coverage, expected)
+
+        backdated = record(50, VoiceSnapshot(()), guild=2, boot="b", sequence=2200)
+        await analytics.append("native-tail", [replace(backdated, monotonic=220)])
+        await analytics.start()
+        self.assertEqual(await analytics.snapshot(1), before)
 
     async def test_recovery_and_new_owner_cannot_reuse_old_snapshot(self) -> None:
         first = await self.analytics.snapshot(1)
@@ -178,14 +299,14 @@ class TestVoiceAnalytics(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(AnalyticsUnavailableError):
             await self.analytics.snapshot(1)
         await self.analytics.start()
-        self.assertIsNot(await self.analytics.snapshot(1), first)
+        self.assertGreater((await self.analytics.snapshot(1)).version, first.version)
         await self.analytics.close()
         with self.assertRaises(AnalyticsUnavailableError):
             await self.analytics.snapshot(1)
         replacement = VoiceAnalytics(self.store)
         self.addAsyncCleanup(replacement.close)
         await replacement.start()
-        self.assertIsNot(await replacement.snapshot(1), first)
+        self.assertEqual((await replacement.snapshot(1)).timeline, first.timeline)
 
     async def test_apply_failure_preserves_journal_success_and_recovery(self) -> None:
         original = VoiceReplayState.apply_many
@@ -250,7 +371,6 @@ class TestVoiceAnalytics(unittest.IsolatedAsyncioTestCase):
         expected = await history()
         result = await analytics.snapshot()
         self.assertEqual(result.timeline, build_timeline(expected.records))
-        self.assertEqual(result.generation, expected.cutoff.revision)
 
     async def test_cancellation_after_sql_commit_invalidates_then_recovers(
         self,
@@ -277,11 +397,12 @@ class TestVoiceAnalytics(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(AnalyticsUnavailableError):
             await self.analytics.snapshot(1)
         await self.analytics.start()
-        revision = await self.analytics.append(
-            "ambiguous", [record(10, VoiceCheckpoint())]
+        restored = await self.analytics.snapshot(1)
+        await self.analytics.append("ambiguous", [record(10, VoiceCheckpoint())])
+        self.assertEqual(await self.analytics.snapshot(1), restored)
+        self.assertEqual(
+            restored.timeline.coverage, (ObservationInterval(1, at(0), at(10)),)
         )
-        snapshot = await self.analytics.snapshot(1)
-        self.assertEqual(snapshot.generation, revision)
         self.assertEqual(len((await self.store.history()).records), 2)
 
     async def test_noncontiguous_record_ids_and_restart(self) -> None:

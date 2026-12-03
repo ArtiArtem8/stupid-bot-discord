@@ -1,10 +1,11 @@
 """Pure journal replay into room intervals and explicit observation gaps."""
 
 from bisect import bisect_left, bisect_right
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from itertools import pairwise
+from typing import Self
 
 from stupidbot.features.voice.facts import (
     GapReason,
@@ -67,14 +68,17 @@ class VoiceTimeline:
     coverage: tuple[ObservationInterval, ...]
 
 
-def build_timeline(records: Iterable[VoiceJournalRecord]) -> VoiceTimeline:
+def build_timeline(
+    records: Iterable[VoiceJournalRecord],
+    *,
+    imported_starts: Mapping[str, datetime] | None = None,
+) -> VoiceTimeline:
     """Replay complete facts once, ending at the last recorded observation.
 
-    Boot groups are ordered by their earliest timestamp; within a boot sequence
-    wins over wall-clock order. Readers should include the preceding snapshot
-    and session markers. Missing initial coverage is never invented.
+    Supply facts in durable input order and pass the legacy import starts when
+    replaying a mixed history. Include preceding snapshots and session markers.
     """
-    return VoiceReplayState(records).snapshot()
+    return VoiceReplayState(records, imported_starts=imported_starts).snapshot()
 
 
 class VoiceReplayState:
@@ -85,21 +89,18 @@ class VoiceReplayState:
     Snapshots finalize detached copies without changing the live replay state.
     """
 
-    def __init__(self, records: Iterable[VoiceJournalRecord]) -> None:
-        ordered = _ordered_records(records)
+    def __init__(
+        self,
+        records: Iterable[VoiceJournalRecord],
+        *,
+        imported_starts: Mapping[str, datetime] | None = None,
+    ) -> None:
+        ordered = _ordered_records(records, imported_starts or {})
         guilds = sorted({r.guild_id for r in ordered if r.guild_id is not None})
         self._guilds = {guild: _GuildReplay(guild) for guild in guilds}
         for record in ordered:
             self._apply(record)
         self._last = ordered[-1] if ordered else None
-        self._boot_start = min(
-            (
-                r.observed_at
-                for r in ordered
-                if self._last and r.boot_id == self._last.boot_id
-            ),
-            default=None,
-        )
 
     def apply_many(self, records: Sequence[VoiceJournalRecord]) -> bool:
         """Apply an ordered continuation, or require a canonical rebuild."""
@@ -120,16 +121,23 @@ class VoiceReplayState:
             previous is not None
             and record.boot_id == previous.boot_id
             and record.sequence > previous.sequence
-            and self._boot_start is not None
-            and record.observed_at >= self._boot_start
-            and not isinstance(record.fact, ObservationGap)
             and (record.guild_id is None or record.guild_id in self._guilds)
         )
 
     def _apply(self, record: VoiceJournalRecord) -> None:
-        for guild_id, replay in self._guilds.items():
-            if record.guild_id in (None, guild_id):
+        if record.guild_id is None:
+            for replay in self._guilds.values():
                 replay.apply(record)
+        else:
+            self._guilds[record.guild_id].apply(record)
+
+    def changed_guilds(self, previous: Self) -> set[int]:
+        """Conservatively identify changed replay inputs after a full rebuild."""
+        return {
+            guild
+            for guild in self._guilds.keys() | previous._guilds.keys()
+            if self._guilds.get(guild) != previous._guilds.get(guild)
+        }
 
     def snapshot(self, guild_id: int | None = None) -> VoiceTimeline:
         """Return immutable intervals at the recorded horizon, optionally scoped."""
@@ -177,20 +185,43 @@ def _split_rooms(
         yield from _split_at_gaps(room, candidates)
 
 
-def _ordered_records(records: Iterable[VoiceJournalRecord]) -> list[VoiceJournalRecord]:
+def _ordered_records(
+    records: Iterable[VoiceJournalRecord], imported_starts: Mapping[str, datetime]
+) -> list[VoiceJournalRecord]:
     boots: dict[str, list[VoiceJournalRecord]] = {}
-    for record in records:
+    first_position: dict[str, int] = {}
+    openings: dict[str, tuple[int, int]] = {}
+    for position, record in enumerate(records):
         boots.setdefault(record.boot_id, []).append(record)
-    ordered: list[VoiceJournalRecord] = []
-    for batch in sorted(boots.values(), key=lambda b: min(r.observed_at for r in b)):
+        first_position.setdefault(record.boot_id, position)
+        if _is_epoch_opening(record):
+            openings.setdefault(record.boot_id, (record.sequence, position))
+    for batch in boots.values():
         # A writer loss marker can reuse a failed sequence. Apply it after that
         # fact, so a partially persisted snapshot cannot erase its uncertainty.
-        ordered.extend(
-            sorted(
-                batch, key=lambda r: (r.sequence, isinstance(r.fact, ObservationGap))
-            )
-        )
-    return ordered
+        batch.sort(key=lambda r: (r.sequence, isinstance(r.fact, ObservationGap)))
+
+    def durable_position(boot: str) -> int:
+        opening = openings.get(boot)
+        if opening is not None and opening[0] == boots[boot][0].sequence:
+            return opening[1]
+        # Missing or misplaced openings supply no clock evidence.
+        return first_position[boot]
+
+    imported = sorted(
+        (boot for boot in boots if boot in imported_starts),
+        key=lambda boot: (imported_starts[boot], first_position[boot]),
+    )
+    collected = sorted(boots.keys() - imported_starts.keys(), key=durable_position)
+    return [record for boot in (*imported, *collected) for record in boots[boot]]
+
+
+def _is_epoch_opening(record: VoiceJournalRecord) -> bool:
+    return (
+        record.guild_id is None
+        and isinstance(record.fact, VoiceLifecycle)
+        and not record.fact.stopped
+    )
 
 
 @dataclass(slots=True)
@@ -245,9 +276,20 @@ class _GuildReplay:
             self.boot_started_at = record.observed_at
             self.pending.append(
                 ObservationGap(
-                    previous.observed_at,
+                    min(previous.observed_at, record.observed_at),
                     None,
                     GapReason.PROCESS_RESTART,
+                    self.guild_id,
+                    False,
+                )
+            )
+        elif _is_epoch_opening(record):
+            # A second opening cannot confirm continuity under the same boot ID.
+            self.pending.append(
+                ObservationGap(
+                    min(previous.observed_at, record.observed_at),
+                    None,
+                    GapReason.UNKNOWN,
                     self.guild_id,
                     False,
                 )

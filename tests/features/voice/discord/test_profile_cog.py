@@ -28,8 +28,14 @@ from stupidbot.features.voice.discord.profile_cog import (
     VoiceProfileCog,
 )
 from stupidbot.features.voice.discord.view import ProfileAction, VoiceProfileView
-from stupidbot.features.voice.facts import VoiceCheckpoint, VoiceSnapshot
+from stupidbot.features.voice.facts import (
+    GapReason,
+    ObservationGap,
+    VoiceCheckpoint,
+    VoiceSnapshot,
+)
 from stupidbot.features.voice.profile.media import ProfileMedia, RenderBusyError
+from stupidbot.features.voice.profile.model import VoiceProfile
 from stupidbot.features.voice.profile.rendering.avatar import load_avatar
 from stupidbot.features.voice.profile.rendering.raster import Box
 from stupidbot.features.voice.repository import VoiceRepository
@@ -37,7 +43,7 @@ from stupidbot.features.voice.runtime import VoiceAnalytics
 from stupidbot.features.voice.timeline import VoiceReplayState, VoiceTimeline
 from stupidbot.i18n.policy import Language, PresentationContext
 from tests.features.voice.discord.fixtures import profile_request
-from tests.features.voice.fixtures import human, record
+from tests.features.voice.fixtures import at, human, record
 from tests.features.voice.profile.test_media import profile_at
 from tests.storage.fixtures import temporary_database
 
@@ -684,6 +690,56 @@ class TestVoiceProfileCog(unittest.IsolatedAsyncioTestCase):
             snapshots.append(await cog._timeline(42))
         self.assertNotEqual(snapshots[0].epoch, snapshots[1].epoch)
         self.assertEqual(snapshots[0].generation, snapshots[1].generation)
+
+    async def test_profile_media_uses_the_scoped_replay_version(self) -> None:
+        _, database = await temporary_database(self)
+        analytics = VoiceAnalytics(VoiceRepository(database))
+        self.addAsyncCleanup(analytics.close)
+        await analytics.append(
+            "initial",
+            [
+                record(0, VoiceSnapshot((human(10),)), guild=42),
+                record(6, VoiceCheckpoint(), guild=42),
+            ],
+        )
+        await analytics.start()
+        item = interaction()
+        bot = MagicMock(voice_analytics=analytics)
+        cog = VoiceProfileCog(bot)
+        self.addAsyncCleanup(cog.cog_unload)
+        cog._revision = "test"
+        context = PresentationContext(Language.EN, ZoneInfo("UTC"))
+
+        async def render(profile: VoiceProfile, _identity: object) -> ProfileMedia:
+            return ProfileMedia(str(profile.total_voice_seconds).encode(), "png")
+
+        async def prepare() -> bytes:
+            request = await cog._prepare(item.guild, item.user, context=context)
+            return request.media.data
+
+        with (
+            patch.object(cog, "_asset_bytes", return_value=None),
+            patch.object(cog._media_renderer, "render", side_effect=render) as renderer,
+        ):
+            self.assertEqual(await prepare(), b"6.0")
+            await analytics.append(
+                "other-guild", [record(7, VoiceSnapshot(()), guild=2)]
+            )
+            await analytics.start()
+            self.assertEqual(await prepare(), b"6.0")
+            renderer.assert_awaited_once()
+
+            await analytics.append(
+                "late-loss",
+                [
+                    record(
+                        8,
+                        ObservationGap(at(2), None, GapReason.WRITE_FAILURE),
+                        guild=None,
+                    )
+                ],
+            )
+            self.assertEqual(await prepare(), b"2.0")
 
     async def test_real_collector_reload_preserves_profile_access(self) -> None:
         # Extension loading replaces sys.modules entries and the package's

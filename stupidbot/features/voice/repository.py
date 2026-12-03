@@ -40,6 +40,8 @@ from stupidbot.storage.schema import (
     voice_shared_revision,
 )
 
+LEGACY_IMPORT_BATCH_PREFIX = "import:"
+
 
 class RecordValues(TypedDict):
     boot_id: str
@@ -78,6 +80,7 @@ class _StoredRecord(NamedTuple):
     """Typed detached event fields in projection order."""
 
     record_id: int
+    batch_id: str
     boot_id: str
     sequence: int
     observed_us: int
@@ -115,6 +118,7 @@ class _StoredState(NamedTuple):
 
 _RECORD_FIELDS = select(
     voice_records.c.record_id,
+    voice_records.c.batch_id,
     voice_records.c.boot_id,
     voice_records.c.sequence,
     voice_records.c.observed_us,
@@ -164,6 +168,7 @@ class VoiceHistory:
     cutoff: VoiceCommit
     shared_revision: int
     guild_revisions: dict[int, int]
+    imported_starts: dict[str, datetime]
 
 
 def _state_values(state: VoiceStateSnapshot) -> StateValues:
@@ -323,7 +328,8 @@ class VoiceRepository:
         """Read all scopes after a real ID, with a transaction-consistent cutoff.
 
         Runtime writes pass through the analytics owner. This API also supports
-        offline replay; decoding never retains a SQL connection.
+        offline replay. Legacy starts describe only the imported rows in the
+        returned slice. Decoding runs after releasing the SQL connection.
         """
         async with self._database.transaction() as connection:
             global_revision, shared_revision = (
@@ -358,12 +364,15 @@ class VoiceRepository:
                 )
             )
             raw = records, [_StoredState(*row) for row in states]
-        decoded = await run_in_thread(lambda: _decode_records(raw))
+        decoded, imported_starts = await run_in_thread(
+            lambda: (_decode_records(raw), _imported_starts(records))
+        )
         return VoiceHistory(
             decoded,
             VoiceCommit(global_revision, last_id),
             shared_revision,
             guild_revisions,
+            imported_starts,
         )
 
     async def read_all(
@@ -509,6 +518,18 @@ def _decode_records(
         )
         for value in records
     )
+
+
+def _imported_starts(records: Sequence[_StoredRecord]) -> dict[str, datetime]:
+    # The retired importer enumerated source files by scope, not by boot.
+    # Its batch IDs delimit the historical inputs to the wall-time fallback.
+    starts: dict[str, int] = {}
+    for row in records:
+        if row.batch_id.startswith(LEGACY_IMPORT_BATCH_PREFIX):
+            starts[row.boot_id] = min(
+                row.observed_us, starts.get(row.boot_id, row.observed_us)
+            )
+    return {boot: from_microseconds(moment) for boot, moment in starts.items()}
 
 
 def _decode_gap(value: _StoredRecord) -> ObservationGap:

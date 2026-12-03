@@ -19,7 +19,7 @@ from stupidbot.i18n.policy import Language
 
 @dataclass(frozen=True, slots=True)
 class MediaKey:
-    """Pixel inputs, committed voice generation and renderer source revision."""
+    """Pixel inputs, scoped analytical version and renderer source revision."""
 
     guild_id: int
     user_id: int
