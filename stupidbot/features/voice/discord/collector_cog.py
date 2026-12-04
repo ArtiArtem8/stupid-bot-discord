@@ -287,9 +287,7 @@ class VoiceCollectorCog(commands.Cog):
         await self.bot.wait_until_ready()
 
     def _now(self) -> datetime:
-        moment = self._clock()
-        require_aware(moment)
-        return moment.astimezone(UTC)
+        return _as_utc(self._clock())
 
     def _record(self, fact: VoiceFact, guild_id: int | None = None) -> Submission:
         self._sequence += 1
@@ -349,7 +347,17 @@ def _requested_to_speak(payload: JsonObject) -> tuple[bool | None, datetime | No
         return False, None
     if not isinstance(requested, str):
         raise ValueError("Invalid requested-to-speak timestamp")
-    return True, datetime.fromisoformat(requested)
+    return True, _as_utc(datetime.fromisoformat(requested))
+
+
+def _as_utc(moment: datetime) -> datetime:
+    if moment.tzinfo is UTC:
+        return moment
+    require_aware(moment)
+    try:
+        return moment.astimezone(UTC)
+    except OverflowError as exc:
+        raise ValueError("Voice timestamp is outside the UTC datetime range") from exc
 
 
 def _cached_state(
@@ -357,6 +365,7 @@ def _cached_state(
 ) -> VoiceStateSnapshot:
     member = guild.get_member(user_id)
     channel = state.channel
+    requested = state.requested_to_speak_at
     return VoiceStateSnapshot(
         user_id,
         channel.id if channel is not None else None,
@@ -368,8 +377,8 @@ def _cached_state(
         self_stream=state.self_stream,
         self_video=state.self_video,
         suppress=state.suppress,
-        requested_to_speak=state.requested_to_speak_at is not None,
-        requested_to_speak_at=state.requested_to_speak_at,
+        requested_to_speak=requested is not None,
+        requested_to_speak_at=_as_utc(requested) if requested is not None else None,
         session_id=state.session_id,
         channel_known=channel is not None,
         afk=channel == guild.afk_channel

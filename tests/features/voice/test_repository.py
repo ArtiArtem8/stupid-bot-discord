@@ -3,7 +3,7 @@
 import asyncio
 import unittest
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import override
@@ -11,6 +11,7 @@ from typing import override
 from sqlalchemy import select
 
 from stupidbot.common.asyncio import run_in_thread
+from stupidbot.features.voice.discord.collector_cog import normalize_voice_state
 from stupidbot.features.voice.facts import (
     GapReason,
     ObservationGap,
@@ -91,6 +92,41 @@ class TestVoiceRepository(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(ValueError, "different content"):
                     await self.store.append("one", retry)
                 self.assertEqual(await self.store.history(), snapshot)
+
+    async def test_raised_hands_from_both_local_folds_survive_sqlite_and_replay(
+        self,
+    ) -> None:
+        before, after = (
+            normalize_voice_state(
+                {"user_id": "1", "channel_id": "10", "request_to_speak_timestamp": iso}
+            )
+            for iso in (
+                "2025-11-02T01:15:00.123456-04:00",
+                "2025-11-02T01:15:00.123456-05:00",
+            )
+        )
+        facts = (
+            record(0, VoiceSnapshot((before,))),
+            record(5, VoiceObservation(after)),
+            record(10, VoiceCheckpoint()),
+        )
+        revision = await self.store.append("raised-hands", facts)
+        history = await self.store.history()
+        restored = raw_records(history)
+        self.assertEqual(restored, facts)
+        self.assertEqual(await self.store.append("raised-hands", restored), revision)
+        self.assertEqual(await self.store.history(), history)
+        timeline = VoiceReplayState(history.batches).snapshot(1)
+        self.assertEqual(
+            [
+                (room.started_at, room.ended_at, room.states[0].requested_to_speak_at)
+                for room in timeline.rooms
+            ],
+            [
+                (at(0), at(5), datetime(2025, 11, 2, 5, 15, 0, 123456, tzinfo=UTC)),
+                (at(5), at(10), datetime(2025, 11, 2, 6, 15, 0, 123456, tzinfo=UTC)),
+            ],
+        )
 
     async def test_equal_sequence_loss_masks_snapshot_even_if_committed_first(
         self,

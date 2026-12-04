@@ -4,10 +4,8 @@ import asyncio
 import unittest
 from collections.abc import Callable, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
 from typing import override
 from unittest.mock import patch
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import event, text
 
@@ -114,32 +112,20 @@ class TestVoiceAnalytics(unittest.IsolatedAsyncioTestCase):
             after.timeline.gaps,
         )
 
-    async def test_incremental_replay_uses_utc_across_a_clock_fold(self) -> None:
+    async def test_incremental_empty_coverage_matches_sqlite_replay(self) -> None:
         _, database = await temporary_database(self)
         store = VoiceRepository(database)
-        zone = ZoneInfo("America/New_York")
-        first = datetime(2026, 11, 1, 1, 45, tzinfo=zone)
-        second = datetime(2026, 11, 1, 1, 15, tzinfo=zone, fold=1)
-        await store.append(
-            "first", [replace(record(0, VoiceSnapshot(())), observed_at=first)]
-        )
+        await store.append("first", [record(0, VoiceSnapshot(()))])
         analytics = VoiceAnalytics(store)
         self.addAsyncCleanup(analytics.close)
         await analytics.start()
-        checkpoint = replace(record(1800, VoiceCheckpoint()), observed_at=second)
+        checkpoint = record(1800, VoiceCheckpoint())
         with patch.object(store, "history", side_effect=AssertionError("Full read")):
             await analytics.append("second", [checkpoint])
             tail = await analytics.snapshot(1)
-        self.assertEqual(checkpoint.observed_at.isoformat(), second.isoformat())
         self.assertEqual(
             tail.timeline.coverage,
-            (
-                ObservationInterval(
-                    1,
-                    datetime(2026, 11, 1, 5, 45, tzinfo=UTC),
-                    datetime(2026, 11, 1, 6, 15, tzinfo=UTC),
-                ),
-            ),
+            (ObservationInterval(1, at(0), at(1800)),),
         )
         replay = VoiceAnalytics(store)
         self.addAsyncCleanup(replay.close)

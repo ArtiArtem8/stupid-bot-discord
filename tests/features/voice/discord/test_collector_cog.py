@@ -100,7 +100,7 @@ class TestNormalization(unittest.TestCase):
         self.assertIsNone(normalize_voice_state(gateway_state()).afk)
 
     def test_invalid_raised_hand_values_are_rejected(self) -> None:
-        for value in (123, False, "not-a-timestamp"):
+        for value in (123, False, "not-a-timestamp", "2026-01-01T00:00:00"):
             with self.subTest(value=value):
                 payload = gateway_state()
                 payload["request_to_speak_timestamp"] = value
@@ -122,12 +122,16 @@ class TestNormalization(unittest.TestCase):
                 "suppress": False,
             }
         )
-        for timestamp, raised in ((None, False), (at(5), True)):
+        instant = datetime(2026, 11, 1, 6, 15, tzinfo=UTC)
+        for timestamp, expected in (
+            (None, None),
+            ("2026-11-01T01:15:00-05:00", instant),
+        ):
             with self.subTest(timestamp=timestamp):
-                state.requested_to_speak_at = timestamp
+                state.requested_to_speak_at = discord.utils.parse_time(timestamp)
                 observed = _cached_state(guild, 123, state)
-                self.assertIs(observed.requested_to_speak, raised)
-                self.assertEqual(observed.requested_to_speak_at, timestamp)
+                self.assertIs(observed.requested_to_speak, timestamp is not None)
+                self.assertEqual(observed.requested_to_speak_at, expected)
 
 
 class TestHeartbeatSchedule(unittest.IsolatedAsyncioTestCase):
@@ -283,6 +287,18 @@ class TestCollector(unittest.IsolatedAsyncioTestCase):
     async def send_state(self, payload: JsonObject) -> None:
         await self.cog.on_socket_raw_receive(
             json.dumps({"t": "VOICE_STATE_UPDATE", "d": payload})
+        )
+
+    async def test_unrepresentable_raw_instant_is_recorded_as_a_gap(self) -> None:
+        payload = gateway_state()
+        payload["request_to_speak_timestamp"] = "0001-01-01T00:00:00+01:00"
+        with self.assertLogs("stupidbot.features.voice.discord.collector_cog"):
+            await self.send_state(payload)
+        records = await self.records()
+        self.assertFalse(any(isinstance(row.fact, VoiceObservation) for row in records))
+        self.assertEqual(
+            [row.fact for row in records if isinstance(row.fact, ObservationGap)],
+            [ObservationGap(at(0), None, GapReason.UNKNOWN)],
         )
 
     async def test_startup_snapshot_credits_existing_user(self) -> None:

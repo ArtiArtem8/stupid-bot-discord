@@ -245,6 +245,7 @@ class VoiceRepository:
     A caller chooses a stable batch ID before attempting persistence. Repeating
     its exact ordered content resolves an ambiguous commit; differing reuse fails.
     Equal boot/sequence facts are distinct records, including loss markers.
+    Facts use datetime.UTC on both sides of the SQLite codec.
     """
 
     def __init__(self, database: Database) -> None:

@@ -21,10 +21,10 @@ from stupidbot.features.voice.facts import (
 
 @dataclass(frozen=True, slots=True)
 class RoomInterval:
-    """Half-open constant room state; gaps prohibit crediting this interval.
+    """Half-open constant room state with UTC bounds in replay output.
 
-    Unknown bot identity is neither human nor bot. States preserve the observed
-    flags used by metrics.
+    Gaps prohibit crediting this interval. Unknown bot identity is neither
+    human nor bot. States preserve the observed flags used by metrics.
     """
 
     guild_id: int
@@ -52,7 +52,7 @@ class RoomInterval:
 
 @dataclass(frozen=True, slots=True)
 class ObservationInterval:
-    """Half-open confirmed guild coverage, including time with no occupied room."""
+    """Half-open UTC guild coverage, including time with no occupied room."""
 
     guild_id: int
     started_at: datetime
@@ -209,7 +209,7 @@ class _Epoch:
         ):
             self.opening_position = position
         if imported:
-            wall = record.observed_at.astimezone(UTC)
+            wall = record.observed_at
             if self.imported_start is None or wall < self.imported_start:
                 self.imported_start = wall
         self.records.append(record)
@@ -259,13 +259,6 @@ def _is_epoch_opening(record: VoiceJournalRecord) -> bool:
     )
 
 
-def _projected_member(state: VoiceStateSnapshot) -> VoiceStateSnapshot:
-    requested = state.requested_to_speak_at
-    if requested is None or requested.tzinfo is UTC:
-        return state
-    return replace(state, requested_to_speak_at=requested.astimezone(UTC))
-
-
 @dataclass(slots=True)
 class _GuildReplay:
     guild_id: int
@@ -282,7 +275,7 @@ class _GuildReplay:
     boot_started_at: datetime | None = None
 
     def apply(self, record: VoiceJournalRecord) -> bool:
-        wall = record.observed_at.astimezone(UTC)
+        wall = record.observed_at
         checkpoint = isinstance(record.fact, VoiceCheckpoint)
         previous = self.previous
         if (
@@ -290,7 +283,7 @@ class _GuildReplay:
             and previous is not None
             and record.boot_id == previous.boot_id
             and record.monotonic == previous.monotonic
-            and wall == previous.observed_at.astimezone(UTC)
+            and wall == previous.observed_at
         ):
             # Identical clock evidence advances source sequence only.
             return False
@@ -326,7 +319,7 @@ class _GuildReplay:
                 )
             )
             return
-        previous_wall = previous.observed_at.astimezone(UTC)
+        previous_wall = previous.observed_at
         if record.boot_id != previous.boot_id:
             self.boot_started_at = wall
             self.pending.append(
@@ -376,7 +369,7 @@ class _GuildReplay:
             if state.channel_known and state.channel_id is None:
                 self.states.pop(state.user_id, None)
             else:
-                self.states[state.user_id] = _projected_member(state)
+                self.states[state.user_id] = state
         elif isinstance(fact, VoiceLifecycle) and fact.stopped:
             self.pending.append(
                 ObservationGap(moment, None, GapReason.UNKNOWN, self.guild_id)
@@ -385,7 +378,7 @@ class _GuildReplay:
 
     def _replace_snapshot(self, snapshot: VoiceSnapshot, moment: datetime) -> None:
         actual = {
-            state.user_id: _projected_member(state)
+            state.user_id: state
             for state in snapshot.states
             if state.channel_id is not None
         }
@@ -409,13 +402,12 @@ class _GuildReplay:
         self.last_snapshot_at = moment
 
     def _add_gap(self, gap: ObservationGap, wall: datetime) -> None:
-        start = gap.started_at.astimezone(UTC)
+        start = gap.started_at
         if not gap.known_bounds and start == wall and self.boot_started_at is not None:
             # Without a loss timestamp, a preceding heartbeat may follow the loss.
             # Use the start of the boot as the lower bound when available.
             start = min(start, self.boot_started_at)
-        end = gap.ended_at.astimezone(UTC) if gap.ended_at is not None else None
-        scoped = ObservationGap(start, end, gap.reason, self.guild_id, gap.known_bounds)
+        scoped = replace(gap, started_at=start, guild_id=self.guild_id)
         if scoped.ended_at is None:
             self.pending.append(scoped)
         else:

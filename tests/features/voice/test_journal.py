@@ -4,10 +4,8 @@ import asyncio
 import unittest
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
 from typing import override
 from unittest.mock import patch
-from zoneinfo import ZoneInfo
 
 from stupidbot.features.voice.facts import (
     GapReason,
@@ -137,31 +135,21 @@ class TestVoiceJournal(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(timeline.gaps[0].started_at, at(20))
         self.assertEqual(await self.store.read_all(None, START.date()), ())
 
-    async def test_loss_merge_uses_the_earliest_instant_across_a_fold(self) -> None:
-        zone = ZoneInfo("America/New_York")
-        first = datetime(2026, 11, 1, 1, 45, tzinfo=zone)
-        second = datetime(2026, 11, 1, 1, 15, tzinfo=zone, fold=1)
+    async def test_loss_merge_preserves_earliest_reported_bound(self) -> None:
         journal = VoiceJournal(self.analytics, queue_size=1)
         journal.start()
         self.assertEqual(
-            journal.submit(replace(record(0, VoiceSnapshot(())), observed_at=first)),
+            journal.submit(record(0, VoiceSnapshot(()))),
             Submission.ACCEPTED,
         )
         self.assertEqual(
             journal.submit(
-                replace(
-                    record(
-                        1800, ObservationGap(first, None, GapReason.UNKNOWN, 1, False)
-                    ),
-                    observed_at=second,
-                )
+                record(1800, ObservationGap(at(0), None, GapReason.UNKNOWN, 1, False))
             ),
             Submission.FULL,
         )
         self.assertEqual(
-            journal.submit(
-                replace(record(1801, VoiceCheckpoint()), observed_at=second)
-            ),
+            journal.submit(record(1801, VoiceCheckpoint())),
             Submission.FULL,
         )
         await journal.close()
@@ -173,7 +161,7 @@ class TestVoiceJournal(unittest.IsolatedAsyncioTestCase):
             ],
             [
                 ObservationGap(
-                    datetime(2026, 11, 1, 5, 45, tzinfo=UTC),
+                    at(0),
                     None,
                     GapReason.WRITER_OVERFLOW,
                     1,
@@ -182,36 +170,29 @@ class TestVoiceJournal(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
-    async def test_failed_batch_uses_earliest_instant_for_loss_across_a_fold(
-        self,
-    ) -> None:
-        zone = ZoneInfo("America/New_York")
-        first = datetime(2026, 11, 1, 1, 45, tzinfo=zone)
-        second = datetime(2026, 11, 1, 1, 15, tzinfo=zone, fold=1)
+    async def test_failed_batch_uses_earliest_instant_after_wall_rollback(self) -> None:
+        journal = VoiceJournal(self.analytics, batch_size=3)
         append = self.analytics.append
 
         async def fail_batch(token: str, records: Sequence[VoiceJournalRecord]) -> int:
-            if len(records) == 2:
+            if len(records) == 3:
                 raise OSError("transient write failure")
             return await append(token, records)
 
         with patch.object(self.analytics, "append", side_effect=fail_batch):
-            self.journal.start()
-            self.journal.submit(
-                replace(record(0, VoiceSnapshot(())), observed_at=first)
-            )
-            self.journal.submit(
-                replace(record(1800, VoiceCheckpoint()), observed_at=second)
-            )
+            journal.start()
+            journal.submit(replace(record(0, VoiceSnapshot(())), observed_at=at(1800)))
+            journal.submit(replace(record(1800, VoiceCheckpoint()), observed_at=at(0)))
+            journal.submit(replace(record(1810, VoiceCheckpoint()), observed_at=at(10)))
             with self.assertLogs("stupidbot.features.voice.journal", level="WARNING"):
                 with self.assertRaises(JournalWriteError):
-                    await self.journal.close()
-        self.assertEqual(self.journal.counts.failed, 2)
+                    await journal.close()
+        self.assertEqual(journal.counts.failed, 3)
         self.assertEqual(
             [row.fact for row in await self.store.read_all(None)],
             [
                 ObservationGap(
-                    datetime(2026, 11, 1, 5, 45, tzinfo=UTC),
+                    at(0),
                     None,
                     GapReason.WRITE_FAILURE,
                 )
