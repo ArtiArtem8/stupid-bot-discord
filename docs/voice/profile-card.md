@@ -149,28 +149,30 @@ Discord's upload limit.
 
 Detail cards are always static transparent PNGs at 960×480. Their three editable
 templates live in `assets/details/`, use the same semantic palette and emblems,
-and share the same native shell and owned worker as the main card. They bypass
-WebP encoding and have no rendered-detail cache. The View retains attachment
-references through its message, reveal order and identity metadata, not media
-bytes or timeline data.
+and share the main card's native shell. A view keeps its confirmed guild
+snapshot, cutoff and card identity until Refresh, deletion, timeout or unload.
+Reveal uses that snapshot and retains confirmed attachments by ID. Refresh
+replaces the main card and all revealed details together. When an edit loses
+its receipt, the next edit uploads a complete set.
 
 Avatars request 256 pixels, as GIF when animated and PNG otherwise. Guild icons
-request 64 pixels as PNG. Their original compressed bytes stay in memory only:
-at most 64 entries and 16 MiB, keyed by the full CDN URL including hash, format
-and size. Unchanged images are reused across card updates and members' cards.
+request 64 pixels as PNG. The download cache holds at most 64 entries and 16 MiB,
+keyed by the full CDN URL including hash, format and size. Unchanged images
+are reused across card updates and members' cards.
+Open views share references to the original bytes used for their card.
 Failed downloads are retried; missing or corrupt images use placeholders.
 Animated cards retain GIF frames and timing. Static PNG cards decode only the
 first GIF frame; later damaged frames do not reject an otherwise valid still.
 Byte and pixel limits still apply to the processed image. Other formats retain
 their existing static path.
 
-Rendered media has a separate memory cache: 32 entries, 64 MiB and a five-minute
-TTL. Each cached main card includes the immutable progression and identity that
-produced it; retained identity image bytes count toward the same byte limit.
-Matching main requests share preparation, asset retrieval and rendering. Main
-and detail jobs share a four-job admission limit and one worker, starting before
-profile/detail calculations and asset reads. Details are not cached. Cancellation
-does not release a slot until its work finishes. One persistent `Inkscape --shell`
+The main card and static details share a 32-entry, 64 MiB render cache with
+a five-minute TTL. Reuse depends on artwork, locale and render inputs.
+An animation that falls back at render time can be reused for 15 seconds.
+Upload fallback selects the cached still against the current Discord limit.
+Up to four jobs can prepare data or wait for the single native lane. The slot
+stays reserved until its work finishes, including after interaction cancellation.
+One persistent `Inkscape --shell`
 process prepares the layers, then Pillow composes the animation. The 80 RGBA
 frames alone need about 140.6 MiB, before encoder overhead.
 

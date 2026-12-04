@@ -8,7 +8,7 @@ class ProfileAssetCache:
 
     The URL includes the asset hash, format and requested size. Changed images
     therefore use new keys; old entries leave through LRU eviction. Access is
-    synchronous on the event loop, and the media worker serializes builds.
+    synchronous on the event loop.
     """
 
     def __init__(

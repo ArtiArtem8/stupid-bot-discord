@@ -165,12 +165,12 @@ class TestCogShutdown(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(bot.close)
         cog = VoiceProfileCog(bot)
         entered, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
-        close_cache = cog._media_cache.aclose
+        close_renderer = cog._media_renderer.aclose
 
-        async def pending_cache_close() -> None:
+        async def pending_renderer_close() -> None:
             entered.set()
             await release.wait()
-            await close_cache()
+            await close_renderer()
             finished.set()
 
         with (
@@ -178,9 +178,9 @@ class TestCogShutdown(unittest.IsolatedAsyncioTestCase):
                 cog._media_renderer, "astart", new=AsyncMock(return_value="offline")
             ),
             patch.object(
-                cog._media_cache,
+                cog._media_renderer,
                 "aclose",
-                new=AsyncMock(side_effect=pending_cache_close),
+                new=AsyncMock(side_effect=pending_renderer_close),
             ) as cleanup,
         ):
             await bot.add_cog(cog)

@@ -134,6 +134,18 @@ class TestProfile(unittest.TestCase):
         )
         self.assertEqual(profile.timezone_label, "Asia/Krasnoyarsk")
 
+    def test_publication_cutoff_clips_retained_evidence_after_wall_clock_rollback(
+        self,
+    ) -> None:
+        history = timeline(
+            (room(NOW - timedelta(hours=1), NOW + timedelta(hours=1), (1, 2)),)
+        )
+        profile = build_profile(history, 1, 1, "UTC", as_of=NOW)
+        explanation = build_xp_detail(history, 1, 1, NOW)
+        self.assertEqual(profile.total_voice_seconds, 3600)
+        self.assertEqual(explanation.breakdown.total, 1200)
+        self.assertEqual(profile.total_xp, 1200)
+
     def test_fractional_xp_is_preserved_until_display_rounding(self) -> None:
         levels = LevelPolicy()
         durations = [1]

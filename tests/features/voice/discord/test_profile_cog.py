@@ -23,11 +23,14 @@ from stupidbot.features.preferences.models import Preferences, PreferenceScope
 from stupidbot.features.preferences.repository import PreferencesRepository
 from stupidbot.features.voice.discord import profile_cog as cog_module
 from stupidbot.features.voice.discord import view as view_module
-from stupidbot.features.voice.discord.profile_cog import (
-    ProfileSnapshot,
-    VoiceProfileCog,
+from stupidbot.features.voice.discord.profile_cog import VoiceProfileCog
+from stupidbot.features.voice.discord.view import (
+    PreparedProfile,
+    ProfileAction,
+    ProfileDetail,
+    ProfileSlice,
+    VoiceProfileView,
 )
-from stupidbot.features.voice.discord.view import ProfileAction, VoiceProfileView
 from stupidbot.features.voice.facts import (
     GapReason,
     ObservationGap,
@@ -39,10 +42,10 @@ from stupidbot.features.voice.profile.model import VoiceProfile
 from stupidbot.features.voice.profile.rendering.avatar import load_avatar
 from stupidbot.features.voice.profile.rendering.raster import Box
 from stupidbot.features.voice.repository import VoiceRepository
-from stupidbot.features.voice.runtime import VoiceAnalytics
+from stupidbot.features.voice.runtime import AnalysisSnapshot, VoiceAnalytics
 from stupidbot.features.voice.timeline import VoiceReplayState, VoiceTimeline
 from stupidbot.i18n.policy import Language, PresentationContext
-from tests.features.voice.discord.fixtures import profile_request
+from tests.features.voice.discord.fixtures import CONTEXT, profile_request
 from tests.features.voice.fixtures import at, human, record
 from tests.features.voice.profile.test_media import profile_at
 from tests.storage.fixtures import temporary_database
@@ -81,6 +84,17 @@ def interaction(user_id: int = 10, *, guild: bool = True) -> MagicMock:
     item.delete_original_response = AsyncMock()
     item.followup.send = AsyncMock()
     return item
+
+
+def profile_cog(item: MagicMock) -> VoiceProfileCog:
+    analytics = MagicMock(spec=VoiceAnalytics)
+    analytics.snapshot.return_value = AnalysisSnapshot(VoiceTimeline((), (), ()), 1)
+    bot = MagicMock(voice_analytics=analytics)
+    bot.get_guild.return_value = item.guild
+    item.guild.get_member.return_value = item.user
+    cog = VoiceProfileCog(bot)
+    cog._revision = "test"
+    return cog
 
 
 async def invoke(cog: VoiceProfileCog, item: MagicMock, private: bool = True) -> None:
@@ -122,7 +136,6 @@ class TestVoiceProfileCog(unittest.IsolatedAsyncioTestCase):
             if not isinstance(view, VoiceProfileView):
                 self.fail("Expected profile controls")
             self.addCleanup(view.stop)
-            self.assertEqual(view.context, expected)
             await repository.save(
                 PreferenceScope.USER,
                 10,
@@ -131,7 +144,7 @@ class TestVoiceProfileCog(unittest.IsolatedAsyncioTestCase):
             await view.perform(ProfileAction.REFRESH, interaction())
             self.assertEqual(prepare.await_count, 2)
             for call in prepare.await_args_list:
-                self.assertEqual(call.kwargs["context"], expected)
+                self.assertEqual(call.args[2], expected)
             for private in (True, False):
                 with self.subTest(private=private):
                     fresh = interaction()
@@ -145,15 +158,14 @@ class TestVoiceProfileCog(unittest.IsolatedAsyncioTestCase):
                     fresh_view = fresh.edit_original_response.call_args.kwargs["view"]
                     self.addCleanup(fresh_view.stop)
                     self.assertEqual(
-                        fresh_view.context,
-                        PresentationContext(Language.RU, ZoneInfo("UTC")),
+                        fresh_view.slice.profile.timezone_label,
+                        "UTC",
                     )
 
     async def test_gif_assets_are_reused_across_new_png_and_webp_cards(self) -> None:
-        bot = MagicMock()
-        cog = VoiceProfileCog(bot)
-        cog._revision = "test"
         item = interaction()
+        cog = profile_cog(item)
+        self.addAsyncCleanup(cog.cog_unload)
         item.user.display_avatar.is_animated.return_value = True
         avatar = item.user.display_avatar.with_format.return_value
         output = BytesIO()
@@ -174,67 +186,21 @@ class TestVoiceProfileCog(unittest.IsolatedAsyncioTestCase):
         media = ProfileMedia(b"webp", "webp")
         with (
             patch.object(
-                cog,
-                "_timeline",
-                AsyncMock(
-                    side_effect=[
-                        ProfileSnapshot(VoiceTimeline((), (), ()), 0, generation)
-                        for generation in (0, 0, 1, 2)
-                    ]
-                ),
-            ),
-            patch.object(
-                cog_module,
-                "build_profile",
-                side_effect=[
-                    profile_at(20),
-                    profile_at(5),
-                    profile_at(20),
-                ],
+                cog_module, "build_profile", side_effect=[profile_at(20), profile_at(5)]
             ),
             patch.object(
                 cog._media_renderer,
                 "render",
-                AsyncMock(side_effect=[media, ProfileMedia(b"png", "png"), media]),
+                side_effect=[media, ProfileMedia(b"png", "png")],
             ) as render,
         ):
-            first = cog._attachment(
-                await cog._prepare(
-                    item.guild,
-                    item.user,
-                    context=PresentationContext(Language.RU, ZoneInfo("UTC")),
-                ),
-                item.filesize_limit,
-            )
-            second = cog._attachment(
-                await cog._prepare(
-                    item.guild,
-                    item.user,
-                    context=PresentationContext(Language.RU, ZoneInfo("UTC")),
-                ),
-                item.filesize_limit,
-            )
-            third = cog._attachment(
-                await cog._prepare(
-                    item.guild,
-                    item.user,
-                    context=PresentationContext(Language.RU, ZoneInfo("UTC")),
-                ),
-                item.filesize_limit,
-            )
-            fourth = cog._attachment(
-                await cog._prepare(
-                    item.guild,
-                    item.user,
-                    context=PresentationContext(Language.RU, ZoneInfo("UTC")),
-                ),
-                item.filesize_limit,
-            )
-        self.assertEqual(first.filename, "voice-profile.webp")
-        self.assertEqual(second.filename, "voice-profile.webp")
-        self.assertEqual(third.filename, "voice-profile.png")
-        self.assertEqual(fourth.filename, "voice-profile.webp")
-        self.assertEqual(render.await_count, 3)
+            await invoke(cog, item, private=False)
+            first = item.edit_original_response.call_args.kwargs
+            button = interaction()
+            await first["view"].perform(ProfileAction.REFRESH, button)
+        self.assertEqual(first["attachments"][0].filename, "voice-profile.webp")
+        updated = button.edit_original_response.call_args.kwargs
+        self.assertEqual(updated["attachments"][0].filename, "voice-profile.png")
         for call in render.call_args_list:
             identity = call.args[1]
             self.assertEqual(identity.avatar_bytes, gif)
@@ -252,47 +218,21 @@ class TestVoiceProfileCog(unittest.IsolatedAsyncioTestCase):
         icon.with_size.assert_called_with(64)
         avatar.read.assert_awaited_once()
         icon.read.assert_awaited_once()
-        first.close()
-        second.close()
-        third.close()
-        fourth.close()
 
     async def test_guild_icon_is_shared_between_members_cards(self) -> None:
-        cog = VoiceProfileCog(MagicMock())
-        cog._revision = "test"
         first, second = interaction(), interaction(user_id=11)
+        cog = profile_cog(first)
+        self.addAsyncCleanup(cog.cog_unload)
+        first.guild.get_member.side_effect = [first.user, second.user]
         icon = first.guild.icon.with_format.return_value
         icon.read = AsyncMock(return_value=b"icon")
-        for item in (first, second):
-            item.user.display_avatar.with_format.return_value.read = AsyncMock(
-                return_value=b"avatar"
-            )
-        with (
-            patch.object(
-                cog,
-                "_timeline",
-                AsyncMock(
-                    return_value=ProfileSnapshot(VoiceTimeline((), (), ()), 0, 0)
-                ),
-            ),
-            patch.object(cog_module, "build_profile", return_value=profile_at(20)),
-            patch.object(
-                cog._media_renderer,
-                "render",
-                AsyncMock(return_value=ProfileMedia(b"webp", "webp")),
-            ) as render,
-        ):
-            for item in (first, second):
-                attachment = cog._attachment(
-                    await cog._prepare(
-                        first.guild,
-                        item.user,
-                        context=PresentationContext(Language.RU, ZoneInfo("UTC")),
-                    ),
-                    item.filesize_limit,
-                )
-                attachment.close()
-        self.assertEqual(render.await_count, 2)
+        identities = [
+            (await cog._new_slice(first.guild, item.user.id, CONTEXT)).identity
+            for item in (first, second)
+        ]
+        self.assertEqual(
+            [identity.guild_icon_png for identity in identities], [b"icon", b"icon"]
+        )
         icon.read.assert_awaited_once()
 
     async def test_changed_asset_url_downloads_new_bytes(self) -> None:
@@ -360,24 +300,24 @@ class TestVoiceProfileCog(unittest.IsolatedAsyncioTestCase):
     async def test_ram_snapshot_updates_without_querying_sql_on_ready_reads(
         self,
     ) -> None:
-        bot = MagicMock()
+        item = interaction()
+        cog = profile_cog(item)
         store = VoiceRepository((await temporary_database(self))[1])
         analytics = VoiceAnalytics(store)
         self.addAsyncCleanup(analytics.close)
+        await store.append(
+            "initial", [record(0, VoiceSnapshot((human(10),)), guild=42)]
+        )
         await analytics.start()
-        bot.voice_analytics = analytics
-        cog = VoiceProfileCog(bot)
-        await analytics.append("initial", [record(0, VoiceSnapshot((human(),)))])
-        await analytics.start()
-        await analytics.append("next", [record(3600, VoiceCheckpoint())])
+        cog.bot.voice_analytics = analytics
         with patch.object(
             store, "history", side_effect=AssertionError("Unexpected SQL")
         ):
-            first = await cog._timeline(1)
-            second = await cog._timeline(1)
-            self.assertEqual(first, second)
-            self.assertEqual(len(first.timeline.rooms), 1)
-            self.assertEqual((await cog._timeline(2)).timeline.rooms, ())
+            first = await cog._new_slice(item.guild, 10, CONTEXT)
+            await analytics.append("next", [record(3600, VoiceCheckpoint(), guild=42)])
+            second = await cog._new_slice(item.guild, 10, CONTEXT)
+        self.assertEqual(first.profile.total_voice_seconds, 0)
+        self.assertEqual(second.profile.total_voice_seconds, 3600)
 
     async def test_guild_only_failure_is_ephemeral_without_defer(self) -> None:
         bot = MagicMock()
@@ -392,20 +332,13 @@ class TestVoiceProfileCog(unittest.IsolatedAsyncioTestCase):
     async def test_public_and_private_defer_before_same_message_attachment(
         self,
     ) -> None:
-        bot = MagicMock()
-        cog = VoiceProfileCog(bot)
-        cog._revision = "test"
         for private, timezone in product((False, True), ("UTC", "Etc/GMT-3")):
             with self.subTest(private=private, timezone=timezone):
                 item = interaction()
-                bot.get_guild.return_value = item.guild
-                item.guild.get_member.return_value = item.user
-                attachment = discord.File(BytesIO(b"png"), filename="profile.png")
+                cog = profile_cog(item)
+                self.addAsyncCleanup(cog.cog_unload)
                 with (
                     patch.object(config, "VOICE_PROFILE_TIMEZONE", timezone),
-                    patch.object(
-                        cog, "_attachment", MagicMock(return_value=attachment)
-                    ) as build,
                     patch.object(
                         cog, "_prepare", AsyncMock(side_effect=profile_request)
                     ) as prepare,
@@ -415,56 +348,53 @@ class TestVoiceProfileCog(unittest.IsolatedAsyncioTestCase):
                     thinking=True, ephemeral=private
                 )
                 prepare.assert_awaited_once_with(
-                    item.guild,
-                    item.user,
-                    context=PresentationContext(Language.RU, ZoneInfo(timezone)),
+                    42,
+                    10,
+                    PresentationContext(Language.RU, ZoneInfo(timezone)),
+                    None,
+                    (),
+                    full=True,
                 )
-                call = build.call_args
-                if call is None:
-                    self.fail("The command must build its profile attachment")
-                self.assertEqual(call.args[1], item.filesize_limit)
                 item.edit_original_response.assert_awaited_once()
+                edit = item.edit_original_response.call_args.kwargs
                 self.assertEqual(
-                    item.edit_original_response.call_args.kwargs["attachments"],
-                    [attachment],
+                    [file.filename for file in edit["attachments"]],
+                    ["voice-profile.png"],
                 )
-                self.assertEqual(
-                    item.edit_original_response.call_args.kwargs["embeds"], []
-                )
-                view = item.edit_original_response.call_args.kwargs["view"]
+                self.assertEqual(edit["embeds"], [])
+                view = edit["view"]
                 self.assertIsInstance(view, VoiceProfileView)
                 self.assertEqual(len(view.children), 4 if private else 5)
-                self.assertIs(view.message, item.edit_original_response.return_value)
+                message = item.edit_original_response.return_value
+                self.assertIs(view.message, message)
                 await view.on_timeout()
-                view.message.edit.assert_awaited_once_with(view=None)
+                message.edit.assert_awaited_once_with(view=None)
+                self.assertIsNone(view.slice)
 
     async def test_refresh_from_command_replaces_attachment_on_same_message(
         self,
     ) -> None:
-        bot = MagicMock()
-        cog = VoiceProfileCog(bot)
-        cog._revision = "test"
-        first = interaction()
-        button = interaction()
-        bot.get_guild.return_value = first.guild
-        first.guild.get_member.side_effect = [first.user, button.user]
-        initial = discord.File(BytesIO(b"first"), filename="first.png")
-        updated = discord.File(BytesIO(b"second"), filename="second.png")
-        with (
-            patch.object(cog, "_attachment", MagicMock(side_effect=[initial, updated])),
-            patch.object(cog, "_prepare", AsyncMock(side_effect=profile_request)),
+        first, button = interaction(), interaction()
+        cog = profile_cog(first)
+        self.addAsyncCleanup(cog.cog_unload)
+        with patch.object(
+            cog._media_renderer,
+            "render",
+            side_effect=[ProfileMedia(b"png", "png"), ProfileMedia(b"webp", "webp")],
         ):
             await invoke(cog, first)
             view = first.edit_original_response.call_args.kwargs["view"]
             await view.buttons[ProfileAction.REFRESH].callback(button)
         button.response.defer.assert_awaited_once()
-        button.edit_original_response.assert_awaited_once_with(
-            attachments=[updated], embeds=[], view=view
+        button.edit_original_response.assert_awaited_once()
+        edit = button.edit_original_response.call_args.kwargs
+        self.assertEqual(
+            [file.filename for file in edit["attachments"]], ["voice-profile.webp"]
         )
+        self.assertEqual(edit["embeds"], [])
+        self.assertIs(edit["view"], view)
         button.followup.send.assert_not_awaited()
         self.assertIs(view.message, button.edit_original_response.return_value)
-        initial.close()
-        updated.close()
 
     async def test_native_start_failure_leaves_cog_loaded_with_safe_feedback(
         self,
@@ -571,26 +501,26 @@ class TestVoiceProfileCog(unittest.IsolatedAsyncioTestCase):
     async def test_refresh_resolves_member_again_and_honors_new_upload_limit(
         self,
     ) -> None:
-        bot = MagicMock()
-        cog = VoiceProfileCog(bot)
-        cog._revision = "test"
         first, second = interaction(), interaction()
+        cog = profile_cog(first)
+        self.addAsyncCleanup(cog.cog_unload)
         second.filesize_limit = 3
-        bot.get_guild.return_value = first.guild
+        second.user.display_name = "Renamed"
         first.guild.get_member.side_effect = [first.user, second.user]
-        files = [discord.File(BytesIO(b"png"), filename="card.png") for _ in range(2)]
-        with (
-            patch.object(cog, "_attachment", MagicMock(side_effect=files)) as build,
-            patch.object(
-                cog, "_prepare", AsyncMock(side_effect=profile_request)
-            ) as prepare,
+        with patch.object(
+            cog._media_renderer,
+            "render",
+            return_value=ProfileMedia(b"webp", "webp", b"png"),
         ):
             await invoke(cog, first)
             view = first.edit_original_response.call_args.kwargs["view"]
             await view.buttons[ProfileAction.REFRESH].callback(second)
-        self.assertIs(prepare.await_args_list[1].args[1], second.user)
-        self.assertEqual(build.call_args_list[1].args[1], 3)
-        second.edit_original_response.assert_awaited_once()
+        first_file = first.edit_original_response.call_args.kwargs["attachments"][0]
+        updated = second.edit_original_response.call_args.kwargs["attachments"][0]
+        self.assertEqual(first_file.filename, "voice-profile.webp")
+        self.assertEqual(updated.filename, "voice-profile.png")
+        self.assertIn("Renamed", updated.description)
+        self.assertEqual(first.guild.get_member.call_count, 2)
 
     async def test_full_queue_uses_safe_busy_feedback(self) -> None:
         bot = MagicMock()
@@ -632,66 +562,9 @@ class TestVoiceProfileCog(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(send.call_args.kwargs["ephemeral"])
             item.edit_original_response.assert_not_awaited()
 
-    async def test_real_profile_build_and_upload_fallback(self) -> None:
-        cog = VoiceProfileCog(MagicMock())
-        cog._revision = "test"
-        item = interaction()
-        item.guild.icon = None
-        avatar = item.user.display_avatar.with_format.return_value
-        avatar.read = AsyncMock(return_value=b"avatar")
-        snapshot = ProfileSnapshot(VoiceTimeline((), (), ()), 0, 0)
-        with (
-            patch.object(cog, "_timeline", AsyncMock(return_value=snapshot)),
-            patch.object(
-                cog._media_renderer,
-                "render",
-                AsyncMock(return_value=ProfileMedia(b"animated", "webp", b"png")),
-            ) as render,
-        ):
-            first = cog._attachment(
-                await cog._prepare(
-                    item.guild,
-                    item.user,
-                    context=PresentationContext(Language.RU, ZoneInfo("UTC")),
-                ),
-                3,
-            )
-            second = cog._attachment(
-                await cog._prepare(
-                    item.guild,
-                    item.user,
-                    context=PresentationContext(Language.RU, ZoneInfo("UTC")),
-                ),
-                10,
-            )
-        self.assertEqual(first.filename, "voice-profile.png")
-        self.assertEqual(second.filename, "voice-profile.webp")
-        self.assertIsNot(first, second)
-        profile = render.call_args.args[0]
-        self.assertEqual(
-            (profile.guild_id, profile.user_id, profile.level), (42, 10, 1)
-        )
-        item.user.display_avatar.with_format.assert_called_with("png")
-        first.close()
-        second.close()
-        await cog.cog_unload()
-
-    async def test_analysis_owner_replacement_changes_snapshot_epoch(self) -> None:
-        bot = MagicMock()
-        cog = VoiceProfileCog(bot)
-        snapshots = []
-        for _ in range(2):
-            analytics = VoiceAnalytics(
-                VoiceRepository((await temporary_database(self))[1])
-            )
-            self.addAsyncCleanup(analytics.close)
-            await analytics.start()
-            bot.voice_analytics = analytics
-            snapshots.append(await cog._timeline(42))
-        self.assertNotEqual(snapshots[0].epoch, snapshots[1].epoch)
-        self.assertEqual(snapshots[0].generation, snapshots[1].generation)
-
-    async def test_profile_media_uses_the_scoped_replay_version(self) -> None:
+    async def test_profile_media_tracks_scoped_visible_input_across_analytics_changes(
+        self,
+    ) -> None:
         _, database = await temporary_database(self)
         analytics = VoiceAnalytics(VoiceRepository(database))
         self.addAsyncCleanup(analytics.close)
@@ -699,36 +572,32 @@ class TestVoiceProfileCog(unittest.IsolatedAsyncioTestCase):
             "initial",
             [
                 record(0, VoiceSnapshot((human(10),)), guild=42),
+                record(1, VoiceSnapshot(()), guild=2),
                 record(6, VoiceCheckpoint(), guild=42),
             ],
         )
         await analytics.start()
         item = interaction()
-        bot = MagicMock(voice_analytics=analytics)
-        cog = VoiceProfileCog(bot)
+        cog = profile_cog(item)
+        cog.bot.voice_analytics = analytics
         self.addAsyncCleanup(cog.cog_unload)
-        cog._revision = "test"
-        context = PresentationContext(Language.EN, ZoneInfo("UTC"))
 
-        async def render(profile: VoiceProfile, _identity: object) -> ProfileMedia:
+        def render(profile: VoiceProfile, _identity: object) -> ProfileMedia:
             return ProfileMedia(str(profile.total_voice_seconds).encode(), "png")
 
-        async def prepare() -> bytes:
-            request = await cog._prepare(item.guild, item.user, context=context)
-            return request.media.data
+        async def prepare() -> PreparedProfile:
+            return await cog._prepare(42, 10, CONTEXT, None, (), full=True)
 
-        with (
-            patch.object(cog, "_asset_bytes", return_value=None),
-            patch.object(cog._media_renderer, "render", side_effect=render) as renderer,
-        ):
-            self.assertEqual(await prepare(), b"6.0")
+        with patch.object(
+            cog._media_renderer, "_render_sync", side_effect=render
+        ) as renderer:
+            first = await prepare()
+            self.assertEqual(first.main, ProfileMedia(b"6.0", "png"))
             await analytics.append(
-                "other-guild", [record(7, VoiceSnapshot(()), guild=2)]
+                "other-guild", [record(7, VoiceCheckpoint(), guild=2)]
             )
-            await analytics.start()
-            self.assertEqual(await prepare(), b"6.0")
-            renderer.assert_awaited_once()
-
+            self.assertIs((await prepare()).main, first.main)
+            renderer.assert_called_once()
             await analytics.append(
                 "late-loss",
                 [
@@ -739,7 +608,27 @@ class TestVoiceProfileCog(unittest.IsolatedAsyncioTestCase):
                     )
                 ],
             )
-            self.assertEqual(await prepare(), b"2.0")
+            after = await prepare()
+            self.assertEqual(after.main, ProfileMedia(b"2.0", "png"))
+            replacement = MagicMock(spec=VoiceAnalytics)
+            replacement.snapshot.return_value = AnalysisSnapshot(
+                VoiceTimeline((), (), ()), 1
+            )
+            with patch.object(cog.bot, "voice_analytics", replacement):
+                self.assertEqual((await prepare()).main, ProfileMedia(b"0", "png"))
+
+    def test_companion_names_resolve_from_discord_caches(self) -> None:
+        item = interaction()
+        cog = profile_cog(item)
+        member = MagicMock(spec=discord.Member, display_name="Member name")
+        user = MagicMock(spec=discord.User, display_name="User name")
+        item.guild.get_member.side_effect = [member, None, None]
+        with patch.object(cog.bot, "get_user", side_effect=[user, None]):
+            self.assertEqual(
+                [cog._display_name(item.guild, i, Language.EN) for i in range(3)],
+                ["Member name", "User name", "Unknown user"],
+            )
+        item.guild.fetch_member.assert_not_called()
 
     async def test_real_collector_reload_preserves_profile_access(self) -> None:
         # Extension loading replaces sys.modules entries and the package's
@@ -760,12 +649,14 @@ class TestVoiceProfileCog(unittest.IsolatedAsyncioTestCase):
                 await bot.load_extension(
                     "stupidbot.features.voice.discord.collector_cog"
                 )
-                first = await cog._timeline(42)
+                item = interaction()
+                item.guild.get_member.return_value = item.user
+                first = await cog._new_slice(item.guild, item.user.id, CONTEXT)
                 await bot.reload_extension(
                     "stupidbot.features.voice.discord.collector_cog"
                 )
-                second = await cog._timeline(42)
-                self.assertEqual(second.epoch, first.epoch)
+                second = await cog._new_slice(item.guild, item.user.id, CONTEXT)
+                self.assertEqual(second.profile, first.profile)
                 self.assertEqual(second.timeline, first.timeline)
 
     def test_command_exposes_only_private(self) -> None:
@@ -781,9 +672,7 @@ class TestVoiceProfileView(unittest.IsolatedAsyncioTestCase):
         view = VoiceProfileView(
             10,
             refresh,
-            reveal=AsyncMock(),
             private=False,
-            context=PresentationContext(Language.RU, ZoneInfo("UTC")),
         )
         item = interaction(user_id=11)
         self.assertFalse(await view.interaction_check(item))
@@ -799,15 +688,11 @@ class TestVoiceProfileView(unittest.IsolatedAsyncioTestCase):
         private = VoiceProfileView(
             10,
             AsyncMock(),
-            reveal=AsyncMock(),
-            context=PresentationContext(Language.RU, ZoneInfo("UTC")),
         )
         public = VoiceProfileView(
             10,
             AsyncMock(),
-            reveal=AsyncMock(),
             private=False,
-            context=PresentationContext(Language.RU, ZoneInfo("UTC")),
         )
         self.assertEqual(len(private.children), 4)
         self.assertNotIn(ProfileAction.DELETE, private.buttons)
@@ -826,9 +711,7 @@ class TestVoiceProfileView(unittest.IsolatedAsyncioTestCase):
         view = VoiceProfileView(
             10,
             refresh,
-            reveal=AsyncMock(),
             private=False,
-            context=PresentationContext(Language.RU, ZoneInfo("UTC")),
         )
         item = interaction()
         self.assertTrue(await view.interaction_check(item))
@@ -842,9 +725,7 @@ class TestVoiceProfileView(unittest.IsolatedAsyncioTestCase):
         view = VoiceProfileView(
             10,
             AsyncMock(),
-            reveal=AsyncMock(),
             private=False,
-            context=PresentationContext(Language.RU, ZoneInfo("UTC")),
         )
         item = interaction()
         item.delete_original_response.side_effect = discord.NotFound(
@@ -859,9 +740,7 @@ class TestVoiceProfileView(unittest.IsolatedAsyncioTestCase):
                 view = VoiceProfileView(
                     10,
                     AsyncMock(),
-                    reveal=AsyncMock(),
                     private=private,
-                    context=PresentationContext(Language.RU, ZoneInfo("UTC")),
                 )
                 message = MagicMock(spec=discord.InteractionMessage)
                 message.edit = AsyncMock()
@@ -878,8 +757,6 @@ class TestVoiceProfileView(unittest.IsolatedAsyncioTestCase):
         view = VoiceProfileView(
             10,
             AsyncMock(),
-            reveal=AsyncMock(),
-            context=PresentationContext(Language.RU, ZoneInfo("UTC")),
         )
         await view.on_timeout()
         self.assertTrue(view.is_finished())
@@ -895,8 +772,6 @@ class TestVoiceProfileView(unittest.IsolatedAsyncioTestCase):
         view = VoiceProfileView(
             10,
             AsyncMock(),
-            reveal=AsyncMock(),
-            context=PresentationContext(Language.RU, ZoneInfo("UTC")),
         )
         message = MagicMock(spec=discord.InteractionMessage)
         message.edit = AsyncMock(
@@ -912,9 +787,7 @@ class TestVoiceProfileView(unittest.IsolatedAsyncioTestCase):
         view = VoiceProfileView(
             10,
             AsyncMock(),
-            reveal=AsyncMock(),
             private=False,
-            context=PresentationContext(Language.RU, ZoneInfo("UTC")),
         )
         item = interaction()
         error = discord.HTTPException(MagicMock(status=503), "Unavailable")
@@ -932,10 +805,13 @@ class TestVoiceProfileView(unittest.IsolatedAsyncioTestCase):
         )
         message_exists = True
 
-        async def refresh(_item: discord.Interaction) -> None:
+        async def refresh(
+            _source: ProfileSlice | None, details: tuple[ProfileDetail, ...], full: bool
+        ) -> PreparedProfile:
             started.set()
             await release.wait()
             self.assertTrue(message_exists)
+            return profile_request(details=details, full=full)
 
         async def delete() -> None:
             nonlocal message_exists
@@ -944,9 +820,7 @@ class TestVoiceProfileView(unittest.IsolatedAsyncioTestCase):
         view = VoiceProfileView(
             10,
             refresh,
-            reveal=AsyncMock(),
             private=False,
-            context=PresentationContext(Language.RU, ZoneInfo("UTC")),
         )
         first, second = interaction(), interaction()
         second.response.defer.side_effect = deletion_deferred.set
@@ -965,43 +839,40 @@ class TestVoiceProfileView(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(message_exists)
         self.assertTrue(view.is_finished())
 
-    async def test_timeout_waits_for_refresh_then_removes_controls(self) -> None:
+    async def test_timeout_during_preparation_prevents_edit_and_releases_slice(
+        self,
+    ) -> None:
         started, release = asyncio.Event(), asyncio.Event()
-        message = MagicMock(spec=discord.InteractionMessage)
-        message.edit = AsyncMock()
+        item = interaction()
+        message = item.edit_original_response.return_value
 
-        async def refresh(_item: discord.Interaction) -> None:
+        async def refresh(
+            _source: ProfileSlice | None, details: tuple[ProfileDetail, ...], full: bool
+        ) -> PreparedProfile:
             started.set()
             await release.wait()
-            message.edit.assert_not_awaited()
-            view.message = message
+            return profile_request(details=details, full=full)
 
-        view = VoiceProfileView(
-            10,
-            refresh,
-            reveal=AsyncMock(),
-            context=PresentationContext(Language.RU, ZoneInfo("UTC")),
-        )
-        rendering = asyncio.create_task(
-            view.buttons[ProfileAction.REFRESH].callback(interaction())
-        )
+        view = VoiceProfileView(10, refresh)
+        view.message = message
+        view.slice = profile_request().source
+        rendering = asyncio.create_task(view.perform(ProfileAction.REFRESH, item))
         await started.wait()
         timing_out = asyncio.create_task(view.on_timeout())
         await view.wait()
-        message.edit.assert_not_awaited()
+        self.assertIsNone(view.slice)
         release.set()
         await asyncio.gather(rendering, timing_out)
+        item.edit_original_response.assert_not_awaited()
         message.edit.assert_awaited_once_with(view=None)
-        self.assertTrue(view.is_finished())
+        self.assertIsNone(view.message)
 
     async def test_queued_clicks_cannot_refresh_after_delete(self) -> None:
         refresh = AsyncMock()
         view = VoiceProfileView(
             10,
             refresh,
-            reveal=AsyncMock(),
             private=False,
-            context=PresentationContext(Language.RU, ZoneInfo("UTC")),
         )
         item = interaction()
         await view.buttons[ProfileAction.DELETE].callback(item)
@@ -1015,77 +886,85 @@ class TestVoiceProfileView(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         started, release = asyncio.Event(), asyncio.Event()
 
-        async def refresh(item: discord.Interaction) -> None:
+        async def refresh(
+            _source: ProfileSlice | None, details: tuple[ProfileDetail, ...], full: bool
+        ) -> PreparedProfile:
             started.set()
             await release.wait()
-            await item.edit_original_response(attachments=[updated])
+            return profile_request(details=details, full=full)
 
-        view = VoiceProfileView(
-            10,
-            refresh,
-            reveal=AsyncMock(),
-            context=PresentationContext(Language.RU, ZoneInfo("UTC")),
-        )
-        updated = discord.File(BytesIO(b"image"), filename="updated.png")
-        first = interaction()
-        second = interaction()
-        running = asyncio.create_task(
-            view.buttons[ProfileAction.REFRESH].callback(first)
-        )
+        view = VoiceProfileView(10, refresh)
+        first, second = interaction(), interaction()
+        running = asyncio.create_task(view.perform(ProfileAction.REFRESH, first))
         await started.wait()
-        await view.buttons[ProfileAction.REFRESH].callback(second)
+        await view.perform(ProfileAction.REFRESH, second)
         second.response.send_message.assert_awaited_once()
         self.assertIn("уже обновляется", second.response.send_message.call_args.args[0])
         release.set()
         await running
         first.response.defer.assert_awaited_once()
-        first.edit_original_response.assert_awaited_once_with(attachments=[updated])
-        updated.close()
+        first.edit_original_response.assert_awaited_once()
+        self.assertEqual(
+            first.edit_original_response.call_args.kwargs["attachments"][0].filename,
+            "voice-profile.png",
+        )
 
 
-class TestColdReadBudget(unittest.IsolatedAsyncioTestCase):
-    async def test_default_budget_rejects_fifth_request_and_recovers_capacity(
-        self,
-    ) -> None:
-        bot = MagicMock()
-        bot.voice_analytics = MagicMock(spec=VoiceAnalytics)
-        cog = VoiceProfileCog(bot)
+class TestPreparationBudget(unittest.IsolatedAsyncioTestCase):
+    async def test_fifth_request_is_rejected_before_snapshot(self) -> None:
+        item = interaction()
+        cog = profile_cog(item)
         self.addAsyncCleanup(cog.cog_unload)
-        release = asyncio.Event()
-        started = [asyncio.Event() for _ in range(4)]
-        snapshot = ProfileSnapshot(VoiceTimeline((), (), ()), 1, 1)
+        entered, release = asyncio.Event(), asyncio.Event()
+        snapshot = AnalysisSnapshot(VoiceTimeline((), (), ()), 1)
+        active = 0
 
-        async def read(_analytics: VoiceAnalytics, _guild_id: int) -> ProfileSnapshot:
+        async def read(_guild_id: int) -> AnalysisSnapshot:
+            nonlocal active
+            active += 1
+            if active == 4:
+                entered.set()
             await release.wait()
             return snapshot
 
-        async def request(index: int) -> ProfileSnapshot:
-            started[index].set()
-            return await cog._timeline(index + 1)
-
-        with patch.object(cog, "_read_snapshot", side_effect=read):
-            readers = [asyncio.create_task(request(index)) for index in range(4)]
+        with (
+            patch.object(
+                cog.bot.voice_analytics, "snapshot", side_effect=read
+            ) as read_snapshot,
+            patch.object(
+                cog._media_renderer, "render", return_value=ProfileMedia(b"png", "png")
+            ),
+        ):
+            readers = [
+                asyncio.create_task(cog._prepare(42, 10, CONTEXT, None, (), full=True))
+                for _ in range(4)
+            ]
             try:
-                await asyncio.gather(*(event.wait() for event in started))
+                await asyncio.wait_for(entered.wait(), 5)
                 with self.assertRaises(RenderBusyError):
-                    await asyncio.wait_for(cog._timeline(5), timeout=1)
+                    await cog._prepare(42, 10, CONTEXT, None, (), full=True)
+                self.assertEqual(read_snapshot.await_count, 4)
             finally:
                 release.set()
                 await asyncio.gather(*readers)
-            self.assertIs(await cog._timeline(5), snapshot)
+            self.assertIsNotNone(
+                await cog._prepare(42, 10, CONTEXT, None, (), full=True)
+            )
 
     async def test_cancelled_replay_retains_admission_until_worker_finishes(
         self,
     ) -> None:
         _, database = await temporary_database(self)
-        bot = MagicMock()
-        bot.voice_analytics = VoiceAnalytics(VoiceRepository(database))
-        self.addAsyncCleanup(bot.voice_analytics.close)
-        await bot.voice_analytics.start()
-        cog = VoiceProfileCog(bot)
+        item = interaction()
+        cog = profile_cog(item)
+        analytics = VoiceAnalytics(VoiceRepository(database))
+        cog.bot.voice_analytics = analytics
+        self.addAsyncCleanup(analytics.close)
+        self.addAsyncCleanup(cog.cog_unload)
+        await analytics.start()
         entered, release = threading.Event(), threading.Event()
 
-        def replay(_records: object) -> VoiceTimeline:
+        def replay(_guild: object) -> VoiceTimeline:
             entered.set()
             if not release.wait(5):
                 raise TimeoutError("Test did not release replay")
@@ -1093,18 +972,31 @@ class TestColdReadBudget(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(VoiceReplayState, "snapshot", side_effect=replay),
-            patch.object(cog_module, "_TIMELINE_REQUEST_LIMIT", 1),
+            patch.object(cog_module, "_JOB_LIMIT", 1),
+            patch.object(
+                cog._media_renderer, "render", return_value=ProfileMedia(b"png", "png")
+            ),
         ):
-            reader = asyncio.create_task(cog._timeline(1))
+            reader = asyncio.create_task(
+                cog._prepare(42, 10, CONTEXT, None, (), full=True)
+            )
             try:
                 self.assertTrue(await asyncio.to_thread(entered.wait, 5))
                 reader.cancel()
-                with self.assertRaises(RenderBusyError):
-                    await cog._timeline(2)
-                self.assertFalse(reader.done())
-            finally:
-                release.set()
                 with self.assertRaises(asyncio.CancelledError):
                     await reader
-        await cog._timeline(2)
-        await cog.cog_unload()
+                with self.assertRaises(RenderBusyError):
+                    await cog._prepare(42, 10, CONTEXT, None, (), full=True)
+                closing = asyncio.Event()
+
+                async def unload() -> None:
+                    closing.set()
+                    await cog.cog_unload()
+
+                close = asyncio.create_task(unload())
+                await closing.wait()
+                self.assertFalse(close.done())
+            finally:
+                release.set()
+                await cog.cog_unload()
+            await close

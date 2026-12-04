@@ -1,11 +1,13 @@
-"""Typed profile fixtures shared by command and detail interaction tests."""
+"""Profile payload fixtures for view and Discord command tests."""
 
+from dataclasses import replace
 from zoneinfo import ZoneInfo
 
-import discord
-
-from stupidbot.features.voice.discord.profile_cog import ProfileRequest, ProfileSnapshot
-from stupidbot.features.voice.discord.view import ProfileLook
+from stupidbot.features.voice.discord.view import (
+    PreparedProfile,
+    ProfileDetail,
+    ProfileSlice,
+)
 from stupidbot.features.voice.profile.media import ProfileMedia
 from stupidbot.features.voice.profile.presentation import CardIdentity
 from stupidbot.features.voice.timeline import VoiceTimeline
@@ -17,24 +19,28 @@ CONTEXT = PresentationContext(Language.RU, ZoneInfo("UTC"))
 
 
 def profile_request(
-    guild: discord.Guild,
-    user: discord.Member,
-    *,
+    guild_id: int = 42,
+    user_id: int = 10,
     context: PresentationContext = CONTEXT,
-) -> ProfileRequest:
-    profile = profile_at()
-    return ProfileRequest(
-        ProfileSnapshot(VoiceTimeline((), (), ()), 0, 0),
-        at(1200),
-        profile,
-        CardIdentity(user.display_name, guild.name, language=context.language),
-        ProfileLook(
-            user.display_name,
-            guild.name,
-            profile.appearance,
-            user.display_avatar,
-            "UTC",
-            language=context.language,
-        ),
-        ProfileMedia(b"png", "png"),
+    source: ProfileSlice | None = None,
+    details: tuple[ProfileDetail, ...] = (),
+    *,
+    full: bool = True,
+) -> PreparedProfile:
+    if source is None:
+        source = ProfileSlice(
+            VoiceTimeline((), (), ()),
+            at(1200),
+            replace(
+                profile_at(),
+                user_id=user_id,
+                guild_id=guild_id,
+                timezone_label=context.timezone.key,
+            ),
+            CardIdentity("Listener", "Guild", language=context.language),
+        )
+    return PreparedProfile(
+        source,
+        ProfileMedia(b"png", "png") if full else None,
+        {detail: ProfileMedia(b"png", "png") for detail in details},
     )

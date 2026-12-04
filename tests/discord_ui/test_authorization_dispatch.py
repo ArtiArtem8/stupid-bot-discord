@@ -5,7 +5,6 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, override
 from unittest.mock import AsyncMock, MagicMock, patch
-from zoneinfo import ZoneInfo
 
 import discord
 
@@ -21,7 +20,6 @@ from stupidbot.features.reports.report_cog import ReportCog
 from stupidbot.features.voice.discord.profile_cog import VoiceProfileCog
 from stupidbot.features.voice.discord.view import ProfileAction, VoiceProfileView
 from stupidbot.features.wolfram.wolfram_cog import WolframCog
-from stupidbot.i18n.policy import Language, PresentationContext
 
 if TYPE_CHECKING:
     from discord.types.interactions import ApplicationCommandInteractionDataOption
@@ -143,12 +141,14 @@ class TestDiscordAuthorizationDispatch(unittest.IsolatedAsyncioTestCase):
 
     async def test_registered_voice_slash_routes_denial_before_render(self) -> None:
         cog = VoiceProfileCog(self.bot)
+        cog._revision = "offline"
         self.bot.tree.add_command(cog.voice_profile)
         self.item.command = cog.voice_profile
         self.item.data = {"name": "voice-profile", "type": 1, "options": []}
-        with patch.object(cog, "_deliver", new=AsyncMock()) as deliver:
+        with patch.object(cog, "_prepare", new=AsyncMock()) as prepare:
             await self.bot.tree._call(self.item)
-        deliver.assert_not_awaited()
+        prepare.assert_not_awaited()
+        self.blocked.assert_awaited_once_with(42, 9001)
         self._assert_denied_once()
 
     async def test_registered_visibility_options_use_real_discord_namespace(
@@ -205,19 +205,14 @@ class TestDiscordAuthorizationDispatch(unittest.IsolatedAsyncioTestCase):
         self._assert_denied_once()
 
     async def test_view_dispatch_enforces_owner_and_current_block(self) -> None:
-        refresh = AsyncMock()
-        view = VoiceProfileView(
-            9001,
-            refresh,
-            reveal=AsyncMock(),
-            context=PresentationContext(Language.RU, ZoneInfo("UTC")),
-        )
+        prepare = AsyncMock()
+        view = VoiceProfileView(9001, prepare)
         self.item.data = {
             "custom_id": view.buttons[ProfileAction.REFRESH].custom_id,
             "component_type": 2,
         }
         await view._scheduled_task(view.buttons[ProfileAction.REFRESH], self.item)
-        refresh.assert_not_awaited()
+        prepare.assert_not_awaited()
         self._assert_denied_once()
         self.assertFalse(view.is_finished())
         self.item.user.id = 9002

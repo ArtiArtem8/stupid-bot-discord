@@ -3,7 +3,7 @@
 import asyncio
 import unittest
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from threading import Event
 from unittest.mock import MagicMock, patch
@@ -17,7 +17,6 @@ from stupidbot.features.voice.profile.details import XpDetail, build_xp_detail
 from stupidbot.features.voice.profile.media import (
     ProfileMedia,
     ProfileMediaRenderer,
-    RenderBusyError,
     encode_webp,
 )
 from stupidbot.features.voice.profile.model import VoiceProfile
@@ -78,9 +77,21 @@ class TestMedia(unittest.IsolatedAsyncioTestCase):
             waiter.cancel()
             with self.assertRaises(asyncio.CancelledError):
                 await waiter
-            with self.assertRaises(RenderBusyError):
-                await renderer.render(profile_at(), identity.card)
-            svg.close.assert_not_called()
+            waiting = asyncio.Event()
+
+            async def render_main() -> ProfileMedia:
+                waiting.set()
+                return await renderer.render(profile_at(), identity.card)
+
+            with patch.object(
+                renderer, "_render_sync", return_value=ProfileMedia(b"main", "png")
+            ) as main:
+                next_render = asyncio.create_task(render_main())
+                await waiting.wait()
+                main.assert_not_called()
+                svg.close.assert_not_called()
+                release.set()
+                self.assertEqual(await next_render, ProfileMedia(b"main", "png"))
         finally:
             release.set()
             await renderer.aclose()
@@ -111,26 +122,112 @@ class TestMedia(unittest.IsolatedAsyncioTestCase):
             profile_at(100), identity, avatar_mode="animated"
         )
         svg.prepare.reset_mock()
-        with patch.object(media_module, "encode_webp", side_effect=OSError("encoder")):
+        fallback = replace(profile_at(20), total_xp=1)
+        with (
+            patch.object(media_module, "monotonic", return_value=100) as clock,
+            patch.object(
+                media_module, "encode_webp", side_effect=[OSError("encoder"), b"webp"]
+            ) as encode,
+        ):
             with self.assertLogs(media_module.logger, level="WARNING"):
-                result = await renderer.render(profile_at(20), identity)
-        self.assertEqual(result, ProfileMedia(b"png", "png"))
-        svg.prepare.assert_called_once()
+                result = await renderer.render(fallback, identity)
+            self.assertEqual(result, ProfileMedia(b"png", "png"))
+            clock.return_value = 110
+            self.assertIs(await renderer.render(fallback, identity), result)
+            encode.assert_called_once()
+            clock.return_value = 116
+            self.assertEqual(
+                await renderer.render(fallback, identity),
+                ProfileMedia(b"webp", "webp", b"png"),
+            )
+        self.assertEqual(svg.prepare.call_count, 2)
         await renderer.aclose()
         await renderer.aclose()
         svg.close.assert_called_once()
 
-    async def test_prepare_failure_is_not_animation_fallback(self) -> None:
+    async def test_main_cache_separates_visible_inputs_assets_and_language(
+        self,
+    ) -> None:
+        renderer = ProfileMediaRenderer()
+        self.addAsyncCleanup(renderer.aclose)
+        profile = replace(profile_at(), total_voice_seconds=61)
+        identity = CardIdentity(
+            "Listener", "Guild", b"avatar", b"icon", language=Language.EN
+        )
+        with patch.object(
+            renderer,
+            "_render_sync",
+            side_effect=[ProfileMedia(str(i).encode(), "png") for i in range(8)],
+        ) as render:
+            original = await renderer.render(profile, identity)
+            equivalent = replace(profile, total_voice_seconds=62, guild_id=77)
+            self.assertIs(await renderer.render(equivalent, identity), original)
+            render.assert_called_once()
+            for changed in (
+                replace(identity, avatar_bytes=b"other avatar"),
+                replace(identity, guild_icon_png=b"other icon"),
+                replace(identity, language=Language.RU),
+            ):
+                self.assertNotEqual(await renderer.render(profile, changed), original)
+            for changed_profile in (
+                replace(profile, total_voice_seconds=120),
+                replace(profile, progress_ratio=0.01),
+                replace(profile, timezone_label="Europe/Moscow"),
+            ):
+                self.assertNotEqual(
+                    await renderer.render(changed_profile, identity), original
+                )
+        self.assertEqual(render.call_count, 7)
+
+    async def test_detail_reuses_visible_svg_across_exact_as_of_changes(self) -> None:
+        renderer = ProfileMediaRenderer()
+        self.addAsyncCleanup(renderer.aclose)
+        raster = MagicMock()
+        details = DetailCardRenderer(raster, reuse=renderer._detail_png)
+        renderer.details = details
+        card = CardIdentity("Listener", "Guild", language=Language.EN)
+        identity = DetailIdentity(card, profile_at().appearance)
+        timeline = VoiceTimeline((), (), ())
+        noon = datetime(2026, 10, 3, 12, tzinfo=UTC)
+        with patch.object(
+            details, "_rasterize", side_effect=[b"first", b"next date", b"localized"]
+        ) as rasterize:
+            first = await renderer.render_xp(
+                build_xp_detail(timeline, 1, 1, noon), identity
+            )
+            equivalent = await renderer.render_xp(
+                build_xp_detail(timeline, 1, 1, noon + timedelta(seconds=1)), identity
+            )
+            self.assertEqual(equivalent, first)
+            rasterize.assert_called_once()
+            next_date = await renderer.render_xp(
+                build_xp_detail(timeline, 1, 1, noon + timedelta(days=1)), identity
+            )
+            localized = await renderer.render_xp(
+                build_xp_detail(timeline, 1, 1, noon),
+                replace(identity, card=replace(card, language=Language.RU)),
+            )
+        self.assertEqual(next_date.data, b"next date")
+        self.assertEqual(localized.data, b"localized")
+
+    async def test_prepare_failure_allows_same_inputs_to_retry(self) -> None:
         svg = MagicMock(spec=SvgProfileRenderer)
         svg.prepare.side_effect = RuntimeError("native unavailable")
         renderer = ProfileMediaRenderer(svg=svg)
-        with patch.object(media_module, "encode_webp") as encode:
+        self.addAsyncCleanup(renderer.aclose)
+        profile = profile_at(20)
+        identity = CardIdentity("N", "G", language=Language.EN)
+        with patch.object(media_module, "encode_webp", return_value=b"webp") as encode:
             with self.assertRaises(RuntimeError):
-                await renderer.render(
-                    profile_at(20), CardIdentity("N", "G", language=Language.EN)
-                )
-        encode.assert_not_called()
-        await renderer.aclose()
+                await renderer.render(profile, identity)
+            encode.assert_not_called()
+            svg.prepare.side_effect = None
+            svg.prepare.return_value.png.return_value = b"png"
+            svg.prepare.return_value.prepare_seconds = 0.1
+            self.assertEqual(
+                await renderer.render(profile, identity),
+                ProfileMedia(b"webp", "webp", b"png"),
+            )
 
     async def test_close_waits_for_native_worker_after_cancelled_waiter(self) -> None:
         svg = MagicMock(spec=SvgProfileRenderer)
