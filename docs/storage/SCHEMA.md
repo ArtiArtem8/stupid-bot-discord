@@ -36,8 +36,8 @@ Historical labels and constrained scope copies are deliberate denormalization.
 | `voice_batches` | `batch_id` | Publication history | Immutable content fingerprint/count/revision for retry resolution |
 | `voice_records` | `record_id; batch_id, ordinal` | Raw fact | Append-only ingestion order, envelope and typed variant fields |
 | `voice_record_states` | `record_id, position; record_id, user_id` | Raw fact child | Immutable nullable flags; zero rows represent an empty snapshot |
-| `voice_revisions` | `guild_id` | Projection | Latest guild-specific committed global watermark |
-| `voice_shared_revision` | `singleton` | Projection | Shared and total committed watermarks, updated atomically with facts |
+| `voice_revisions` | `guild_id` | Legacy metadata | Previous guild-specific watermark, retained in the schema |
+| `voice_shared_revision` | `singleton` | Commit metadata | `global_revision` advances atomically with facts. The old scoped `revision` column is retained for schema compatibility. |
 
 ## Uptime history
 

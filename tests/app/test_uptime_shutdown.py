@@ -20,7 +20,7 @@ from stupidbot.features.voice.repository import VoiceRepository
 from stupidbot.storage.database import Database, migrate, open_engine
 from stupidbot.storage.schema import runtime_checkpoint
 from tests.async_clock import simulated_time
-from tests.features.voice.fixtures import record
+from tests.features.voice.fixtures import raw_records, record
 from tests.storage.fixtures import temporary_database
 
 
@@ -198,7 +198,7 @@ class TestUptimeShutdown(unittest.IsolatedAsyncioTestCase):
         reader = Database(open_engine(path))
         try:
             history = await VoiceRepository(reader).history()
-            self.assertEqual(history.records, tuple(facts))
+            self.assertEqual(raw_records(history), tuple(facts))
             async with reader.transaction() as connection:
                 self.assertEqual(
                     await connection.scalar(select(runtime_checkpoint.c.origin)),

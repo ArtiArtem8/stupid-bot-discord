@@ -57,11 +57,6 @@ class VoiceStateSnapshot:
             require_aware(self.requested_to_speak_at)
             if self.requested_to_speak is False:
                 raise ValueError("A raised-hand timestamp contradicts a false request")
-            object.__setattr__(
-                self,
-                "requested_to_speak_at",
-                self.requested_to_speak_at.astimezone(UTC),
-            )
             object.__setattr__(self, "requested_to_speak", True)
 
 
@@ -108,13 +103,10 @@ class ObservationGap:
     def __post_init__(self) -> None:
         """Require aware, chronologically ordered gap bounds."""
         require_aware(self.started_at)
-        object.__setattr__(self, "started_at", self.started_at.astimezone(UTC))
         if self.ended_at is not None:
             require_aware(self.ended_at)
-            end = self.ended_at.astimezone(UTC)
-            if end < self.started_at:
+            if self.ended_at.astimezone(UTC) < self.started_at.astimezone(UTC):
                 raise ValueError("Gap ends before it starts")
-            object.__setattr__(self, "ended_at", end)
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,7 +128,7 @@ type VoiceFact = (
 
 @dataclass(frozen=True, slots=True)
 class VoiceJournalRecord:
-    """One fact with a UTC wall instant and a process-wide boot sequence."""
+    """One ordered fact with an aware wall instant and a process-wide boot sequence."""
 
     sequence: int
     boot_id: str
@@ -148,7 +140,6 @@ class VoiceJournalRecord:
     def __post_init__(self) -> None:
         """Require a boot identity, finite clocks and consistent guild scope."""
         require_aware(self.observed_at)
-        object.__setattr__(self, "observed_at", self.observed_at.astimezone(UTC))
         if not isfinite(self.monotonic):
             raise ValueError("Monotonic time must be finite")
         if not self.boot_id or self.sequence < 0:
@@ -163,3 +154,15 @@ class VoiceJournalRecord:
             and self.fact.guild_id != self.guild_id
         ):
             raise ValueError("Gap and record guild must agree")
+
+
+@dataclass(frozen=True, slots=True)
+class CommittedVoiceBatch:
+    """Observations in durable row order with their original batch provenance.
+
+    A history tail may contain only the final records of a batch.
+    """
+
+    batch_id: str
+    records: tuple[VoiceJournalRecord, ...]
+    last_record_id: int

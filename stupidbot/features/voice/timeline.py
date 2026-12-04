@@ -1,13 +1,13 @@
 """Pure journal replay into room intervals and explicit observation gaps."""
 
 from bisect import bisect_left, bisect_right
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from itertools import pairwise
-from typing import Self
 
 from stupidbot.features.voice.facts import (
+    CommittedVoiceBatch,
     GapReason,
     ObservationGap,
     VoiceCheckpoint,
@@ -68,51 +68,64 @@ class VoiceTimeline:
     coverage: tuple[ObservationInterval, ...]
 
 
-def build_timeline(
-    records: Iterable[VoiceJournalRecord],
-    *,
-    imported_starts: Mapping[str, datetime] | None = None,
-) -> VoiceTimeline:
-    """Replay complete facts once, ending at the last recorded observation.
+def affected_scopes(
+    batches: Sequence[CommittedVoiceBatch], *, after_record_id: int
+) -> set[int | None]:
+    """Find scopes that may change on replay of a newly committed suffix.
 
-    Supply facts in durable input order and pass the legacy import starts when
-    replaying a mixed history. Include preceding snapshots and session markers.
+    The frontier must be a batch boundary. Legacy imports can reorder epochs
+    and global observations can change every guild. Other records can only
+    change their own guild's inputs, even when they require a full replay.
     """
-    return VoiceReplayState(records, imported_starts=imported_starts).snapshot()
+    scopes: set[int | None] = set()
+    for batch in reversed(batches):
+        if batch.last_record_id <= after_record_id:
+            break
+        if _is_legacy_import(batch):
+            return {None}
+        for record in batch.records:
+            if record.guild_id is None:
+                return {None}
+            scopes.add(record.guild_id)
+    return scopes
 
 
 class VoiceReplayState:
     """Retain replay state, without raw history or persistence concerns.
 
     The owner serializes mutation and snapshots. Unsupported append ordering
-    returns False without mutation; recover by constructing from full history.
+    returns None without mutation; recover by constructing from full history.
     Snapshots finalize detached copies without changing the live replay state.
     """
 
-    def __init__(
-        self,
-        records: Iterable[VoiceJournalRecord],
-        *,
-        imported_starts: Mapping[str, datetime] | None = None,
-    ) -> None:
-        ordered = _ordered_records(records, imported_starts or {})
+    def __init__(self, batches: Sequence[CommittedVoiceBatch]) -> None:
+        """Replay the complete durable history, in batch and row order."""
+        ordered = _ordered_records(batches)
         guilds = sorted({r.guild_id for r in ordered if r.guild_id is not None})
         self._guilds = {guild: _GuildReplay(guild) for guild in guilds}
         for record in ordered:
             self._apply(record)
         self._last = ordered[-1] if ordered else None
 
-    def apply_many(self, records: Sequence[VoiceJournalRecord]) -> bool:
-        """Apply an ordered continuation, or require a canonical rebuild."""
+    def apply_many(
+        self, batches: Sequence[CommittedVoiceBatch]
+    ) -> set[int | None] | None:
+        """Apply a canonical suffix and return scopes to invalidate."""
         last = self._last
-        for record in records:
-            if not self._safe_after(last, record):
-                return False
-            last = record
-        for record in records:
-            self._apply(record)
+        for batch in batches:
+            if _is_legacy_import(batch):
+                return None
+            for record in batch.records:
+                if not self._safe_after(last, record):
+                    return None
+                last = record
+        scopes: set[int | None] = set()
+        for batch in batches:
+            for record in batch.records:
+                if self._apply(record):
+                    scopes.add(record.guild_id)
         self._last = last
-        return True
+        return scopes
 
     def _safe_after(
         self, previous: VoiceJournalRecord | None, record: VoiceJournalRecord
@@ -124,20 +137,14 @@ class VoiceReplayState:
             and (record.guild_id is None or record.guild_id in self._guilds)
         )
 
-    def _apply(self, record: VoiceJournalRecord) -> None:
-        if record.guild_id is None:
-            for replay in self._guilds.values():
-                replay.apply(record)
-        else:
-            self._guilds[record.guild_id].apply(record)
-
-    def changed_guilds(self, previous: Self) -> set[int]:
-        """Conservatively identify changed replay inputs after a full rebuild."""
-        return {
-            guild
-            for guild in self._guilds.keys() | previous._guilds.keys()
-            if self._guilds.get(guild) != previous._guilds.get(guild)
-        }
+    def _apply(self, record: VoiceJournalRecord) -> bool:
+        if record.guild_id is not None:
+            return self._guilds[record.guild_id].apply(record)
+        changed = False
+        for replay in self._guilds.values():
+            if replay.apply(record):
+                changed = True
+        return changed
 
     def snapshot(self, guild_id: int | None = None) -> VoiceTimeline:
         """Return immutable intervals at the recorded horizon, optionally scoped."""
@@ -185,35 +192,63 @@ def _split_rooms(
         yield from _split_at_gaps(room, candidates)
 
 
+@dataclass(slots=True)
+class _Epoch:
+    first_position: int
+    records: list[VoiceJournalRecord] = field(default_factory=list)
+    opening_position: int | None = None
+    imported_start: datetime | None = None
+
+    def add(self, record: VoiceJournalRecord, position: int, *, imported: bool) -> None:
+        # A late local fact can never move an existing epoch. An opening that
+        # follows the first durable fact in source sequence is not its anchor.
+        if (
+            self.opening_position is None
+            and _is_epoch_opening(record)
+            and (not self.records or record.sequence <= self.records[0].sequence)
+        ):
+            self.opening_position = position
+        if imported:
+            wall = record.observed_at.astimezone(UTC)
+            if self.imported_start is None or wall < self.imported_start:
+                self.imported_start = wall
+        self.records.append(record)
+
+    def order_key(self) -> tuple[bool, datetime | None, int]:
+        if self.imported_start is not None:
+            return False, self.imported_start, self.first_position
+        position = self.opening_position
+        return True, None, self.first_position if position is None else position
+
+
 def _ordered_records(
-    records: Iterable[VoiceJournalRecord], imported_starts: Mapping[str, datetime]
+    batches: Sequence[CommittedVoiceBatch],
 ) -> list[VoiceJournalRecord]:
-    boots: dict[str, list[VoiceJournalRecord]] = {}
-    first_position: dict[str, int] = {}
-    openings: dict[str, tuple[int, int]] = {}
-    for position, record in enumerate(records):
-        boots.setdefault(record.boot_id, []).append(record)
-        first_position.setdefault(record.boot_id, position)
-        if _is_epoch_opening(record):
-            openings.setdefault(record.boot_id, (record.sequence, position))
-    for batch in boots.values():
-        # A writer loss marker can reuse a failed sequence. Apply it after that
-        # fact, so a partially persisted snapshot cannot erase its uncertainty.
-        batch.sort(key=lambda r: (r.sequence, isinstance(r.fact, ObservationGap)))
+    epochs: dict[str, _Epoch] = {}
+    position = 0
+    for batch in batches:
+        imported = _is_legacy_import(batch)
+        for record in batch.records:
+            epoch = epochs.get(record.boot_id)
+            if epoch is None:
+                epoch = epochs[record.boot_id] = _Epoch(position)
+            epoch.add(record, position, imported=imported)
+            position += 1
+    ordered: list[VoiceJournalRecord] = []
+    for epoch in sorted(epochs.values(), key=_Epoch.order_key):
+        # Loss can reuse a failed sequence. Apply it after facts with that
+        # sequence, preserving durable order among ties of each kind.
+        epoch.records.sort(
+            key=lambda r: (r.sequence, isinstance(r.fact, ObservationGap))
+        )
+        ordered.extend(epoch.records)
+    return ordered
 
-    def durable_position(boot: str) -> int:
-        opening = openings.get(boot)
-        if opening is not None and opening[0] == boots[boot][0].sequence:
-            return opening[1]
-        # Missing or misplaced openings supply no clock evidence.
-        return first_position[boot]
 
-    imported = sorted(
-        (boot for boot in boots if boot in imported_starts),
-        key=lambda boot: (imported_starts[boot], first_position[boot]),
-    )
-    collected = sorted(boots.keys() - imported_starts.keys(), key=durable_position)
-    return [record for boot in (*imported, *collected) for record in boots[boot]]
+def _is_legacy_import(batch: CommittedVoiceBatch) -> bool:
+    # The retired importer traversed files by scope. Only its tagged rows
+    # supply wall times for the compatibility order of the imported prefix.
+    return batch.batch_id.startswith("import:")
 
 
 def _is_epoch_opening(record: VoiceJournalRecord) -> bool:
@@ -222,6 +257,13 @@ def _is_epoch_opening(record: VoiceJournalRecord) -> bool:
         and isinstance(record.fact, VoiceLifecycle)
         and not record.fact.stopped
     )
+
+
+def _projected_member(state: VoiceStateSnapshot) -> VoiceStateSnapshot:
+    requested = state.requested_to_speak_at
+    if requested is None or requested.tzinfo is UTC:
+        return state
+    return replace(state, requested_to_speak_at=requested.astimezone(UTC))
 
 
 @dataclass(slots=True)
@@ -239,9 +281,20 @@ class _GuildReplay:
     last_snapshot_at: datetime | None = None
     boot_started_at: datetime | None = None
 
-    def apply(self, record: VoiceJournalRecord) -> None:
-        moment = record.observed_at
+    def apply(self, record: VoiceJournalRecord) -> bool:
+        wall = record.observed_at.astimezone(UTC)
         checkpoint = isinstance(record.fact, VoiceCheckpoint)
+        previous = self.previous
+        if (
+            checkpoint
+            and previous is not None
+            and record.boot_id == previous.boot_id
+            and record.monotonic == previous.monotonic
+            and wall == previous.observed_at.astimezone(UTC)
+        ):
+            # Identical clock evidence advances source sequence only.
+            return False
+        moment = wall
         if self.history_started_at is None:
             self.history_started_at = moment
         if self.cursor is not None:
@@ -252,19 +305,20 @@ class _GuildReplay:
             # Checkpoints advance clock/gap detection but cannot change occupants.
             self._emit(self.emitted_through, moment)
             self.emitted_through = moment
-        self._boundaries(record)
+        self._boundaries(record, wall)
         if not checkpoint:
-            self._apply_fact(record, moment)
+            self._apply_fact(record, wall, moment)
         self.previous = record
         self.cursor = moment
+        return True
 
-    def _boundaries(self, record: VoiceJournalRecord) -> None:
+    def _boundaries(self, record: VoiceJournalRecord, wall: datetime) -> None:
         previous = self.previous
         if previous is None:
-            self.boot_started_at = record.observed_at
+            self.boot_started_at = wall
             self.pending.append(
                 ObservationGap(
-                    record.observed_at,
+                    wall,
                     None,
                     GapReason.UNKNOWN,
                     self.guild_id,
@@ -272,11 +326,12 @@ class _GuildReplay:
                 )
             )
             return
+        previous_wall = previous.observed_at.astimezone(UTC)
         if record.boot_id != previous.boot_id:
-            self.boot_started_at = record.observed_at
+            self.boot_started_at = wall
             self.pending.append(
                 ObservationGap(
-                    min(previous.observed_at, record.observed_at),
+                    min(previous_wall, wall),
                     None,
                     GapReason.PROCESS_RESTART,
                     self.guild_id,
@@ -287,17 +342,17 @@ class _GuildReplay:
             # A second opening cannot confirm continuity under the same boot ID.
             self.pending.append(
                 ObservationGap(
-                    min(previous.observed_at, record.observed_at),
+                    min(previous_wall, wall),
                     None,
                     GapReason.UNKNOWN,
                     self.guild_id,
                     False,
                 )
             )
-        elif _clock_changed(previous, record):
+        elif _clock_changed(record.monotonic - previous.monotonic, wall, previous_wall):
             self.pending.append(
                 ObservationGap(
-                    min(previous.observed_at, record.observed_at),
+                    min(previous_wall, wall),
                     None,
                     GapReason.CLOCK_DISCONTINUITY,
                     self.guild_id,
@@ -305,21 +360,23 @@ class _GuildReplay:
                 )
             )
 
-    def _apply_fact(self, record: VoiceJournalRecord, moment: datetime) -> None:
+    def _apply_fact(
+        self, record: VoiceJournalRecord, wall: datetime, moment: datetime
+    ) -> None:
         fact = record.fact
         if isinstance(fact, ObservationGap):
-            self._add_gap(fact, record)
+            self._add_gap(fact, wall)
         elif isinstance(fact, VoiceSnapshot) and fact.authoritative:
             self._replace_snapshot(fact, moment)
             # A wall clock that moved backwards cannot confirm a future cursor.
-            if record.observed_at == moment:
+            if wall == moment:
                 self._close_gaps(moment)
         elif isinstance(fact, VoiceObservation):
             state = fact.state
             if state.channel_known and state.channel_id is None:
                 self.states.pop(state.user_id, None)
             else:
-                self.states[state.user_id] = state
+                self.states[state.user_id] = _projected_member(state)
         elif isinstance(fact, VoiceLifecycle) and fact.stopped:
             self.pending.append(
                 ObservationGap(moment, None, GapReason.UNKNOWN, self.guild_id)
@@ -328,7 +385,7 @@ class _GuildReplay:
 
     def _replace_snapshot(self, snapshot: VoiceSnapshot, moment: datetime) -> None:
         actual = {
-            state.user_id: state
+            state.user_id: _projected_member(state)
             for state in snapshot.states
             if state.channel_id is not None
         }
@@ -351,17 +408,14 @@ class _GuildReplay:
         self.states = actual
         self.last_snapshot_at = moment
 
-    def _add_gap(self, gap: ObservationGap, record: VoiceJournalRecord) -> None:
-        start = gap.started_at
-        if (
-            not gap.known_bounds
-            and start == record.observed_at
-            and self.previous is not None
-        ):
+    def _add_gap(self, gap: ObservationGap, wall: datetime) -> None:
+        start = gap.started_at.astimezone(UTC)
+        if not gap.known_bounds and start == wall and self.boot_started_at is not None:
             # Without a loss timestamp, a preceding heartbeat may follow the loss.
             # Use the start of the boot as the lower bound when available.
-            start = min(start, self.boot_started_at or self.previous.observed_at)
-        scoped = replace(gap, guild_id=self.guild_id, started_at=start)
+            start = min(start, self.boot_started_at)
+        end = gap.ended_at.astimezone(UTC) if gap.ended_at is not None else None
+        scoped = ObservationGap(start, end, gap.reason, self.guild_id, gap.known_bounds)
         if scoped.ended_at is None:
             self.pending.append(scoped)
         else:
@@ -419,10 +473,9 @@ class _GuildReplay:
         return result
 
 
-def _clock_changed(previous: VoiceJournalRecord, current: VoiceJournalRecord) -> bool:
-    elapsed = current.monotonic - previous.monotonic
-    wall = (current.observed_at - previous.observed_at).total_seconds()
-    return elapsed < 0 or wall < 0 or abs(wall - elapsed) > 5.0
+def _clock_changed(elapsed: float, wall: datetime, previous_wall: datetime) -> bool:
+    wall_elapsed = (wall - previous_wall).total_seconds()
+    return elapsed < 0 or wall_elapsed < 0 or abs(wall_elapsed - elapsed) > 5.0
 
 
 def _split_at_gaps(

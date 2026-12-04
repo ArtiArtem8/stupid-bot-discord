@@ -1,5 +1,6 @@
 import unittest
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from stupidbot.features.voice.facts import (
     GapReason,
@@ -14,6 +15,16 @@ from tests.features.voice.fixtures import at, human
 
 
 class TestVoiceModel(unittest.TestCase):
+    def test_gap_validation_compares_instants_across_a_clock_fold(self) -> None:
+        zone = ZoneInfo("America/New_York")
+        first = datetime(2026, 11, 1, 1, 45, tzinfo=zone)
+        second = datetime(2026, 11, 1, 1, 15, tzinfo=zone, fold=1)
+        gap = ObservationGap(first, second, GapReason.UNKNOWN)
+        self.assertIs(gap.started_at, first)
+        self.assertIs(gap.ended_at, second)
+        with self.assertRaises(ValueError):
+            ObservationGap(second, first, GapReason.UNKNOWN)
+
     def test_same_immutable_state_supports_bots_humans_and_unknowns(self) -> None:
         for bot in (False, True, None):
             with self.subTest(bot=bot):

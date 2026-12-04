@@ -40,10 +40,9 @@ from stupidbot.features.voice.scope import TimeRange
 from stupidbot.features.voice.timeline import (
     ObservationInterval,
     VoiceTimeline,
-    build_timeline,
 )
 from stupidbot.i18n.policy import Language
-from tests.features.voice.fixtures import at, example, human, record
+from tests.features.voice.fixtures import at, build_timeline, example, human, record
 from tests.features.voice.profile.test_media import profile_at
 
 

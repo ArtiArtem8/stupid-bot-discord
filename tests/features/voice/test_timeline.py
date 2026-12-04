@@ -1,5 +1,7 @@
 import unittest
 from dataclasses import replace
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 from stupidbot.features.voice.facts import (
     GapReason,
@@ -12,11 +14,39 @@ from stupidbot.features.voice.facts import (
 )
 from stupidbot.features.voice.metrics.presence import presence
 from stupidbot.features.voice.scope import VoiceScope, observed_rooms
-from stupidbot.features.voice.timeline import ObservationInterval, build_timeline
-from tests.features.voice.fixtures import at, human, record
+from stupidbot.features.voice.timeline import ObservationInterval
+from tests.features.voice.fixtures import at, build_timeline, human, record
 
 
 class TestVoiceTimeline(unittest.TestCase):
+    def test_raise_hand_changes_at_distinct_instants_of_the_same_local_hour(
+        self,
+    ) -> None:
+        zone = ZoneInfo("America/New_York")
+        first = datetime(2026, 11, 1, 1, 15, tzinfo=zone)
+        second = first.replace(fold=1)
+        before = replace(human(), requested_to_speak_at=first)
+        after = replace(human(), requested_to_speak_at=second)
+        timeline = build_timeline(
+            [
+                record(0, VoiceSnapshot((before,))),
+                record(5, VoiceObservation(after)),
+                record(10, VoiceCheckpoint()),
+            ]
+        )
+        self.assertIs(before.requested_to_speak_at, first)
+        self.assertIs(after.requested_to_speak_at, second)
+        self.assertEqual(
+            [
+                (room.started_at, room.ended_at, room.states[0].requested_to_speak_at)
+                for room in timeline.rooms
+            ],
+            [
+                (at(0), at(5), datetime(2026, 11, 1, 5, 15, tzinfo=UTC)),
+                (at(5), at(10), datetime(2026, 11, 1, 6, 15, tzinfo=UTC)),
+            ],
+        )
+
     def test_checkpoints_extend_unchanged_rooms_without_splitting_states(self) -> None:
         timeline = build_timeline(
             [record(0, VoiceSnapshot((human(), human(2, 20))))]

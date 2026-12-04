@@ -8,8 +8,7 @@ from zoneinfo import ZoneInfo
 from stupidbot.features.voice.facts import VoiceCheckpoint, VoiceSnapshot
 from stupidbot.features.voice.metrics.activity import activity
 from stupidbot.features.voice.scope import TimeRange, VoiceScope
-from stupidbot.features.voice.timeline import build_timeline
-from tests.features.voice.fixtures import START, human, record
+from tests.features.voice.fixtures import START, build_timeline, human, record
 
 
 def new_york_2026() -> ZoneInfo:

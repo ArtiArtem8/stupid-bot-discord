@@ -13,7 +13,7 @@ import logging
 import time
 import uuid
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, TypeGuard, override
 
 import discord
@@ -33,6 +33,7 @@ from stupidbot.features.voice.facts import (
     VoiceObservation,
     VoiceSnapshot,
     VoiceStateSnapshot,
+    require_aware,
 )
 from stupidbot.features.voice.journal import Submission, VoiceJournal
 
@@ -56,7 +57,7 @@ class VoiceCollectorCog(commands.Cog):
         self.bot = bot
         self.journal = journal
         self._monotonic = monotonic
-        self._now = now
+        self._clock = now
         self._boot_id = uuid.uuid4().hex
         self._sequence = 0
         self._online = False
@@ -244,6 +245,7 @@ class VoiceCollectorCog(commands.Cog):
                     config.VOICE_PROBE_HEARTBEAT_SECONDS * 2,
                 )
                 or elapsed < 0
+                or wall < 0
                 or abs(wall - elapsed) > 5
             ):
                 self._record(
@@ -283,6 +285,11 @@ class VoiceCollectorCog(commands.Cog):
     @_heartbeat.before_loop
     async def _before_loops(self) -> None:
         await self.bot.wait_until_ready()
+
+    def _now(self) -> datetime:
+        moment = self._clock()
+        require_aware(moment)
+        return moment.astimezone(UTC)
 
     def _record(self, fact: VoiceFact, guild_id: int | None = None) -> Submission:
         self._sequence += 1

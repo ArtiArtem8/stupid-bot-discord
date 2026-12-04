@@ -12,8 +12,7 @@ from stupidbot.features.voice.metrics.presence import presence
 from stupidbot.features.voice.profile.build import build_profile
 from stupidbot.features.voice.profile.details import build_activity_detail
 from stupidbot.features.voice.scope import TimeRange, VoiceScope
-from stupidbot.features.voice.timeline import build_timeline
-from tests.features.voice.fixtures import at, example, human, record
+from tests.features.voice.fixtures import at, build_timeline, example, human, record
 
 
 class TestPresence(unittest.TestCase):

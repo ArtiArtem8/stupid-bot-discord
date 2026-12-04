@@ -145,11 +145,13 @@ class VoiceJournal:
 
     def _mark_loss(self, record: VoiceJournalRecord, reason: GapReason) -> None:
         guild_id = None if reason is GapReason.WRITE_FAILURE else record.guild_id
-        start = record.observed_at
+        start = record.observed_at.astimezone(UTC)
         known_bounds = True
-        if isinstance(record.fact, ObservationGap) and record.fact.started_at <= start:
-            start = record.fact.started_at
-            known_bounds = record.fact.known_bounds
+        if isinstance(record.fact, ObservationGap):
+            reported_start = record.fact.started_at.astimezone(UTC)
+            if reported_start <= start:
+                start = reported_start
+                known_bounds = record.fact.known_bounds
         previous = self._losses.get(guild_id)
         if previous is not None and isinstance(previous.fact, ObservationGap):
             if previous.fact.started_at < start:
@@ -201,9 +203,11 @@ class VoiceJournal:
             # An unconfirmed commit may have persisted this batch. Keep the
             # failure window conservative until a new authoritative snapshot.
             start = min(
-                r.fact.started_at
-                if isinstance(r.fact, ObservationGap)
-                else r.observed_at
+                (
+                    r.fact.started_at
+                    if isinstance(r.fact, ObservationGap)
+                    else r.observed_at
+                ).astimezone(UTC)
                 for r in records
             )
             last = max(records, key=lambda record: record.sequence)

@@ -21,9 +21,14 @@ from stupidbot.features.voice.timeline import (
     VoiceReplayState,
     _split_at_gaps,
     _split_rooms,
-    build_timeline,
 )
-from tests.features.voice.fixtures import at, human, record
+from tests.features.voice.fixtures import (
+    at,
+    build_timeline,
+    human,
+    native_batch,
+    record,
+)
 
 
 class TestReplayState(unittest.TestCase):
@@ -54,8 +59,8 @@ class TestReplayState(unittest.TestCase):
                 end = min(len(facts), offset + 1 + (seed * 7 + offset * 3) % 11)
                 old = replay.snapshot()
                 frozen = repr(old)
-                if not replay.apply_many(facts[offset:end]):
-                    replay = VoiceReplayState(facts[:end])
+                if replay.apply_many(native_batch(facts[offset:end])) is None:
+                    replay = VoiceReplayState(native_batch(facts[:end]))
                 actual = replay.snapshot()
                 expected = build_timeline(facts[:end])
                 self.assertEqual(actual, expected)
@@ -66,11 +71,15 @@ class TestReplayState(unittest.TestCase):
                 offset = end
 
     def test_snapshot_does_not_finalize_live_checkpoint_tail(self) -> None:
-        state = VoiceReplayState([record(0, VoiceSnapshot((human(),)))])
-        self.assertTrue(state.apply_many([record(10, VoiceCheckpoint())]))
+        state = VoiceReplayState(native_batch([record(0, VoiceSnapshot((human(),)))]))
+        self.assertEqual(
+            state.apply_many(native_batch([record(10, VoiceCheckpoint())])), {1}
+        )
         old = state.snapshot()
         self.assertEqual(presence(old, 1).total_seconds, 10)
-        self.assertTrue(state.apply_many([record(20, VoiceCheckpoint())]))
+        self.assertEqual(
+            state.apply_many(native_batch([record(20, VoiceCheckpoint())])), {1}
+        )
         new = state.snapshot()
         self.assertEqual(presence(old, 1).total_seconds, 10)
         self.assertEqual(presence(new, 1).total_seconds, 20)
@@ -88,7 +97,7 @@ class TestReplayState(unittest.TestCase):
             ObservationInterval(1, at(8), at(11)),
         )
         unsplit = build_timeline([opening, gap, recovered, end])
-        split = VoiceReplayState([opening])
+        split = VoiceReplayState(native_batch([opening]))
         for fact in (
             record(1, VoiceCheckpoint()),
             gap,
@@ -96,21 +105,23 @@ class TestReplayState(unittest.TestCase):
             record(10, VoiceCheckpoint()),
             end,
         ):
-            self.assertTrue(split.apply_many([fact]))
+            self.assertEqual(split.apply_many(native_batch([fact])), {1})
         for timeline in (unsplit, split.snapshot()):
             self.assertEqual(timeline.coverage, expected)
             self.assertEqual(VoiceXpPolicy().calculate(timeline, 1), Fraction(5, 12))
 
     def test_unsafe_batch_is_rejected_before_any_mutation(self) -> None:
         initial = [record(0, VoiceSnapshot((human(),)))]
-        state = VoiceReplayState(initial)
+        state = VoiceReplayState(native_batch(initial))
         before = state.snapshot()
-        self.assertFalse(
+        self.assertIsNone(
             state.apply_many(
-                [
-                    record(5, VoiceObservation(human(2))),
-                    record(4, VoiceCheckpoint()),
-                ]
+                native_batch(
+                    [
+                        record(5, VoiceObservation(human(2))),
+                        record(4, VoiceCheckpoint()),
+                    ]
+                )
             )
         )
         self.assertEqual(state.snapshot(), before)

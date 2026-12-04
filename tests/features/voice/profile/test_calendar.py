@@ -16,9 +16,8 @@ from stupidbot.features.voice.timeline import (
     ObservationInterval,
     RoomInterval,
     VoiceTimeline,
-    build_timeline,
 )
-from tests.features.voice.fixtures import at, human, record
+from tests.features.voice.fixtures import at, build_timeline, human, record
 
 
 class TestProfileCalendar(unittest.TestCase):

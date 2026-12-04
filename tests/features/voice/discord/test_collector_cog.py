@@ -1,8 +1,9 @@
 import json
 import unittest
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, override
 from unittest.mock import MagicMock, patch
+from zoneinfo import ZoneInfo
 
 import discord
 from discord.ext import commands
@@ -29,9 +30,9 @@ from stupidbot.features.voice.journal import VoiceJournal
 from stupidbot.features.voice.metrics.presence import presence
 from stupidbot.features.voice.repository import VoiceRepository
 from stupidbot.features.voice.runtime import VoiceAnalytics
-from stupidbot.features.voice.timeline import build_timeline
+from stupidbot.features.voice.timeline import VoiceReplayState
 from tests.async_clock import simulated_time
-from tests.features.voice.fixtures import START, at
+from tests.features.voice.fixtures import START, at, raw_records
 from tests.storage.fixtures import temporary_database
 
 if TYPE_CHECKING:
@@ -130,6 +131,61 @@ class TestNormalization(unittest.TestCase):
 
 
 class TestHeartbeatSchedule(unittest.IsolatedAsyncioTestCase):
+    async def test_fold_is_continuous_but_wall_rollback_produces_a_gap(self) -> None:
+        _, database = await temporary_database(self)
+        store = VoiceRepository(database)
+        analytics = VoiceAnalytics(store)
+        self.addAsyncCleanup(analytics.close)
+        await analytics.start()
+        journal = VoiceJournal(analytics)
+        guild = MagicMock(spec=discord.Guild, id=1, unavailable=False)
+        guild._voice_states = {}
+        bot = MagicMock(spec=commands.Bot, guilds=[guild])
+        bot.is_ready.return_value = True
+        start = datetime(2026, 11, 1, 5, 59, 59, tzinfo=UTC)
+        zone = ZoneInfo("America/New_York")
+        with (
+            simulated_time() as clock,
+            patch.object(config, "VOICE_PROBE_ENABLED", True),
+        ):
+
+            def sample() -> datetime:
+                # The first heartbeat crosses a zone transition. The one after
+                # it sees a separate two-minute rollback of the wall clock.
+                interval = config.VOICE_PROBE_HEARTBEAT_SECONDS
+                rollback = 180 if clock.elapsed >= interval * 2 else 0
+                return (start + timedelta(seconds=clock.elapsed - rollback)).astimezone(
+                    zone
+                )
+
+            cog = VoiceCollectorCog(
+                bot, journal=journal, now=sample, monotonic=lambda: clock.elapsed
+            )
+            await cog.cog_load()
+            try:
+                await clock.advance(0)
+                await clock.advance(config.VOICE_PROBE_HEARTBEAT_SECONDS)
+                await clock.advance(config.VOICE_PROBE_HEARTBEAT_SECONDS)
+            finally:
+                await cog.cog_unload()
+
+        interval = config.VOICE_PROBE_HEARTBEAT_SECONDS
+        self.assertEqual(
+            [
+                row.fact
+                for row in await store.read_all(None)
+                if isinstance(row.fact, ObservationGap)
+            ],
+            [
+                ObservationGap(
+                    start + timedelta(seconds=interval * 2 - 180),
+                    None,
+                    GapReason.CLOCK_DISCONTINUITY,
+                    known_bounds=False,
+                )
+            ],
+        )
+
     async def test_suspend_records_one_gap_and_resumes_at_normal_cadence(self) -> None:
         _, database = await temporary_database(self)
         store = VoiceRepository(database)
@@ -165,7 +221,7 @@ class TestHeartbeatSchedule(unittest.IsolatedAsyncioTestCase):
 
         resumed = [
             (record.observed_at, record.fact)
-            for record in (await store.history()).records
+            for record in raw_records(await store.history())
             if record.observed_at >= at(pause)
             and not isinstance(record.fact, VoiceLifecycle)
         ]
@@ -240,7 +296,8 @@ class TestCollector(unittest.IsolatedAsyncioTestCase):
         )
         self.clock.seconds = 60
         await self.cog.on_ready()
-        timeline = build_timeline(await self.records())
+        await self.cog.cog_unload()
+        timeline = VoiceReplayState((await self.store.history()).batches).snapshot(1)
         self.assertEqual(presence(timeline, 123).total_seconds, 60)
 
     async def test_join_move_flags_leave_are_raw_observations(self) -> None:

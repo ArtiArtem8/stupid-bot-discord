@@ -8,8 +8,7 @@ from stupidbot.features.voice.facts import (
 from stupidbot.features.voice.metrics.bots import bot_presence
 from stupidbot.features.voice.metrics.companions import companions
 from stupidbot.features.voice.metrics.presence import presence
-from stupidbot.features.voice.timeline import build_timeline
-from tests.features.voice.fixtures import human, record
+from tests.features.voice.fixtures import build_timeline, human, record
 
 
 class TestBots(unittest.TestCase):

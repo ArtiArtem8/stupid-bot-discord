@@ -1,8 +1,10 @@
 """Small hand-computable voice histories shared by behavioral tests."""
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from stupidbot.features.voice.facts import (
+    CommittedVoiceBatch,
     VoiceCheckpoint,
     VoiceFact,
     VoiceJournalRecord,
@@ -10,7 +12,8 @@ from stupidbot.features.voice.facts import (
     VoiceSnapshot,
     VoiceStateSnapshot,
 )
-from stupidbot.features.voice.timeline import VoiceTimeline, build_timeline
+from stupidbot.features.voice.repository import VoiceHistory
+from stupidbot.features.voice.timeline import VoiceReplayState, VoiceTimeline
 
 START = datetime(2026, 9, 21, tzinfo=UTC)
 
@@ -39,6 +42,21 @@ def record(
         fact,
         guild,
     )
+
+
+def native_batch(
+    records: Sequence[VoiceJournalRecord],
+) -> tuple[CommittedVoiceBatch, ...]:
+    """Make one synthetic native batch in the supplied durable order."""
+    return (CommittedVoiceBatch("fixture", tuple(records), len(records)),)
+
+
+def build_timeline(records: Sequence[VoiceJournalRecord]) -> VoiceTimeline:
+    return VoiceReplayState(native_batch(records)).snapshot()
+
+
+def raw_records(history: VoiceHistory) -> tuple[VoiceJournalRecord, ...]:
+    return tuple(record for batch in history.batches for record in batch.records)
 
 
 def example() -> VoiceTimeline:

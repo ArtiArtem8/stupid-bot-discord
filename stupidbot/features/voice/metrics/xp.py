@@ -92,7 +92,7 @@ class VoiceXpPolicy:
 
         Scope filtering and clipping happen before selection. Equal total rates
         choose the smallest (guild_id, channel_id), making breakdown reproducible.
-        Input must be a canonical timeline from build_timeline, including its
+        Input must be a canonical replay timeline, including its
         split gap intervals; this does not infer missing coverage from raw facts.
         """
         if user_id <= 0:
