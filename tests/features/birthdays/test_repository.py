@@ -2,12 +2,14 @@
 
 import asyncio
 import unittest
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import override
+from unittest.mock import MagicMock, patch
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from stupidbot.features.birthdays import repository as birthday_repository_module
 from stupidbot.features.birthdays.models import BirthdayDelivery
 from stupidbot.features.birthdays.repository import BirthdayRepository
 from stupidbot.features.music.repository import VolumeData, VolumeRepository
@@ -26,6 +28,9 @@ class TestBirthdayRepository(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.path, self.database = await temporary_database(self)
         self.repo = BirthdayRepository(self.database)
+        clock = MagicMock(wraps=datetime)
+        clock.now.side_effect = datetime(2026, 10, 6, 12, tzinfo=UTC).astimezone
+        self.enterContext(patch.object(birthday_repository_module, "datetime", clock))
 
     async def test_mutations_preserve_settings_history_and_detached_reads(self) -> None:
         self.assertIsNone(await self.repo.get(1))

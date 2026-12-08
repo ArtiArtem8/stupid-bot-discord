@@ -14,6 +14,7 @@ from stupidbot import settings
 from stupidbot.discord_ui.feedback import FeedbackUI
 from stupidbot.features.birthdays import birthday_cog as birthday_cog_module
 from stupidbot.features.birthdays import delivery as birthday_module
+from stupidbot.features.birthdays import repository as birthday_repository_module
 from stupidbot.features.birthdays.birthday_cog import BirthdayCog
 from stupidbot.features.birthdays.dates import format_storage_date
 from stupidbot.features.birthdays.local_time import member_local_times
@@ -25,6 +26,8 @@ from stupidbot.features.birthdays.models import (
 from stupidbot.features.birthdays.repository import BirthdayRepository
 from stupidbot.features.preferences.models import Preferences, PreferenceScope
 from stupidbot.features.preferences.repository import PreferencesRepository
+from stupidbot.i18n.discord import guild_context
+from stupidbot.i18n.policy import PresentationContext
 from stupidbot.storage.schema import birthday_deliveries
 from tests.storage.fixtures import temporary_database
 
@@ -241,6 +244,13 @@ class TestBirthdayDeliveryRecovery(unittest.IsolatedAsyncioTestCase):
         self.user = BirthdayUser(10, "User", "06-10-2000")
         self.preferences = PreferencesRepository(self.database)
         self.cog = BirthdayCog(self.bot, self.repo, self.preferences)
+        self.admission_clock = MagicMock(wraps=datetime)
+        self.admission_clock.now.side_effect = datetime(
+            2026, 10, 6, 12, tzinfo=UTC
+        ).astimezone
+        self.enterContext(
+            patch.object(birthday_repository_module, "datetime", self.admission_clock)
+        )
 
     async def _set_timezone(
         self, scope: PreferenceScope, subject_id: int, timezone: str | None
@@ -253,7 +263,9 @@ class TestBirthdayDeliveryRecovery(unittest.IsolatedAsyncioTestCase):
     async def _check(self, cog: BirthdayCog, hour: int) -> None:
         self.bot.get_guild.return_value = self.guild
         self.bot.get_channel.return_value = self.channel
-        await cog.delivery.process_guild(42, datetime(2026, 10, 5, hour, tzinfo=UTC))
+        now = datetime(2026, 10, 5, hour, tzinfo=UTC)
+        self.admission_clock.now.side_effect = now.astimezone
+        await cog.delivery.process_guild(42, now)
 
     async def test_personal_timezone_decides_local_birthday_date(self) -> None:
         await self._set_timezone(PreferenceScope.GUILD, 42, "Asia/Seoul")
@@ -339,6 +351,47 @@ class TestBirthdayDeliveryRecovery(unittest.IsolatedAsyncioTestCase):
         await self._set_timezone(PreferenceScope.USER, 10, "Europe/Moscow")
         await self._check(self.cog, 21)
         self.channel.send.assert_awaited_once()
+
+    async def test_midnight_during_role_update_expires_send(self) -> None:
+        await self.repo.configure_guild(42, "Guild", 8, 7)
+        await self._set_timezone(PreferenceScope.GUILD, 42, "Europe/Moscow")
+        role = MagicMock(spec=discord.Role, id=7)
+        self.guild.roles = [role]
+        self.member.roles = []
+
+        async def edit_role(*_roles: object, **_kwargs: object) -> None:
+            self.admission_clock.now.side_effect = datetime(
+                2026, 10, 6, 21, tzinfo=UTC
+            ).astimezone
+
+        self.member.add_roles.side_effect = edit_role
+        self.bot.get_guild.return_value = self.guild
+        self.bot.get_channel.return_value = self.channel
+        await self.cog.delivery.process_guild(42, datetime(2026, 10, 6, 20, tzinfo=UTC))
+
+        self.member.add_roles.assert_awaited_once()
+        self.channel.send.assert_not_awaited()
+        self.assertEqual(await self._status(), "obsolete")
+
+    async def test_timezone_change_after_claim_expires_send(self) -> None:
+        await self._set_timezone(PreferenceScope.GUILD, 42, "Asia/Seoul")
+
+        async def change_timezone(
+            bot: discord.Client, guild_id: int
+        ) -> PresentationContext:
+            await self._set_timezone(PreferenceScope.USER, 10, "Europe/Moscow")
+            return await guild_context(bot, guild_id)
+
+        with patch.object(
+            birthday_module, "guild_context", side_effect=change_timezone
+        ):
+            await self._check(self.cog, 15)
+
+        self.channel.send.assert_not_awaited()
+        self.assertEqual(await self._status(), "obsolete")
+        await self._check(self.cog, 21)
+        self.channel.send.assert_awaited_once()
+        self.assertEqual(await self._status(), "sent")
 
     async def _attempt(self) -> None:
         await self.cog.delivery._handle_birthday(
