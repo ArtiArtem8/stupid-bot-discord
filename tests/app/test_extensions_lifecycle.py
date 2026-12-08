@@ -9,15 +9,17 @@ import mafic
 from discord.ext import commands
 
 from stupidbot import settings as config
+from stupidbot.app import cog_loader
 from stupidbot.app.bot import StupidBot
+from stupidbot.app.extensions import EXTENSIONS
 from stupidbot.discord_ui.feedback import FeedbackUI
 from stupidbot.features.birthdays.birthday_cog import BirthdayCog
 from stupidbot.features.birthdays.repository import BirthdayRepository
 from stupidbot.features.member_roles.member_roles_cog import ServerMonitorCog
 from stupidbot.features.member_roles.restoration import ServerMonitoringManager
 from stupidbot.features.music.discord.music_cog import MusicCog
+from stupidbot.features.music.service import CoreMusicService
 from stupidbot.features.preferences.repository import PreferencesRepository
-from stupidbot.features.voice.discord.collector_cog import VoiceCollectorCog
 from stupidbot.features.voice.discord.profile_cog import VoiceProfileCog
 from stupidbot.features.wolfram.client import WolframClient, WolframResult
 from stupidbot.features.wolfram.wolfram_cog import WolframCog
@@ -228,48 +230,50 @@ class TestCogShutdown(unittest.IsolatedAsyncioTestCase):
         bot = StupidBot(database_path=path)
         self.addAsyncCleanup(bot.close)
         await bot.restore_state()
-        music = MusicCog(bot, bot.volume_repository)
-        collector = VoiceCollectorCog(bot, journal=bot.create_voice_journal())
-        events: list[str] = []
-        cleanup_playback = music.components.playback_events.cleanup
-        close_journal = collector.journal.close
-        save_uptime = bot.uptime_manager.save_state
-        close_database = bot._database.close
-
-        async def stop_music() -> None:
-            await cleanup_playback()
-            events.append("music")
-
-        async def drain_voice() -> None:
-            events.append("voice")
-            await close_journal()
-
-        async def save_final(*, final: bool = False) -> float:
-            seconds = await save_uptime(final=final)
-            events.append("uptime")
-            return seconds
-
-        async def close_storage() -> None:
-            events.append("database")
-            await close_database()
-
-        nodes: dict[str, mafic.Node[commands.Bot]] = {}
+        selected = {
+            "stupidbot.features.music.discord.music_cog",
+            "stupidbot.features.voice.discord.collector_cog",
+        }
+        extensions = tuple(name for name in EXTENSIONS if name in selected)
         with (
-            patch.object(mafic.NodePool, "_nodes", nodes),
+            patch.object(cog_loader, "EXTENSIONS", extensions),
+            patch.object(config, "VOICE_PROBE_ENABLED", True),
             patch.object(
                 bot, "wait_until_ready", new=AsyncMock(side_effect=asyncio.Event().wait)
             ),
-            patch.object(music.components.playback_events, "cleanup", new=stop_music),
-            patch.object(collector.journal, "close", new=drain_voice),
-            patch.object(bot.uptime_manager, "save_state", side_effect=save_final),
-            patch.object(bot._database, "close", new=close_storage),
         ):
-            await bot.add_cog(music)
-            await bot.add_cog(collector)
-            await bot.close()
-        # Storage re-joins the collector's closed journal, so its marker repeats.
+            await bot.cog_loader.load_cogs()
+            journal = bot._voice_journal
+            if journal is None:
+                self.fail("Expected the voice extension to create a journal")
+            cleanup_music = CoreMusicService.cleanup
+            save_uptime = bot.uptime_manager.save_state
+            observed: list[tuple[str, bool]] = []
+
+            async def stop_music(service: CoreMusicService) -> None:
+                await cleanup_music(service)
+                observed.append(
+                    ("music stopped with voice writer running", journal.writer_running)
+                )
+
+            async def save_final(*, final: bool = False) -> float:
+                observed.append(
+                    ("final save after journal closed", final and journal.closed)
+                )
+                return await save_uptime(final=final)
+
+            with (
+                patch.object(CoreMusicService, "cleanup", new=stop_music),
+                patch.object(bot.uptime_manager, "save_state", new=save_final),
+            ):
+                await bot.close()
+
         self.assertEqual(
-            list(dict.fromkeys(events)), ["music", "voice", "uptime", "database"]
+            observed,
+            [
+                ("music stopped with voice writer running", True),
+                ("final save after journal closed", True),
+            ],
         )
 
     async def _assert_shutdown_drains(

@@ -95,15 +95,12 @@ class VoiceCollectorCog(commands.Cog):
 
     @override
     async def cog_unload(self) -> None:
-        if not self._running:
-            await self.journal.close()
-            return
-        self._online = False
-        task = self._heartbeat.get_task()
-        if task is not None:
-            self._heartbeat.cancel()
-            await asyncio.gather(task, return_exceptions=True)
         if self._running:
+            self._online = False
+            task = self._heartbeat.get_task()
+            if task is not None:
+                self._heartbeat.cancel()
+                await asyncio.gather(task, return_exceptions=True)
             self._record(VoiceLifecycle(stopped=True))
             self._running = False
 

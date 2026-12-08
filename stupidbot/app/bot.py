@@ -57,9 +57,6 @@ class StupidBot(commands.Bot):
     Startup requires a prepared database. Cogs stop before the final uptime save,
     then database shutdown drains admitted transactions. Run migrations through
     the maintenance CLI. Do not use managers after close.
-
-    A confirmed uptime baseline owns the final checkpoint even when a later
-    startup stage failed; local preparation gates producers, not that save.
     """
 
     def __init__(
@@ -102,10 +99,8 @@ class StupidBot(commands.Bot):
         )
         self.voice_analytics = VoiceAnalytics(VoiceRepository(self._database))
         self._voice_journal: VoiceJournal | None = None
-        self._prepared = False
-        self._prepare_lock = asyncio.Lock()
-        self._startup_task: asyncio.Task[None] | None = None
         self._shutdown_task: asyncio.Task[None] | None = None
+        self._last_activity: str | None = None
         self._health_failures = (0, 0, 0, 0)
 
     def health_snapshot(self) -> HealthSnapshot:
@@ -162,50 +157,29 @@ class StupidBot(commands.Bot):
         return self._voice_journal
 
     async def restore_state(self) -> None:
-        """Validate persisted state before restoring uptime or starting producers."""
-        async with self._prepare_lock:
-            if self._shutdown_task is not None:
-                raise RuntimeError("Application is closing")
-            if self._prepared:
-                return
-            logger.info(
-                "Validating SQLite database: %s", self._database.engine.url.database
-            )
-            await validate_schema(self._database)
-            logger.info("SQLite schema validated; storage is COMPLETE")
-            await self.birthday_repository.recover_deliveries()
-            await self.uptime_manager.restore_uptime()
-            await self.voice_analytics.start()
-            self._prepared = True
-
-    async def save_state(self) -> float:
-        """Persist accumulated uptime and return the saved duration in seconds."""
-        return await self.uptime_manager.save_state()
+        """Validate and restore local state once, before Discord login."""
+        logger.info(
+            "Validating SQLite database: %s", self._database.engine.url.database
+        )
+        await validate_schema(self._database)
+        logger.info("SQLite schema validated; storage is COMPLETE")
+        await self.birthday_repository.recover_deliveries()
+        await self.uptime_manager.restore_uptime()
+        await self.voice_analytics.start()
 
     @override
     async def close(self) -> None:
-        """Stop startup and join background work before unloading cogs and Discord.
-
-        Concurrent callers share one shutdown task. Caller cancellation waits
-        for shutdown before propagating, keeping the final save after autosave.
-        Independent cancellation of the shutdown task propagates immediately
-        once that task finishes; it is never retried.
-        """
+        """Join application shutdown even if the caller is cancelled."""
         if self._shutdown_task is None:
             self._shutdown_task = asyncio.create_task(self._close_owned_work())
         await wait_for_completion(self._shutdown_task)
 
     async def _close_owned_work(self) -> None:
         try:
-            if self._startup_task is not None:
-                self._startup_task.cancel()
             try:
                 await self.cog_loader.close()
             except Exception:
                 logger.exception("Failed to stop cog watcher")
-            if self._startup_task is not None:
-                # setup_hook propagates startup errors; shutdown only joins it.
-                await asyncio.gather(self._startup_task, return_exceptions=True)
             await self._stop_background_loops()
         finally:
             try:
@@ -214,27 +188,23 @@ class StupidBot(commands.Bot):
                 await self._close_storage()
 
     async def _close_storage(self) -> None:
-        """Drain voice, save the final uptime and close the database despite failures.
-
-        A confirmed uptime baseline alone makes the final checkpoint eligible, so
-        a failed or cancelled Voice stage never discards the elapsed period.
-        """
+        journal = self._voice_journal
         try:
             try:
-                if self._voice_journal is not None:
-                    await self._voice_journal.close()
+                # Join the collector's drain to surface errors discord.py
+                # suppresses during unload, or drain a journal from a failed load.
+                if journal is not None:
+                    await journal.close()
             finally:
-                try:
-                    await self.voice_analytics.close()
-                finally:
-                    async with self._prepare_lock:
-                        if self.uptime_manager.restored:
-                            uptime = await self.uptime_manager.save_state(final=True)
-                            logger.info("Final saved uptime: %.0f seconds", uptime)
-                        else:
-                            logger.info("Final uptime skipped: no confirmed baseline")
+                await self.voice_analytics.close()
         finally:
-            await self._database.close()
+            try:
+                # Later startup stages can fail after uptime is confirmed.
+                if self.uptime_manager.checkpoint_microseconds is not None:
+                    uptime = await self.uptime_manager.save_state(final=True)
+                    logger.info("Final saved uptime: %.0f seconds", uptime)
+            finally:
+                await self._database.close()
 
     async def _stop_background_loops(self) -> None:
         pending: list[tuple[str, asyncio.Task[None]]] = []
@@ -253,30 +223,12 @@ class StupidBot(commands.Bot):
 
     @override
     async def setup_hook(self) -> None:
-        """Run startup once; closing stops further loads, sync and loop startup.
-
-        A separate owned task lets close cancel and join startup without waiting
-        on the caller of setup_hook, which may itself be awaiting close.
-        """
-        if self._shutdown_task is not None:
-            return
-        if self._startup_task is None:
-            self._startup_task = asyncio.create_task(self._setup())
-        await self._startup_task
-
-    async def _setup(self) -> None:
-        if self._shutdown_task is not None:
-            return
+        """Load Discord components after login and before Gateway connection."""
         FeedbackUI.configure(partial(handle_report_button, self.report_repository))
         await asyncio.to_thread(catalogs)
         await self.tree.set_translator(CommandTranslator())
-        await self.restore_state()
         await self.cog_loader.load_cogs()
-        if self._shutdown_task is not None:
-            return
         commands = await self.tree.sync()
-        if self._shutdown_task is not None:
-            return
         logger.info("Application commands synced")
         logger.debug("Synced commands: %s", commands)
         self.update_activity_task.start()
@@ -307,13 +259,13 @@ class StupidBot(commands.Bot):
             seconds=int(uptime)
         )
 
-        if activity_str == self.uptime_manager.last_activity_str:
+        if activity_str == self._last_activity:
             return
 
         await self.change_presence(
             activity=discord.Game(name=activity_str, platform="IRL")
         )
-        self.uptime_manager.last_activity_str = activity_str
+        self._last_activity = activity_str
 
     @tasks.loop(count=1)
     async def autosave_task(self) -> None:
@@ -323,7 +275,7 @@ class StupidBot(commands.Bot):
 
     async def _autosave_once(self) -> None:
         try:
-            uptime = await self.save_state()
+            uptime = await self.uptime_manager.save_state()
         except PoolTimeoutError:
             logger.warning("Uptime checkpoint deferred: database checkout timed out")
             return

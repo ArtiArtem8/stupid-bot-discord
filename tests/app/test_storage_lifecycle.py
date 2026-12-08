@@ -1,6 +1,7 @@
 """Offline application assembly requires one prepared database for every feature."""
 
 import asyncio
+import sys
 import unittest
 from functools import partial
 from pathlib import Path
@@ -11,6 +12,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from sqlalchemy import event, text
 from sqlalchemy.exc import OperationalError
 
+from stupidbot import settings as config
+from stupidbot.app import cli
 from stupidbot.app.bot import StupidBot
 from stupidbot.app.cog_loader import CogLoader
 from stupidbot.common.asyncio import run_in_thread
@@ -53,6 +56,7 @@ class TestStorageLifecycle(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         await run_in_thread(partial(migrate, self.path))
         bot = self.make_bot(self.path)
+        await bot.restore_state()
         await bot.setup_hook()
         birthday = bot.get_cog("BirthdayCog")
         music = bot.get_cog("MusicCog")
@@ -78,7 +82,7 @@ class TestStorageLifecycle(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(birthday.users[2].birthday, "01-01-2000")
         self.assertEqual(list(self.directory.glob("*.json")), [])
 
-    async def test_unprepared_or_incomplete_database_stops_before_loading_cogs(
+    async def test_unprepared_or_incomplete_database_stops_before_discord_login(
         self,
     ) -> None:
         for state in ("missing", "empty", "wrong-revision", "building", "db.building"):
@@ -101,11 +105,19 @@ class TestStorageLifecycle(unittest.IsolatedAsyncioTestCase):
                     finally:
                         await database.close()
                 bot = self.make_bot(path)
-                with patch.object(bot.cog_loader, "load_cogs", new=AsyncMock()) as load:
+                with (
+                    patch.object(sys, "argv", ["stupidbot", "--database", str(path)]),
+                    patch.object(config, "DATA_DIR", self.directory),
+                    patch.object(config, "DISCORD_BOT_TOKEN", "test"),
+                    patch.object(cli, "setup_logging"),
+                    patch.object(cli, "StupidBot", return_value=bot),
+                    patch.object(
+                        bot, "login", side_effect=AssertionError("Unexpected login")
+                    ),
+                ):
                     with self.assertRaises((OperationalError, RuntimeError)):
-                        await bot.setup_hook()
-                    load.assert_not_awaited()
-                await bot.close()
+                        await cli.main()
+                self.assertTrue(bot.is_closed())
                 if state == "missing":
                     self.assertFalse(path.exists())
 
@@ -114,6 +126,7 @@ class TestStorageLifecycle(unittest.IsolatedAsyncioTestCase):
         bot = self.make_bot(self.path)
         closed = asyncio.Event()
         event.listen(bot._database.engine.sync_engine, "close", lambda *_: closed.set())
+        await bot.restore_state()
         with patch.object(
             bot.tree, "sync", side_effect=RuntimeError("offline failure")
         ):

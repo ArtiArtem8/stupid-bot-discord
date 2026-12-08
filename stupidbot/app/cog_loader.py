@@ -1,7 +1,6 @@
 import asyncio
 import logging
 import time
-import typing
 from pathlib import Path
 
 from discord.ext import commands
@@ -18,8 +17,7 @@ class CogLoader:
     def __init__(self, bot: commands.Bot, watch: bool = False) -> None:
         self.bot = bot
         self.enable_watch = watch
-        self._watcher_task: asyncio.Task[typing.NoReturn] | None = None
-        self._close_task: asyncio.Task[None] | None = None
+        self._watcher_task: asyncio.Task[None] | None = None
 
     @property
     def runtime_health(self) -> ComponentHealth:
@@ -37,40 +35,28 @@ class CogLoader:
         return ComponentHealth(running, (TaskHealth("cog_watcher", running, failed),))
 
     async def load_cogs(self) -> None:
-        """Load entry extensions until closed; the bot owns the in-flight load."""
         for module_name in EXTENSIONS:
-            if self._close_task is not None:
-                return
             logger.debug("Loading: %s", module_name)
             await self.bot.load_extension(module_name)
             logger.info("Loaded: %s", module_name)
 
     def start_watcher(self) -> None:
-        """Start at most one watcher, provided the loader has not been closed."""
-        if (
-            self.enable_watch
-            and self._close_task is None
-            and (self._watcher_task is None or self._watcher_task.done())
-        ):
+        if self.enable_watch:
             self._watcher_task = asyncio.create_task(self._cog_watcher())
             logger.info("Cog watcher enabled (argument provided).")
 
     async def close(self) -> None:
-        """Join the watcher once, shielding cleanup from caller cancellation."""
-        if self._close_task is None:
-            self._close_task = asyncio.create_task(self._stop_watcher())
-        await asyncio.shield(self._close_task)
-
-    async def _stop_watcher(self) -> None:
-        if self._watcher_task is None:
+        """Stop the watcher before the bot unloads cogs."""
+        task = self._watcher_task
+        if task is None:
             return
-        self._watcher_task.cancel()
+        task.cancel()
         try:
-            await self._watcher_task
+            await task
         except asyncio.CancelledError:
             pass
 
-    async def _cog_watcher(self) -> typing.NoReturn:
+    async def _cog_watcher(self) -> None:
         """Watch loaded extension entry files; imported modules/assets need restart."""
         logger.info("Watching for changes...")
         last_check = time.time()

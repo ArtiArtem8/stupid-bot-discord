@@ -83,9 +83,8 @@ async def main() -> None:
     logger.info("Starting bot...")
     with _handle_sigterm() as termination:
         try:
-            async with bot:
-                await bot.restore_state()
-                await bot.start(token=config.DISCORD_BOT_TOKEN)
+            await bot.restore_state()
+            await bot.start(token=config.DISCORD_BOT_TOKEN)
         except asyncio.CancelledError:
             if not termination.is_set():
                 raise
