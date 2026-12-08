@@ -1,6 +1,6 @@
 # Voice XP, levels and colors
 
-XP is calculated from observed voice history, not stored as an account balance.
+XP is calculated from retained observations and eligible short-gap estimates.
 The three policies have independent versions:
 
 | Policy | Version | Purpose |
@@ -11,8 +11,8 @@ The three policies have independent versions:
 
 ## Earning XP
 
-Only known humans in observed rooms earn XP. Time inside observation gaps and
-known AFK activity earn nothing. Bots and unidentified participants do not count
+Only known humans in credited rooms earn XP. Unknown time and known AFK activity
+earn nothing. Bots and unidentified participants do not count
 toward group bonuses; an unknown AFK flag does not disqualify a known human.
 
 | Humans in the room | Base XP/hour |
@@ -51,7 +51,7 @@ streaks do not affect XP.
 For simultaneous activity, XP uses the greatest complete room rate at each
 instant. It does not add simultaneous rates or combine flags from separate
 rooms. Equal rates select the smallest `(guild_id, channel_id)` for a stable
-breakdown. An unavailable room does not invalidate another observed room.
+breakdown. Observed and eligible inferred rooms enter the same rate comparison.
 
 For example, 1200 XP/hour from 00:00–01:00 and 1500 XP/hour from 00:30–01:30 give
 2100 XP: half an hour at 1200, then one hour at 1500.

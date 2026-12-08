@@ -1,7 +1,7 @@
 """Human co-presence projections; room overlap is counted once per pair."""
 
 from stupidbot.features.voice.read_models import CompanionStat
-from stupidbot.features.voice.scope import GLOBAL_SCOPE, VoiceScope, observed_rooms
+from stupidbot.features.voice.scope import GLOBAL_SCOPE, VoiceScope, credited_rooms
 from stupidbot.features.voice.timeline import VoiceTimeline
 
 
@@ -11,7 +11,7 @@ def companions(
     """Return human shared time; private permits two humans and known bots."""
     shared: dict[int, float] = {}
     private: dict[int, float] = {}
-    for room in observed_rooms(timeline, scope):
+    for room in credited_rooms(timeline, scope):
         if user_id not in room.humans:
             continue
         for companion in room.humans:

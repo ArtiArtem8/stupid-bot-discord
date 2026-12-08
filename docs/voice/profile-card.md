@@ -34,7 +34,7 @@ using the profile's resolved timezone. Its first boundary is local midnight
 29 dates before today; its last boundary is the snapshot request time. DST days therefore
 contain 23 or 25 elapsed hours where applicable. The chart always has 30 columns.
 The `Daily activity` chart places dates left to right and local time from 00:00
-at the top to 24:00 at the bottom. Filled spans show actual presence, including
+at the top to 24:00 at the bottom. Filled spans show credited presence, including
 separate pieces of a session that crosses midnight. Hatching marks the specific
 unobserved times; observed absence stays empty. Future time today uses a separate
 background. The legend sits beside the chart title.
@@ -48,10 +48,11 @@ times. Repeated local times share one position, while totals keep their true
 elapsed duration. Calendar projection lives in `stupidbot.features.voice.profile.calendar`;
 pixel geometry stays in the SVG and renderer.
 
-`Top days` uses total observed voice time per weekday across completed Monday-to-
+`Top days` uses total credited voice time per weekday across completed Monday-to-
 Sunday weeks fully contained in the 30-date window. Partial weeks at either edge
 are excluded, giving each weekday the same number of calendar dates. Boundaries
-use the profile timezone; observation gaps remain unknown and are not filled.
+use the profile timezone. Eligible short Gateway gaps can contribute estimated
+presence while their time remains outside observed coverage.
 It includes every weekday with at least 95% of the largest weekday total and
 lists them Monday first. This is a display grouping threshold, not statistical
 confidence or visit frequency. All seven close totals display `All days`, which
@@ -92,13 +93,13 @@ one minute display `<1m`. Large detail durations use compact hours from 1,000
 hours onward.
 
 The next-level estimate divides exact remaining XP by pooled XP per voice hour
-over the same 30 local dates. Longer observations contribute proportionally more
-than short ones; inactive dates contribute neither XP nor voice hours.
+over the same 30 local dates. Longer credited visits contribute proportionally more
+than short ones. Inactive dates contribute neither XP nor voice hours.
 `stupidbot.features.voice.prediction` uses the canonical XP and level projections.
 
 The small neutral caption below lifetime XP explicitly says "in voice" and shows
 approximate hours, or minutes below one hour. It is omitted with less than one
-observed voice hour, or without earning voice in the last seven local dates.
+credited voice hour, or without earning voice in the last seven local dates.
 These are availability guards, not calibrated accuracy thresholds. Coverage
 reports how much of the period was observed; it does not change the measured pace.
 The estimate has no confidence range or calendar completion date.
@@ -107,7 +108,7 @@ Every card labels recent coverage. People and XP also label lifetime coverage,
 measured from the earliest retained guild evidence to the request time. Missing
 history has no lifetime coverage denominator; it is not reported as known empty
 time. Percentages truncate to two decimal places so incomplete observation never
-rounds up to 100%. Lifetime values are limited to retained, observed history.
+rounds up to 100%. Lifetime values use retained observations and eligible estimates.
 
 See [voice history](architecture.md#sessions-and-companions) for session grouping.
 

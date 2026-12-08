@@ -1,12 +1,15 @@
+import asyncio
 import json
 import unittest
 from datetime import UTC, datetime, timedelta
+from fractions import Fraction
 from typing import TYPE_CHECKING, override
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
 
 import discord
 from discord.ext import commands
+from discord.gateway import DiscordWebSocket
 
 from stupidbot import settings as config
 from stupidbot.app.bot import StupidBot
@@ -28,8 +31,10 @@ from stupidbot.features.voice.facts import (
 )
 from stupidbot.features.voice.journal import VoiceJournal
 from stupidbot.features.voice.metrics.presence import presence
+from stupidbot.features.voice.metrics.xp import VoiceXpPolicy
 from stupidbot.features.voice.repository import VoiceRepository
 from stupidbot.features.voice.runtime import VoiceAnalytics
+from stupidbot.features.voice.scope import TimeRange, VoiceScope, observation_ranges
 from stupidbot.features.voice.timeline import VoiceReplayState
 from tests.async_clock import simulated_time
 from tests.features.voice.fixtures import START, at, raw_records
@@ -49,6 +54,15 @@ class Clock:
         return at(self.seconds)
 
 
+def gateway_user(user_id: str) -> JsonObject:
+    return {
+        "id": user_id,
+        "username": "voice-fixture",
+        "discriminator": "0",
+        "avatar": None,
+    }
+
+
 def gateway_state(channel: str | None = "10", *, bot: bool = False) -> JsonObject:
     return {
         "guild_id": "1",
@@ -65,6 +79,379 @@ def gateway_state(channel: str | None = "10", *, bot: bool = False) -> JsonObjec
         "request_to_speak_timestamp": at(0).isoformat(),
         "session_id": "voice-session",
     }
+
+
+class TestGatewayReconnect(unittest.IsolatedAsyncioTestCase):
+    async def test_identify_and_resume_reconstruct_short_disconnects(self) -> None:
+        self.enterContext(patch.object(config, "VOICE_PROBE_ENABLED", True))
+        _, database = await temporary_database(self)
+        store = VoiceRepository(database)
+        analytics = VoiceAnalytics(store)
+        self.addAsyncCleanup(analytics.close)
+        await analytics.start()
+        clock = Clock()
+        bot = commands.Bot(
+            command_prefix="!",
+            intents=discord.Intents.default(),
+            guild_ready_timeout=0,
+            enable_debug_events=True,
+        )
+        async with bot:
+            collector = VoiceCollectorCog(
+                bot,
+                journal=VoiceJournal(analytics),
+                now=clock.now,
+                monotonic=clock.monotonic,
+            )
+            await bot.add_cog(collector)
+            first = await self._gateway(bot)
+            await self._identify(bot, first, "first", "10")
+            clock.seconds = 60
+            bot.dispatch("disconnect")
+            await self._dispatch_barrier()
+            second = await self._gateway(bot)
+            clock.seconds = 360
+            await self._identify(bot, second, "second", "20")
+
+            clock.seconds = 420
+            bot.dispatch("disconnect")
+            await self._dispatch_barrier()
+            # A successful Resume sends no fresh roster. Its first cache
+            # snapshot reproduces the roster the disconnect left behind, so both
+            # short windows are reconstructed without any marker record.
+            resumed = await self._gateway(bot, resume=True)
+            clock.seconds = 480
+            await resumed.received_message(self._frame("RESUMED", {}, 3))
+            await self._dispatch_barrier()
+            clock.seconds = 540
+            await bot.remove_cog(collector.qualified_name)
+
+        history = await store.history()
+        self.assertFalse(
+            [
+                record.fact
+                for record in raw_records(history)
+                if isinstance(record.fact, ObservationGap)
+                and record.fact.ended_at is not None
+            ]
+        )
+        timeline = (await analytics.snapshot(1)).timeline
+        self.assertEqual(timeline, VoiceReplayState(history.batches).snapshot(1))
+        self.assertEqual(
+            [(gap.started_at, gap.ended_at) for gap in timeline.inferred_coverage],
+            [(at(60), at(360)), (at(420), at(480))],
+        )
+        self.assertEqual(
+            observation_ranges(timeline, 1),
+            (
+                TimeRange(at(0), at(60)),
+                TimeRange(at(360), at(420)),
+                TimeRange(at(480), at(540)),
+            ),
+        )
+        self.assertEqual(presence(timeline, 123, VoiceScope(1, 10)).total_seconds, 210)
+        self.assertEqual(presence(timeline, 123, VoiceScope(1, 20)).total_seconds, 330)
+        self.assertEqual(VoiceXpPolicy().calculate(timeline, 123), Fraction(45))
+
+    async def test_replayed_update_before_resumed_leaves_gap_unknown(self) -> None:
+        self.enterContext(patch.object(config, "VOICE_PROBE_ENABLED", True))
+        _, database = await temporary_database(self)
+        store = VoiceRepository(database)
+        analytics = VoiceAnalytics(store)
+        self.addAsyncCleanup(analytics.close)
+        await analytics.start()
+        clock = Clock()
+        bot = commands.Bot(
+            command_prefix="!",
+            intents=discord.Intents.default(),
+            guild_ready_timeout=0,
+            enable_debug_events=True,
+        )
+        async with bot:
+            collector = VoiceCollectorCog(
+                bot,
+                journal=VoiceJournal(analytics),
+                now=clock.now,
+                monotonic=clock.monotonic,
+            )
+            await bot.add_cog(collector)
+            gateway = await self._gateway(bot)
+            await self._identify(bot, gateway, "first", "10", "20")
+            clock.seconds = 60
+            bot.dispatch("disconnect")
+            await self._dispatch_barrier()
+            resumed = await self._gateway(bot, resume=True)
+            clock.seconds = 120
+            await resumed.received_message(
+                self._frame("VOICE_STATE_UPDATE", gateway_state("20"), 3)
+            )
+            await self._dispatch_barrier()
+            clock.seconds = 180
+            await resumed.received_message(self._frame("RESUMED", {}, 4))
+            await self._dispatch_barrier()
+            clock.seconds = 240
+            await bot.remove_cog(collector.qualified_name)
+
+        timeline = (await analytics.snapshot(1)).timeline
+        self.assertEqual(timeline.inferred_coverage, ())
+        self.assertEqual(
+            observation_ranges(timeline, 1),
+            (TimeRange(at(0), at(60)), TimeRange(at(180), at(240))),
+        )
+        self.assertEqual(presence(timeline, 123, VoiceScope(1, 10)).total_seconds, 60)
+        self.assertEqual(presence(timeline, 123, VoiceScope(1, 20)).total_seconds, 60)
+        self.assertEqual(VoiceXpPolicy().calculate(timeline, 123), Fraction(10))
+
+    async def test_buffered_guild_create_before_resumed_keeps_gap_unknown(
+        self,
+    ) -> None:
+        self.enterContext(patch.object(config, "VOICE_PROBE_ENABLED", True))
+        _, database = await temporary_database(self)
+        store = VoiceRepository(database)
+        analytics = VoiceAnalytics(store)
+        self.addAsyncCleanup(analytics.close)
+        await analytics.start()
+        clock = Clock()
+        bot = commands.Bot(
+            command_prefix="!",
+            intents=discord.Intents.default(),
+            guild_ready_timeout=0,
+            enable_debug_events=True,
+        )
+        async with bot:
+            collector = VoiceCollectorCog(
+                bot,
+                journal=VoiceJournal(analytics),
+                now=clock.now,
+                monotonic=clock.monotonic,
+            )
+            await bot.add_cog(collector)
+            gateway = await self._gateway(bot)
+            await self._identify(bot, gateway, "first", "10", "20", "30")
+            clock.seconds = 60
+            bot.dispatch("disconnect")
+            await self._dispatch_barrier()
+            resumed = await self._gateway(bot, resume=True)
+            # Discord replays a missed guild-availability event before RESUMED.
+            # Its roster is the state when Discord produced the frame, not a
+            # coherent observation at receipt, so it cannot close the outage.
+            clock.seconds = 120
+            await resumed.received_message(
+                self._guild_create_frame("20", 3, "10", "30")
+            )
+            await self._dispatch_barrier()
+            clock.seconds = 180
+            await resumed.received_message(
+                self._frame("VOICE_STATE_UPDATE", gateway_state("30"), 4)
+            )
+            await self._dispatch_barrier()
+            clock.seconds = 240
+            await resumed.received_message(self._frame("RESUMED", {}, 5))
+            await self._dispatch_barrier()
+            clock.seconds = 300
+            await bot.remove_cog(collector.qualified_name)
+
+        timeline = (await analytics.snapshot(1)).timeline
+        self.assertEqual(timeline.inferred_coverage, ())
+        self.assertEqual(
+            observation_ranges(timeline, 1),
+            (TimeRange(at(0), at(60)), TimeRange(at(240), at(300))),
+        )
+        self.assertEqual(presence(timeline, 123, VoiceScope(1, 10)).total_seconds, 60)
+        self.assertEqual(presence(timeline, 123, VoiceScope(1, 30)).total_seconds, 60)
+
+    async def test_rejected_resume_records_one_disconnect_and_estimates_outage(
+        self,
+    ) -> None:
+        self.enterContext(patch.object(config, "VOICE_PROBE_ENABLED", True))
+        _, database = await temporary_database(self)
+        store = VoiceRepository(database)
+        analytics = VoiceAnalytics(store)
+        self.addAsyncCleanup(analytics.close)
+        await analytics.start()
+        clock = Clock()
+        bot = commands.Bot(
+            command_prefix="!",
+            intents=discord.Intents.default(),
+            guild_ready_timeout=0,
+            enable_debug_events=True,
+        )
+        async with bot:
+            collector = VoiceCollectorCog(
+                bot,
+                journal=VoiceJournal(analytics),
+                now=clock.now,
+                monotonic=clock.monotonic,
+            )
+            await bot.add_cog(collector)
+            gateway = await self._gateway(bot)
+            await self._identify(bot, gateway, "first", "10")
+            clock.seconds = 60
+            bot.dispatch("disconnect")
+            await self._dispatch_barrier()
+            # INVALIDATE_SESSION(false) makes discord.py dispatch disconnect a
+            # second time before identifying a new session.
+            clock.seconds = 70
+            bot.dispatch("disconnect")
+            await self._dispatch_barrier()
+            clock.seconds = 120
+            second = await self._gateway(bot)
+            await self._identify(bot, second, "second", "20")
+            clock.seconds = 240
+            await bot.remove_cog(collector.qualified_name)
+
+        history = await store.history()
+        disconnects = [
+            record
+            for record in raw_records(history)
+            if isinstance(record.fact, ObservationGap)
+            and record.fact.reason is GapReason.GATEWAY_DISCONNECT
+        ]
+        self.assertEqual([record.observed_at for record in disconnects], [at(60)])
+        timeline = (await analytics.snapshot(1)).timeline
+        self.assertEqual(
+            [(gap.started_at, gap.ended_at) for gap in timeline.inferred_coverage],
+            [(at(60), at(120))],
+        )
+        self.assertEqual(presence(timeline, 123, VoiceScope(1, 10)).total_seconds, 90)
+        self.assertEqual(presence(timeline, 123, VoiceScope(1, 20)).total_seconds, 150)
+
+    async def test_periodic_reconciliation_updates_cached_afk(self) -> None:
+        self.enterContext(patch.object(config, "VOICE_PROBE_ENABLED", True))
+        _, database = await temporary_database(self)
+        store = VoiceRepository(database)
+        analytics = VoiceAnalytics(store)
+        self.addAsyncCleanup(analytics.close)
+        await analytics.start()
+        clock = Clock()
+        bot = commands.Bot(
+            command_prefix="!",
+            intents=discord.Intents.default(),
+            guild_ready_timeout=0,
+            enable_debug_events=True,
+        )
+        async with bot:
+            collector = VoiceCollectorCog(
+                bot,
+                journal=VoiceJournal(analytics),
+                now=clock.now,
+                monotonic=clock.monotonic,
+            )
+            await bot.add_cog(collector)
+            gateway = await self._gateway(bot)
+            await self._identify(bot, gateway, "first", "10")
+            # The administrator makes the only room the AFK room. Discord sends
+            # no voice state update, so only the guild cache changes.
+            clock.seconds = 60
+            await gateway.received_message(
+                self._frame("GUILD_UPDATE", {"id": "1", "afk_channel_id": "10"}, 3)
+            )
+            await self._dispatch_barrier()
+            for second in range(120, 1201, 60):
+                clock.seconds = second
+                collector._heartbeat_once()
+            await bot.remove_cog(collector.qualified_name)
+
+        history = await store.history()
+        periodic = [
+            record.fact
+            for record in raw_records(history)
+            if isinstance(record.fact, VoiceSnapshot) and record.observed_at == at(900)
+        ]
+        self.assertEqual(len(periodic), 1)
+        timeline = (await analytics.snapshot(1)).timeline
+        self.assertEqual(timeline, VoiceReplayState(history.batches).snapshot(1))
+        self.assertEqual(
+            {
+                state.afk
+                for room in timeline.rooms
+                if room.ended_at > at(900)
+                for state in room.states
+            },
+            {True},
+        )
+        self.assertEqual(
+            VoiceXpPolicy().calculate(
+                timeline, 123, VoiceScope(1, time_range=TimeRange(at(900), at(1200)))
+            ),
+            0,
+        )
+
+    @staticmethod
+    async def _gateway(bot: commands.Bot, *, resume: bool = False) -> DiscordWebSocket:
+        with (
+            patch.object(bot.http, "ws_connect", AsyncMock(return_value=MagicMock())),
+            patch.object(DiscordWebSocket, "poll_event", AsyncMock()),
+            patch.object(DiscordWebSocket, "identify", AsyncMock()),
+            patch.object(DiscordWebSocket, "resume", AsyncMock()),
+        ):
+            return await DiscordWebSocket.from_client(bot, resume=resume)
+
+    async def _identify(
+        self,
+        bot: commands.Bot,
+        gateway: DiscordWebSocket,
+        session: str,
+        channel: str,
+        *extra_channels: str,
+    ) -> None:
+        await gateway.received_message(
+            self._frame(
+                "READY",
+                {
+                    "session_id": session,
+                    "resume_gateway_url": "wss://gateway.discord.gg",
+                    "guilds": [{"id": "1", "unavailable": True}],
+                    "user": gateway_user("99"),
+                },
+                1,
+            )
+        )
+        await gateway.received_message(
+            self._guild_create_frame(channel, 2, *extra_channels)
+        )
+        await bot.wait_for("ready", timeout=3)
+        await self._dispatch_barrier()
+
+    @staticmethod
+    def _guild_create_frame(channel: str, sequence: int, *extra_channels: str) -> str:
+        voice = gateway_state(channel)
+        del voice[
+            "member"
+        ]  # GUILD_CREATE sends partial voice states and a member list.
+        return TestGatewayReconnect._frame(
+            "GUILD_CREATE",
+            {
+                "id": "1",
+                "unavailable": False,
+                "afk_channel_id": None,
+                "voice_states": [voice],
+                "channels": [
+                    {
+                        "id": known,
+                        "type": 2,
+                        "name": f"Room {known}",
+                        "position": 0,
+                        "bitrate": 64000,
+                        "user_limit": 0,
+                    }
+                    for known in (channel, *extra_channels)
+                ],
+                "members": [{"user": gateway_user("123"), "roles": [], "flags": 0}],
+            },
+            sequence,
+        )
+
+    @staticmethod
+    def _frame(event: str, data: JsonObject, sequence: int) -> str:
+        return json.dumps({"op": 0, "s": sequence, "t": event, "d": data})
+
+    @staticmethod
+    async def _dispatch_barrier() -> None:
+        loop = asyncio.get_running_loop()
+        drained = loop.create_future()
+        loop.call_soon(drained.set_result, None)
+        await drained
 
 
 class TestNormalization(unittest.TestCase):
@@ -301,7 +688,7 @@ class TestCollector(unittest.IsolatedAsyncioTestCase):
             [ObservationGap(at(0), None, GapReason.UNKNOWN)],
         )
 
-    async def test_startup_snapshot_credits_existing_user(self) -> None:
+    async def test_raw_roster_before_ready_is_journaled_without_coverage(self) -> None:
         await self.cog.on_socket_raw_receive(
             json.dumps(
                 {
@@ -312,9 +699,17 @@ class TestCollector(unittest.IsolatedAsyncioTestCase):
         )
         self.clock.seconds = 60
         await self.cog.on_ready()
-        await self.cog.cog_unload()
+        records = await self.records()
+        snapshots = [
+            record.fact for record in records if isinstance(record.fact, VoiceSnapshot)
+        ]
+        self.assertEqual([snapshot.authoritative for snapshot in snapshots], [False])
+        self.assertEqual(
+            [(state.user_id, state.channel_id) for state in snapshots[0].states],
+            [(123, 10)],
+        )
         timeline = VoiceReplayState((await self.store.history()).batches).snapshot(1)
-        self.assertEqual(presence(timeline, 123).total_seconds, 60)
+        self.assertEqual(presence(timeline, 123).total_seconds, 0)
 
     async def test_join_move_flags_leave_are_raw_observations(self) -> None:
         payload = gateway_state()

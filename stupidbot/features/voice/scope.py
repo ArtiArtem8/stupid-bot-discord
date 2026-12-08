@@ -10,15 +10,17 @@ from stupidbot.features.voice.timeline import RoomInterval, VoiceTimeline
 
 @dataclass(frozen=True, slots=True)
 class TimeRange:
-    """Aware half-open [start, end) query window."""
+    """Half-open [start, end) query window, normalized to UTC."""
 
     start: datetime
     end: datetime
 
     def __post_init__(self) -> None:
-        """Require aware bounds with positive duration."""
+        """Normalize aware bounds to UTC and require positive duration."""
         require_aware(self.start)
         require_aware(self.end)
+        object.__setattr__(self, "start", self.start.astimezone(UTC))
+        object.__setattr__(self, "end", self.end.astimezone(UTC))
         if self.end <= self.start:
             raise ValueError("A time range must have positive duration")
 
@@ -48,18 +50,15 @@ GLOBAL_SCOPE = VoiceScope()
 
 
 def local_calendar_range(as_of: datetime, timezone: tzinfo, dates: int) -> TimeRange:
-    """Include today and preceding local dates, ending at the aware request time."""
+    """Include today and preceding local dates, ending at the request instant."""
     require_aware(as_of)
     if dates < 1:
         raise ValueError("Calendar windows require a positive date count")
     first = as_of.astimezone(timezone).date() - timedelta(days=dates - 1)
-    return TimeRange(
-        datetime.combine(first, time.min, timezone).astimezone(UTC),
-        as_of.astimezone(UTC),
-    )
+    return TimeRange(datetime.combine(first, time.min, timezone), as_of)
 
 
-def observed_rooms(
+def credited_rooms(
     timeline: VoiceTimeline, scope: VoiceScope = GLOBAL_SCOPE
 ) -> tuple[RoomInterval, ...]:
     """Select and clip credited rooms without changing the shared timeline."""
@@ -87,7 +86,7 @@ def history_start(timeline: VoiceTimeline, guild_id: int) -> datetime | None:
     """
     return min(
         (
-            item.started_at.astimezone(UTC)
+            item.started_at
             for item in chain(timeline.rooms, timeline.coverage, timeline.gaps)
             if item.guild_id in (None, guild_id)
         ),
@@ -99,7 +98,7 @@ def observation_ranges(timeline: VoiceTimeline, guild_id: int) -> tuple[TimeRang
     """Union guild coverage in UTC, including confirmed empty rooms."""
     merged: list[TimeRange] = []
     for start, end in sorted(
-        (item.started_at.astimezone(UTC), item.ended_at.astimezone(UTC))
+        (item.started_at, item.ended_at)
         for item in timeline.coverage
         if item.guild_id == guild_id
     ):

@@ -12,8 +12,8 @@ from stupidbot.common.timezones import find_offset_transition
 from stupidbot.features.voice.scope import (
     TimeRange,
     VoiceScope,
+    credited_rooms,
     observation_ranges,
-    observed_rooms,
 )
 from stupidbot.features.voice.timeline import VoiceTimeline
 
@@ -57,9 +57,9 @@ def daily_voice_activity(
     timezone: tzinfo,
 ) -> tuple[DailyVoiceActivity, ...]:
     """Project all local dates through the window end, including a partial today."""
-    rooms = observed_rooms(timeline, VoiceScope(guild_id, time_range=window))
+    rooms = credited_rooms(timeline, VoiceScope(guild_id, time_range=window))
     voice = tuple(
-        TimeRange(room.started_at.astimezone(UTC), room.ended_at.astimezone(UTC))
+        TimeRange(room.started_at, room.ended_at)
         for room in rooms
         if user_id in room.humans
     )

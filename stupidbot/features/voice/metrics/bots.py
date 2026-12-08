@@ -1,7 +1,7 @@
 """Bot co-presence, without inferring playback from presence."""
 
 from stupidbot.features.voice.read_models import BotStat
-from stupidbot.features.voice.scope import GLOBAL_SCOPE, VoiceScope, observed_rooms
+from stupidbot.features.voice.scope import GLOBAL_SCOPE, VoiceScope, credited_rooms
 from stupidbot.features.voice.timeline import VoiceTimeline
 
 
@@ -11,7 +11,7 @@ def bot_presence(
     """Return time with any bot and each specific bot for a human user."""
     any_bot = 0.0
     totals: dict[int, float] = {}
-    for room in observed_rooms(timeline, scope):
+    for room in credited_rooms(timeline, scope):
         if user_id not in room.humans or not room.bots:
             continue
         any_bot += room.seconds

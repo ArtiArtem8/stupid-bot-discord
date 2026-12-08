@@ -28,7 +28,7 @@ from tests.features.voice.discord.test_profile_cog import (
     invoke,
     profile_cog,
 )
-from tests.features.voice.fixtures import at, example, human, record
+from tests.features.voice.fixtures import at, example, human, reconnect_records, record
 from tests.storage.fixtures import temporary_database
 
 
@@ -226,6 +226,30 @@ class TestProfilePublication(unittest.IsolatedAsyncioTestCase):
                 for action in (ProfileAction.REFRESH, ProfileAction.DELETE)
             ],
         )
+
+    async def test_reveal_retains_observed_view_until_refresh_credits_gap(self) -> None:
+        confirmed = self.view.slice
+        if confirmed is None:
+            self.fail("Opening the profile should publish a slice")
+        await self.analytics.append(
+            "reconnect",
+            reconnect_records(
+                1200, 1500, (human(10), human(11)), guild=42, sequence=12001
+            ),
+        )
+        self.now.now.return_value = at(1500)
+        await self._click(ProfileAction.XP)
+        await self._click(ProfileAction.ACTIVITY)
+        self.assertIs(self.view.slice, confirmed)
+        self._assert_totals("voice-profile.webp", 1200)
+        await self._click(ProfileAction.REFRESH)
+        self._assert_totals("voice-profile.webp", 1500)
+        refreshed = self.view.slice
+        if refreshed is None:
+            self.fail("Refreshing the profile should publish a slice")
+        self.assertFalse(confirmed.timeline.inferred_coverage)
+        self.assertEqual(len(refreshed.timeline.inferred_coverage), 1)
+        self.assertEqual(self.xp.call_args.args[0].period.observed_seconds, 1200)
 
     async def test_unknown_refresh_reveal_republishes_pinned_slice_with_png_fallback(
         self,

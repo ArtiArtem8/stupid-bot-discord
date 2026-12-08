@@ -102,7 +102,9 @@ with PNG fallback if encoding fails or the image exceeds the upload budget.
 
 Activity covers the last 30 calendar dates in the configured timezone. People
 shows time spent with other members; XP explains awards and reductions.
-The cards distinguish missing observations from inactivity. See [profile behavior and rendering](docs/voice/profile-card.md)
+The cards distinguish missing observations from inactivity. Short Gateway gaps can
+contribute estimated time and XP when the bot has a full roster on both sides.
+See [profile behavior and rendering](docs/voice/profile-card.md)
 and [XP progression](docs/voice/progression.md).
 
 </details>

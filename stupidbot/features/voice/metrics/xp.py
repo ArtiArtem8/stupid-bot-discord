@@ -7,13 +7,13 @@ proof of speaking, listening or viewing somebody's stream.
 
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from fractions import Fraction
 from itertools import pairwise
 
-from stupidbot.features.voice.facts import VoiceStateSnapshot, require_aware
+from stupidbot.features.voice.facts import VoiceStateSnapshot
 from stupidbot.features.voice.read_models import VoiceXpBreakdown
-from stupidbot.features.voice.scope import GLOBAL_SCOPE, VoiceScope, observed_rooms
+from stupidbot.features.voice.scope import GLOBAL_SCOPE, VoiceScope, credited_rooms
 from stupidbot.features.voice.timeline import RoomInterval, VoiceTimeline
 
 _MICROSECOND = timedelta(microseconds=1)
@@ -92,14 +92,13 @@ class VoiceXpPolicy:
 
         Scope filtering and clipping happen before selection. Equal total rates
         choose the smallest (guild_id, channel_id), making breakdown reproducible.
-        Input must be a canonical replay timeline, including its
-        split gap intervals; this does not infer missing coverage from raw facts.
+        Observed and eligible inferred rooms enter the same whole-rate comparison.
         """
         if user_id <= 0:
             raise ValueError("User ID must be positive")
         intervals = [
             _rated_interval(room, self.rate(room, user_id))
-            for room in observed_rooms(timeline, scope)
+            for room in credited_rooms(timeline, scope)
             if user_id in room.humans
         ]
         return _sum_awards(_winning_intervals(intervals))
@@ -162,10 +161,7 @@ class _RatedInterval:
 
 
 def _rated_interval(room: RoomInterval, award: VoiceXpBreakdown) -> _RatedInterval:
-    require_aware(room.started_at)
-    require_aware(room.ended_at)
-    start = room.started_at.astimezone(UTC)
-    end = room.ended_at.astimezone(UTC)
+    start, end = room.started_at, room.ended_at
     if end <= start:
         raise ValueError("XP intervals must have positive elapsed duration")
     return _RatedInterval(start, end, room.guild_id, room.channel_id, award)

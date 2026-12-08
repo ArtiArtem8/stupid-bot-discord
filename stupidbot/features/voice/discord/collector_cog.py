@@ -144,14 +144,23 @@ class VoiceCollectorCog(commands.Cog):
     def _raw_guild_snapshot(self, payload: JsonObject) -> None:
         guild_id = _id(payload.get("id"))
         states = payload.get("voice_states")
-        if guild_id is None or not isinstance(states, list):
+        if guild_id is None:
+            return
+        if payload.get("unavailable") is True or not isinstance(states, list):
             return
         normalized: list[VoiceStateSnapshot] = []
         for state in states:
             if not is_json_object(state):
                 raise ValueError("Invalid guild voice state")
             normalized.append(self._raw_state(state, guild_id, guild_data=payload))
-        self._record(VoiceSnapshot(tuple(normalized)), guild_id)
+        # A frame received before READY/RESUMED can be a replayed event: its
+        # roster describes the instant Discord produced it, and more buffered
+        # events may follow. Journal it raw without letting it establish
+        # coverage; only a live snapshot can close a recorded gap.
+        snapshot = VoiceSnapshot(tuple(normalized), authoritative=self._online)
+        if any(state.channel_id is None for state in snapshot.states):
+            raise ValueError("Guild voice roster contains a user outside voice")
+        self._record(snapshot, guild_id)
 
     def _raw_state(
         self,
@@ -194,11 +203,14 @@ class VoiceCollectorCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_disconnect(self) -> None:
-        if self._running and self._online:
-            self._online = False
-            self._record(
-                ObservationGap(self._now(), None, GapReason.GATEWAY_DISCONNECT)
-            )
+        if not (self._running and self._online):
+            return
+        self._online = False
+        sample = self._now(), self._monotonic()
+        self._record(
+            ObservationGap(sample[0], None, GapReason.GATEWAY_DISCONNECT),
+            sample=sample,
+        )
 
     @commands.Cog.listener()
     async def on_guild_available(self, guild: discord.Guild) -> None:
@@ -271,8 +283,10 @@ class VoiceCollectorCog(commands.Cog):
         self._last_snapshot = self._monotonic()
 
     def _snapshot_guild(self, guild: discord.Guild) -> None:
-        # Public channel.voice_states omits unresolved channels. The guild cache
-        # retains those user IDs; mark the result local/incomplete in that case.
+        # Discord does not resend every property as a voice update, so the
+        # periodic cache snapshot is the only path that refreshes e.g. an
+        # AFK-room change. An unresolved channel keeps its user ID in the guild
+        # cache but makes the snapshot local rather than authoritative.
         cached = guild._voice_states  # pyright: ignore[reportPrivateUsage]
         states = tuple(
             _cached_state(guild, user_id, state) for user_id, state in cached.items()
@@ -289,14 +303,23 @@ class VoiceCollectorCog(commands.Cog):
     def _now(self) -> datetime:
         return _as_utc(self._clock())
 
-    def _record(self, fact: VoiceFact, guild_id: int | None = None) -> Submission:
+    def _record(
+        self,
+        fact: VoiceFact,
+        guild_id: int | None = None,
+        *,
+        sample: tuple[datetime, float] | None = None,
+    ) -> Submission:
+        moment, monotonic = (
+            sample if sample is not None else (self._now(), self._monotonic())
+        )
         self._sequence += 1
         return self.journal.submit(
             VoiceJournalRecord(
                 self._sequence,
                 self._boot_id,
-                self._now(),
-                self._monotonic(),
+                moment,
+                monotonic,
                 fact,
                 guild_id,
             )

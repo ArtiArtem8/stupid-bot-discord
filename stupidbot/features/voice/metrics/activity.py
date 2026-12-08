@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime, timedelta, tzinfo
 
 from stupidbot.common.timezones import find_offset_transition
 from stupidbot.features.voice.read_models import ActivityProfile
-from stupidbot.features.voice.scope import GLOBAL_SCOPE, VoiceScope, observed_rooms
+from stupidbot.features.voice.scope import GLOBAL_SCOPE, VoiceScope, credited_rooms
 from stupidbot.features.voice.timeline import VoiceTimeline
 
 
@@ -23,11 +23,10 @@ def activity(
     hours = [0.0] * 24
     weekdays = [0.0] * 7
     days: dict[date, float] = {}
-    for room in observed_rooms(timeline, scope):
+    for room in credited_rooms(timeline, scope):
         if user_id not in room.humans:
             continue
-        cursor = room.started_at.astimezone(UTC)
-        end = room.ended_at.astimezone(UTC)
+        cursor, end = room.started_at, room.ended_at
         while cursor < end:
             local = cursor.astimezone(timezone)
             stop = min(end, _next_local_hour(cursor, timezone))

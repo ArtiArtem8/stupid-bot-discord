@@ -77,7 +77,10 @@ class VoiceSnapshot:
     """Full guild state from Discord, or an explicitly local checkpoint.
 
     Only authoritative snapshots establish coverage. Unknown cache channel IDs
-    must make the snapshot non-authoritative rather than imply a leave.
+    must make the snapshot non-authoritative rather than imply a leave. A raw
+    roster received while the gateway is catching up (before READY/RESUMED) is
+    journaled as raw history but stays non-authoritative: it describes the
+    instant Discord produced the frame, and buffered events may still follow.
     """
 
     states: tuple[VoiceStateSnapshot, ...]

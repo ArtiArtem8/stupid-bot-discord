@@ -104,13 +104,13 @@ class TestPresence(unittest.TestCase):
                 self.assertEqual(result.average_session_seconds, 3600 / count)
                 self.assertEqual(result.median_session_seconds, 3600 / count)
 
-    def test_short_observation_gap_still_splits_visits(self) -> None:
+    def test_unreconstructible_short_gap_still_splits_visits(self) -> None:
         timeline = build_timeline(
             [
                 record(0, VoiceSnapshot((human(),))),
                 record(
                     60,
-                    ObservationGap(at(60), None, GapReason.GATEWAY_DISCONNECT),
+                    ObservationGap(at(60), None, GapReason.WRITE_FAILURE),
                     guild=None,
                 ),
                 record(120, VoiceSnapshot((human(),))),
