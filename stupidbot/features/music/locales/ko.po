@@ -455,3 +455,7 @@ msgstr "음악을 제어하려면 봇이 있는 음성 채널에 참여하세요
 msgctxt "other_channel"
 msgid "The bot is already in another voice channel. Join it there."
 msgstr "봇이 이미 다른 음성 채널에 있습니다. 해당 채널에 참여하세요."
+
+msgctxt "play"
+msgid "Request accepted. Playback has not been confirmed."
+msgstr "요청을 받았습니다. 재생 시작은 아직 확인되지 않았습니다."

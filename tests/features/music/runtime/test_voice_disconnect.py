@@ -54,13 +54,15 @@ class TestVoiceDisconnect(unittest.IsolatedAsyncioTestCase):
         with patch.object(mafic, "NodePool", return_value=self.pool):
             self.connection = ConnectionManager(self.bot)
         self.state = StateManager()
-        self.controllers = TrackControllerManager(self.bot, self.connection)
+        self.controllers = TrackControllerManager(
+            self.bot, self.connection, self.state, MagicMock()
+        )
         self.ui = UIOrchestrator(self.bot, self.controllers, self.state)
         self.lifecycle = VoiceLifecycleHandlers(
             self.bot, self.connection, self.state, self.ui, MagicMock()
         )
         self.playback = PlaybackEventHandlers(
-            self.bot, self.connection, self.state, self.ui, self.lifecycle.is_healing
+            self.bot, self.connection, self.state, self.ui, MagicMock()
         )
         self.addAsyncCleanup(self.controllers.cleanup)
 
@@ -72,11 +74,10 @@ class TestVoiceDisconnect(unittest.IsolatedAsyncioTestCase):
         player._connected = True
         self.guild.voice_client = player
         track = make_track(identifier, length=length)
-        with patch.object(player, "play", new=AsyncMock()):
-            outcome = await player.enqueue_tracks(
-                [track], TrackRequester(456, 789), placement="end"
-            )
-        attempt = outcome.started_attempt
+        session = self.state.get_or_create_session(123)
+        session.bind(player)
+        session.admit(player, [track], TrackRequester(456, 789), "end", permitted=True)
+        attempt = session.prepare_launch(player)
         if attempt is None:
             self.fail("Playback did not start")
         track.user_data[PLAYBACK_USER_DATA_KEY] = attempt.event_token
@@ -122,7 +123,7 @@ class TestVoiceDisconnect(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(self.state.is_timer_active(123))
                 release.set()
                 await cleanup
-                self.state.record_history(123, attempt, mafic.EndReason.FINISHED)
+                self._record_started_track(attempt)
                 with self.subTest(state="session"):
                     self.assertIs(self.state.get_session(123), session)
                 with self.subTest(state="timer"):
@@ -134,6 +135,11 @@ class TestVoiceDisconnect(unittest.IsolatedAsyncioTestCase):
             finally:
                 release.set()
                 await asyncio.gather(cleanup, return_exceptions=True)
+
+    def _record_started_track(self, attempt: PlaybackAttempt) -> None:
+        self.state.get_or_create_session(123).add_track(
+            attempt.entry.track.title, "", None, 10
+        )
 
     async def test_websocket_disconnect_preserves_reconnect_during_message_delete(
         self,
@@ -149,6 +155,7 @@ class TestVoiceDisconnect(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         old, _ = await self._start_track("old")
+        self.state.end_session(123)
         _, attempt = await self._start_track("replacement")
         session = self.state.get_session(123)
         self.assertIsNotNone(session)
@@ -159,7 +166,7 @@ class TestVoiceDisconnect(unittest.IsolatedAsyncioTestCase):
 
         await self.lifecycle._cleanup_after_disconnect(123, player=old)
 
-        self.state.record_history(123, attempt, mafic.EndReason.FINISHED)
+        self._record_started_track(attempt)
         with self.subTest(state="session"):
             self.assertIs(self.state.get_session(123), session)
         with self.subTest(state="timer"):
@@ -179,7 +186,7 @@ class TestVoiceDisconnect(unittest.IsolatedAsyncioTestCase):
         if session is None:
             self.fail("TrackStart did not create a session")
         session.record_interaction(789, 456)
-        self.state.record_history(123, attempt, mafic.EndReason.FINISHED)
+        self._record_started_track(attempt)
         self.state.start_timer(123, "empty")
         self.guild.voice_client = None
 
@@ -191,52 +198,6 @@ class TestVoiceDisconnect(unittest.IsolatedAsyncioTestCase):
         self.bot.dispatch.assert_called_once_with(
             "music_session_end", 123, session, 789
         )
-
-    async def test_node_disconnect_preserves_replacement_after_discord_await(
-        self,
-    ) -> None:
-        old, _ = await self._start_track("old")
-        old_node = self.node
-        old_node.available = False
-        old_node.players = [old]
-        entered, release = asyncio.Event(), asyncio.Event()
-
-        async def remove_node(_node: object, *, transfer_players: bool) -> None:
-            self.assertFalse(transfer_players)
-            self.pool.nodes = []
-            self.pool.label_to_node.clear()
-
-        async def disconnect_voice(*, channel: object) -> None:
-            self.assertIsNone(channel)
-            entered.set()
-            await release.wait()
-
-        self.pool.remove_node = AsyncMock(side_effect=remove_node)
-        self.guild.change_voice_state = AsyncMock(side_effect=disconnect_voice)
-        cleanup = asyncio.create_task(self.lifecycle.on_node_unavailable(old_node))
-        try:
-            await asyncio.wait_for(entered.wait(), 5)
-            self.assertTrue(old.is_stale)
-            self.node = MagicMock(label="replacement", available=True)
-            self.pool.nodes = [self.node]
-            self.pool.label_to_node[self.node.label] = self.node
-            replacement, _ = await self._start_track("replacement")
-            controller = self.controllers.controllers[123]
-            await self.lifecycle._update_channel_timer(123, self.voice_channel)
-            self.assertTrue(self.state.is_timer_active(123))
-
-            release.set()
-            await cleanup
-
-            self.assertIs(self.connection.get_player(123), replacement)
-            with self.subTest(state="controller"):
-                self.assertIs(self.controllers.controllers.get(123), controller)
-                self.assertFalse(controller.is_finished())
-            with self.subTest(state="timer"):
-                self.assertTrue(self.state.is_timer_active(123))
-        finally:
-            release.set()
-            await asyncio.gather(cleanup, return_exceptions=True)
 
     async def test_queued_discord_disconnect_preserves_reconnected_session(
         self,
@@ -340,13 +301,14 @@ class TestVoiceDisconnect(unittest.IsolatedAsyncioTestCase):
         }
         discord_state.parsers["VOICE_STATE_UPDATE"](reconnect_packet)
         track = make_track("replacement")
-        with patch.object(replacement, "play", new=AsyncMock()):
-            outcome = await replacement.enqueue_tracks(
-                [track], TrackRequester(456, 789), placement="end"
-            )
-        attempt = outcome.started_attempt
+        session = self.state.get_or_create_session(123)
+        session.bind(replacement)
+        session.admit(
+            replacement, [track], TrackRequester(456, 789), "end", permitted=True
+        )
+        attempt = session.prepare_launch(replacement)
         if attempt is None:
-            self.fail("Replacement playback did not start")
+            self.fail("Playback did not start")
         track.user_data[PLAYBACK_USER_DATA_KEY] = attempt.event_token
         await self.playback._on_track_start(MagicMock(player=replacement, track=track))
         session = self.state.get_session(123)
@@ -361,7 +323,7 @@ class TestVoiceDisconnect(unittest.IsolatedAsyncioTestCase):
 
         await asyncio.wait_for(finished.wait(), 5)
 
-        self.state.record_history(123, attempt, mafic.EndReason.FINISHED)
+        self._record_started_track(attempt)
         with self.subTest(state="session"):
             self.assertIs(self.state.get_session(123), session)
         with self.subTest(state="timer"):

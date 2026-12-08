@@ -5,9 +5,8 @@ from __future__ import annotations
 import random
 from collections import deque
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass
 
-from stupidbot.features.music.playback.models import QueueEntry, RepeatMode
+from stupidbot.features.music.playback.models import QueueEntry
 
 
 class QueueManager:
@@ -85,23 +84,3 @@ class QueueManager:
 
     def clear(self) -> None:
         self._queue.clear()
-
-    def snapshot(self) -> tuple[QueueEntry, ...]:
-        """Return the queue contents in playback order."""
-        return tuple(self._queue)
-
-    def restore(self, entries: Iterable[QueueEntry]) -> None:
-        """Replace the queue contents while preserving entry identity."""
-        self._queue = deque(entries)
-
-
-@dataclass(slots=True)
-class RepeatManager:
-    """Track the active repeat mode."""
-
-    mode: RepeatMode = RepeatMode.OFF
-
-    def toggle(self) -> RepeatMode:
-        """Toggle between OFF and QUEUE."""
-        self.mode = RepeatMode.QUEUE if self.mode is RepeatMode.OFF else RepeatMode.OFF
-        return self.mode

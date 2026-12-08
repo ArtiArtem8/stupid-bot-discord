@@ -699,13 +699,18 @@ class TestQueueUndoView(unittest.IsolatedAsyncioTestCase):
     async def test_dispatched_undo_requires_requester_in_current_voice_channel(
         self,
     ) -> None:
-        for user_id, channel_id, allowed in (
-            (42, 20, True),
-            (42, None, False),
-            (42, 30, False),
-            (99, 20, False),
+        for user_id, channel_id, disconnected, allowed in (
+            (42, 20, False, True),
+            (42, None, False, False),
+            (42, 30, False, False),
+            (99, 20, False, False),
+            (42, 20, True, True),
+            (42, 30, True, False),
+            (99, 20, True, False),
         ):
-            with self.subTest(user_id=user_id, channel_id=channel_id):
+            with self.subTest(
+                user_id=user_id, channel_id=channel_id, disconnected=disconnected
+            ):
                 expected = make_entry("expected", requester_id=42)
                 remove = AsyncMock(
                     return_value=MusicResult(
@@ -715,16 +720,20 @@ class TestQueueUndoView(unittest.IsolatedAsyncioTestCase):
                         reason=MusicResultReason.REMOVED_FROM_QUEUE,
                     )
                 )
+                recovery_channel = MagicMock(spec=discord.VoiceChannel, id=20)
                 view = QueueUndoView(
                     guild_id=123,
                     expected_entries=(expected,),
                     requester_id=42,
                     remove_callback=remove,
+                    recovery_channel=MagicMock(return_value=recovery_channel),
                     timeout=120,
                     context=PresentationContext(Language.RU, ZoneInfo("UTC")),
                 )
                 self.addCleanup(view.stop)
                 interaction = _interaction()
+                if disconnected:
+                    interaction.guild.voice_client = None
                 interaction.user.id = user_id
                 interaction.user.voice = (
                     MagicMock(

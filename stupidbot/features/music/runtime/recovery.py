@@ -1,854 +1,468 @@
-"""Reconstructive playback snapshots and session recovery."""
+"""Drive wire effects for session transitions and per-guild recovery."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from collections import defaultdict
-from dataclasses import dataclass, replace
-from typing import override
 
-import discord
 import mafic
-from discord import (
-    CategoryChannel,
-    ForumChannel,
-    StageChannel,
-    TextChannel,
-    VoiceChannel,
-)
-from discord.abc import Connectable
 from discord.ext import commands
+from mafic.errors import RequestNotSent
+from mafic.typings import Player as PlayerPayload
 
-from stupidbot.features.music.contracts import HealerProtocol
+from stupidbot.features.music.contracts import (
+    ControllerDestroyReason,
+    ControllerManagerProtocol,
+)
 from stupidbot.features.music.discord.controller_delivery import UIOrchestrator
 from stupidbot.features.music.errors import (
     EXPECTED_LAVALINK_IO_ERRORS,
     NodeNotConnectedError,
+    launch_refused,
+    track_launch_refused,
 )
 from stupidbot.features.music.playback.models import (
     PLAYBACK_USER_DATA_KEY,
     PlaybackAttempt,
-    QueueEntry,
-    RepeatMode,
 )
 from stupidbot.features.music.playback.player import MusicPlayer
 from stupidbot.features.music.results import MusicResultStatus
 from stupidbot.features.music.runtime.connection import ConnectionManager
-from stupidbot.features.music.runtime.session import MusicSession
-from stupidbot.features.music.runtime.state import StateManager
+from stupidbot.features.music.runtime.session import MusicRun, MusicSession
 from stupidbot.features.music.volume import VolumeSettings
 
 logger = logging.getLogger(__name__)
 
-RESTORE_CONFIRM_DELAY_SECONDS = 1.5
-RESTORE_SEEK_CONFIRM_DELAY_SECONDS = 1.0
 RESTORE_SEEK_THRESHOLD_MS = 3_000
+MAX_LAUNCH_REFUSALS = 2
+# The YouTube client can ignore a seek that arrives before its first client is
+# ready. A paused launch plus this delay restores the position without muting.
+WARM_START_DELAY_SECONDS = 1.5
+# Mafic sends the voice leave only after the Lavalink DELETE, and Discord's
+# gateway update is not awaited. Joining at once can time out while the old
+# voice state is still settling, so a rebuild leaves a short window first.
+REBUILD_JOIN_SETTLE_SECONDS = 2.0
 
 
-@dataclass(frozen=True, slots=True)
-class RestoreTarget:
-    guild: discord.Guild
-    channel: VoiceChannel | StageChannel
+class SessionPlayback:
+    """Apply playback and binding effects for the live session."""
 
-
-def _get_voice_channel_id(
-    channel: VoiceChannel | StageChannel | Connectable | None,
-) -> int | None:
-    """Extract channel ID if it's a voice/stage channel."""
-    return channel.id if isinstance(channel, (VoiceChannel, StageChannel)) else None
-
-
-class SessionHealer(HealerProtocol):
     def __init__(
         self,
         bot: commands.Bot,
-        connection_manager: ConnectionManager,
-        state_manager: StateManager,
-        volume_settings: VolumeSettings,
-        ui_orchestrator: UIOrchestrator,
+        connection: ConnectionManager,
+        volumes: VolumeSettings,
     ) -> None:
         self.bot = bot
-        self.connection = connection_manager
-        self.state = state_manager
-        self.volume_settings = volume_settings
-        self.volume_repo = volume_settings.repository
-        self.ui = ui_orchestrator
+        self.connection = connection
+        self.volumes = volumes
 
-        self._locks: dict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
-
-    def get_recoverable_player(self, guild_id: int) -> MusicPlayer | None:
-        """Find a cached session even when its voice or node connection is down.
-
-        This is a local existence check, not a guarantee that restoration will
-        succeed. Recovery selects the player again after acquiring ownership.
-        """
-        player = self.connection.get_player(guild_id)
-        if player:
-            return player
-
-        guild = self.bot.get_guild(guild_id)
-        if guild and isinstance(guild.voice_client, MusicPlayer):
-            return guild.voice_client
-
-        return None
-
-    def _should_restore_with_warm_seek(self, track: mafic.Track, position: int) -> bool:
-        """Return whether restore should start from 0 and seek after startup."""
-        if position <= RESTORE_SEEK_THRESHOLD_MS:
-            return False
-
-        # Main workaround: YouTube/MWEB can fail when starting a new track directly
-        # from a non-zero position, while normal seek after playback start works.
-        return track.source.casefold() == "youtube" and track.seekable
-
-    async def _confirm_restored_track_active(
-        self,
-        player: MusicPlayer,
-        expected_attempt: PlaybackAttempt,
-        *,
-        guild_id: int,
-        context: str,
-    ) -> bool:
-        """Confirm that Lavalink did not immediately drop the restored track."""
-        await asyncio.sleep(RESTORE_CONFIRM_DELAY_SECONDS)
-
-        if player.finished_restore_attempt is expected_attempt:
-            return await self._settle_finished_restore(player, expected_attempt)
-        if self._is_expected_restore_attempt_active(player, expected_attempt):
-            return True
-
-        return await self._fail_expected_restore_attempt(
-            player,
-            expected_attempt,
-            guild_id=guild_id,
-            context=context,
-        )
-
-    async def _settle_finished_restore(
-        self, player: MusicPlayer, expected: PlaybackAttempt
-    ) -> bool:
-        """Let the player settle an observed natural end before using its successor."""
-        if not self.connection.is_player_usable(player):
-            return False
-        try:
-            settled = await player.settle_restore_finish(expected)
-            return settled and self.connection.is_player_usable(player)
-        except EXPECTED_LAVALINK_IO_ERRORS as exc:
-            await self.connection.invalidate_player(
-                player,
-                context="restore_finished_transition",
-                error=type(exc).__name__,
-            )
-            return False
-
-    def _is_expected_restore_attempt_active(
-        self,
-        player: MusicPlayer,
-        expected_attempt: PlaybackAttempt,
-    ) -> bool:
-        current = player.current
+    def usable(self, session: MusicSession, player: MusicPlayer) -> bool:
+        node = player.assigned_node
         return (
-            player.current_attempt is expected_attempt
+            session.active
+            and session.player is player
+            and node is not None
+            and node.session_id == session.remote_session_id
             and self.connection.is_player_usable(player)
-            and current is not None
-            and current.user_data.get(PLAYBACK_USER_DATA_KEY)
-            == expected_attempt.event_token
         )
 
-    async def _fail_expected_restore_attempt(
+    async def advance(
         self,
+        session: MusicSession,
         player: MusicPlayer,
-        expected_attempt: PlaybackAttempt,
+        controller: ControllerManagerProtocol,
         *,
-        guild_id: int,
-        context: str,
-    ) -> bool:
-        claimed = await player.invalidate_if_current_attempt(expected_attempt)
-        if not claimed:
-            logger.debug(
-                "Restore attempt superseded in guild %s during %s",
-                guild_id,
-                context,
-            )
-            return False
+        expected: PlaybackAttempt | None = None,
+        rotate: bool = False,
+    ) -> tuple[PlaybackAttempt | None, PlaybackAttempt | None]:
+        ended = None
+        try:
+            async with player.operations:
+                if (
+                    not self.usable(session, player)
+                    or session.recovery_deadline is not None
+                ):
+                    return None, None
+                if expected is not None and expected is not player.current_attempt:
+                    return None, None
+                ended = session.interrupt(player, rotate=rotate)
+                if ended is None:
+                    return None, None
+                return ended, await self._replace_interrupted(session, player)
+        finally:
+            if ended is not None:
+                await controller.destroy_for_guild(
+                    session.guild_id,
+                    ControllerDestroyReason.TRACK_CHANGED
+                    if rotate
+                    else ControllerDestroyReason.SKIP,
+                    expected_attempt_id=ended.attempt_id,
+                    expected_player=player,
+                )
 
-        logger.warning(
-            "Restore attempt failed in guild %s during %s",
-            guild_id,
-            context,
-        )
-        await self.connection.invalidate_player(
-            player,
-            context=f"restore_{context}",
-        )
-        return False
-
-    async def _restore_expected_attempt_state(
-        self,
-        player: MusicPlayer,
-        expected_attempt: PlaybackAttempt,
-        *,
-        guild_id: int,
-        volume: int,
-        pause: bool,
-        context: str,
+    async def _replace_interrupted(
+        self, session: MusicSession, player: MusicPlayer
     ) -> PlaybackAttempt | None:
         try:
-            restored = await player.restore_attempt_state(
-                expected_attempt,
-                volume=volume,
-                pause=pause,
-            )
-        except EXPECTED_LAVALINK_IO_ERRORS as exc:
-            logger.warning(
-                "Restore volume/pause failed with %s during %s",
-                type(exc).__name__,
-                context,
-            )
-            await self._fail_expected_restore_attempt(
-                player,
-                expected_attempt,
-                guild_id=guild_id,
-                context=context,
-            )
-            return None
+            started = await self.launch_next(session, player)
+            if started is None and self.usable(session, player):
+                await player.stop()
+        except (Exception, asyncio.CancelledError):
+            if session.player is player:
+                session.suspend()
+            raise
+        return started
 
-        if restored and self._is_expected_restore_attempt_active(
-            player, expected_attempt
-        ):
-            return expected_attempt
-        if player.finished_restore_attempt is expected_attempt:
-            settled = await self._settle_finished_restore(player, expected_attempt)
-            return expected_attempt if settled else None
-
-        await self._fail_expected_restore_attempt(
-            player,
-            expected_attempt,
-            guild_id=guild_id,
-            context=context,
-        )
-        return None
-
-    async def _seek_after_warm_restore(
-        self,
-        *,
-        guild: discord.Guild,
-        player: MusicPlayer,
-        entry: QueueEntry,
-        position: int,
-        volume: int,
-        pause: bool,
-        expected_attempt: PlaybackAttempt,
+    async def pump(
+        self, session: MusicSession, player: MusicPlayer
     ) -> PlaybackAttempt | None:
-        """Seek after a successful warm restore.
+        """Wait for earlier wire work without holding up local event settlement."""
+        async with player.operations:
+            if session.recovery_deadline is not None:
+                if self.can_recover(session):
+                    await self._retain_binding(session, player)
+                return None
+            return await self.launch_next(session, player)
 
-        If the seek itself breaks playback, fall back to playing from the start
-        instead of disconnecting from voice.
-        """
-        if player.finished_restore_attempt is expected_attempt:
-            settled = await self._settle_finished_restore(player, expected_attempt)
-            return expected_attempt if settled else None
-        try:
-            sought = await player.seek_attempt(expected_attempt, position)
-        except EXPECTED_LAVALINK_IO_ERRORS as exc:
-            logger.warning(
-                "Restore seek to %sms failed with %s; keeping playback from start",
-                position,
-                type(exc).__name__,
-            )
-            return await self._restore_expected_attempt_state(
-                player,
-                expected_attempt,
-                guild_id=guild.id,
-                volume=volume,
-                pause=pause,
-                context="state-after-warm-seek-error",
-            )
-
-        if not sought:
-            if player.finished_restore_attempt is expected_attempt:
-                settled = await self._settle_finished_restore(player, expected_attempt)
-                return expected_attempt if settled else None
-            await self._fail_expected_restore_attempt(
-                player,
-                expected_attempt,
-                guild_id=guild.id,
-                context="warm-seek-superseded",
-            )
-            return None
-
-        await asyncio.sleep(RESTORE_SEEK_CONFIRM_DELAY_SECONDS)
-        return await self._confirm_warm_seek(
-            guild=guild,
-            player=player,
-            entry=entry,
-            position=position,
-            volume=volume,
-            pause=pause,
-            expected_attempt=expected_attempt,
-        )
-
-    async def _confirm_warm_seek(
-        self,
-        *,
-        guild: discord.Guild,
-        player: MusicPlayer,
-        entry: QueueEntry,
-        position: int,
-        volume: int,
-        pause: bool,
-        expected_attempt: PlaybackAttempt,
+    async def launch_next(
+        self, session: MusicSession, player: MusicPlayer
     ) -> PlaybackAttempt | None:
-        """Restore session settings or restart playback if the warm seek failed."""
-        if player.finished_restore_attempt is expected_attempt:
-            settled = await self._settle_finished_restore(player, expected_attempt)
-            return expected_attempt if settled else None
-        if self._is_expected_restore_attempt_active(player, expected_attempt):
-            return await self._restore_expected_attempt_state(
-                player,
-                expected_attempt,
-                guild_id=guild.id,
-                volume=volume,
-                pause=pause,
-                context="post-warm-seek-state",
-            )
-
-        if player.current_attempt is not expected_attempt:
-            await self._fail_expected_restore_attempt(
-                player,
-                expected_attempt,
-                guild_id=guild.id,
-                context="warm-seek-superseded",
-            )
+        """Launch under the transport lock. An unresolved write preserves intent."""
+        if player.current_attempt is not None:
             return None
-
-        logger.warning(
-            "Restore seek to %sms killed playback; falling back to start",
-            position,
-        )
-
+        run = session.current
+        track = await self._track_to_launch(session, player, run)
+        if not self.usable(session, player):
+            if session.player is player:
+                session.suspend()
+            return None
+        attempt = session.prepare_launch(player)
+        if attempt is None:
+            return None
         try:
-            fallback_attempt = await player.restore_playback(
-                entry,
-                start_time=0,
-                volume=volume,
-                pause=pause,
+            await self._launch(
+                session, player, attempt, track or attempt.entry.track, run
             )
-        except EXPECTED_LAVALINK_IO_ERRORS as exc:
-            logger.warning(
-                "Restore fallback playback from start failed with %s",
-                type(exc).__name__,
-            )
-            await self._fail_expected_restore_attempt(
-                player,
-                expected_attempt,
-                guild_id=guild.id,
-                context="fallback-start-after-seek-failure",
-            )
-            return None
+        except (Exception, asyncio.CancelledError):
+            if session.player is player:
+                session.suspend()
+            raise
+        if session.match_attempt(
+            player, attempt.event_token
+        ) is attempt and not player.observes(attempt):
+            session.suspend()
+            raise NodeNotConnectedError("Lavalink did not confirm the launch")
+        return attempt
 
-        active = await self._confirm_restored_track_active(
-            player,
-            fallback_attempt,
-            guild_id=player.guild.id,
-            context="fallback-start-after-seek-failure",
-        )
-        return fallback_attempt if active else None
-
-    async def _play_and_confirm_restore(
+    async def _track_to_launch(
         self,
-        *,
+        session: MusicSession,
         player: MusicPlayer,
-        entry: QueueEntry,
-        start_time: int,
-        volume: int,
-        pause: bool,
-    ) -> PlaybackAttempt | None:
-        """Play a restored track and confirm it survives early Lavalink failures."""
-        try:
-            attempt = await player.restore_playback(
-                entry,
-                start_time=start_time,
-                volume=volume,
-                pause=pause,
-            )
-        except EXPECTED_LAVALINK_IO_ERRORS as exc:
-            logger.warning(
-                "Restore playback failed immediately with %s",
-                type(exc).__name__,
-            )
-            await self.connection.invalidate_player(
-                player,
-                context="restore_direct_playback",
-                error=type(exc).__name__,
-            )
+        run: MusicRun | None,
+    ) -> mafic.Track | None:
+        if run is None or not self.usable(session, player):
             return None
+        return await self._refresh_track(player, run)
 
-        active = await self._confirm_restored_track_active(
-            player,
-            attempt,
-            guild_id=player.guild.id,
-            context="direct-restore",
-        )
-        return attempt if active else None
-
-    async def _play_with_warm_seek_restore(
-        self,
-        *,
-        guild: discord.Guild,
-        player: MusicPlayer,
-        entry: QueueEntry,
-        position: int,
-        volume: int,
-        pause: bool,
-    ) -> PlaybackAttempt | None:
-        """Restore YouTube playback by starting at 0, then seeking after startup."""
-        logger.warning(
-            (
-                "Restoring YouTube track from 0, then seeking to %sms "
-                "to avoid youtube-source 403 on initial non-zero playback."
-            ),
-            position,
-        )
-
-        # Keep this silent during warmup so users do not hear the first second twice.
-        try:
-            attempt = await player.restore_playback(
-                entry,
-                start_time=0,
-                volume=0,
-                pause=pause,
-            )
-        except EXPECTED_LAVALINK_IO_ERRORS as exc:
-            logger.warning(
-                "Warm restore playback failed immediately with %s",
-                type(exc).__name__,
-            )
-            await self.connection.invalidate_player(
-                player,
-                context="restore_warm_playback",
-                error=type(exc).__name__,
-            )
-            return None
-
-        active = await self._confirm_restored_track_active(
-            player,
-            attempt,
-            guild_id=player.guild.id,
-            context="warm-start",
-        )
-        if not active:
-            return None
-
-        return await self._seek_after_warm_restore(
-            guild=guild,
-            player=player,
-            entry=entry,
-            position=position,
-            volume=volume,
-            pause=pause,
-            expected_attempt=attempt,
-        )
-
-    async def _resolve_fresh_track_for_restore(
-        self,
-        player: MusicPlayer,
-        track: mafic.Track,
-    ) -> mafic.Track:
-        """Resolve a fresh track object before restoring playback.
-
-        Reusing an old YouTube encoded track after reconnect can fail with stale
-        stream metadata. Prefer resolving by URI and fall back to the snapshot track.
-        """
+    async def _refresh_track(self, player: MusicPlayer, run: MusicRun) -> mafic.Track:
+        track = run.entry.track
         if not track.uri:
             return track
-
         try:
             result = await player.fetch_tracks(track.uri)
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
+            logger.debug("Could not refresh recovery source (%s)", type(exc).__name__)
+            return track
+        tracks = result.tracks if isinstance(result, mafic.Playlist) else result
+        return tracks[0] if tracks else track
+
+    async def _launch(
+        self,
+        session: MusicSession,
+        player: MusicPlayer,
+        attempt: PlaybackAttempt,
+        track: mafic.Track,
+        run: MusicRun | None,
+    ) -> None:
+        position = self._launch_position(track, run)
+        paused = run.paused if run else False
+        warm = (
+            position > RESTORE_SEEK_THRESHOLD_MS
+            and track.source.casefold() == "youtube"
+        )
+        # YouTube MWEB can fail to start at a nonzero offset.
+        if warm:
+            player.warm_start = attempt, position
+        await self._send_launch(
+            session,
+            player,
+            attempt,
+            track,
+            position=0 if warm else position,
+            paused=warm or paused,
+        )
+        if warm and player.current_attempt is attempt and player.observes(attempt):
+            await self._finish_warm_start(session, player, fresh_launch=True)
+
+    async def _send_launch(
+        self,
+        session: MusicSession,
+        player: MusicPlayer,
+        attempt: PlaybackAttempt,
+        track: mafic.Track,
+        *,
+        position: int,
+        paused: bool,
+    ) -> None:
+        try:
+            await player.launch(attempt, track, position=position, paused=paused)
+        except (RequestNotSent, mafic.PlayerNotConnected, mafic.HTTPNotFound):
+            session.discard_unlaunched(player, attempt)
+            raise
+        except mafic.HTTPException as exc:
+            if launch_refused(exc):
+                session.discard_unlaunched(
+                    player, attempt, track_refused=track_launch_refused(exc)
+                )
+                await self._stop_untracked_audio(session, player)
+            raise
+
+    async def _stop_untracked_audio(
+        self, session: MusicSession, player: MusicPlayer
+    ) -> None:
+        if player.current is None or not self.usable(session, player):
+            return
+        try:
+            await player.stop()
+        except EXPECTED_LAVALINK_IO_ERRORS as exc:
             logger.warning(
-                "Failed to refresh restore track %s with %s; using snapshot track",
-                track.uri,
+                "Could not stop predecessor guild=%s error=%s",
+                session.guild_id,
                 type(exc).__name__,
             )
-            return track
 
-        if isinstance(result, mafic.Playlist):
-            if result.tracks:
-                return result.tracks[0]
-            return track
+    @staticmethod
+    def _launch_position(track: mafic.Track, run: MusicRun | None) -> int:
+        position = run.position if run is not None else None
+        if (
+            position is None
+            or not track.seekable
+            or track.stream
+            or position >= track.length
+        ):
+            return 0
+        return position
 
-        if result:
-            return result[0]
-
-        return track
-
-    @override
-    async def capture_and_heal(self, guild_id: int) -> bool:
-        """Attempt to recover one guild's interrupted session."""
-        async with self._locks[guild_id], self.connection.recovery(guild_id):
-            logger.info("Attempting to heal session for guild %s", guild_id)
-
-            # Connecting a node can detach the cached player before it is captured.
-            if not self.connection.has_ready_node():
-                logger.info(
-                    "Session recovery deferred: no ready node for guild %s", guild_id
-                )
-                return False
-
-            player = self.get_recoverable_player(guild_id)
-            if not player:
-                logger.warning("Cannot heal: No player found for %s", guild_id)
-                return False
-
-            try:
-                snapshot = await self._seal_and_snapshot(player)
-                if snapshot is None:
-                    return False
-                await self._hard_disconnect(player)
-
-                await asyncio.sleep(2.0)
-                return await self._restore_and_report(snapshot)
-            except Exception:
-                logger.exception("Failed to heal session for %s", guild_id)
-                return False
-
-    @override
-    async def recover_node_loss(
+    async def _finish_warm_start(
         self,
-        player: MusicPlayer,
-        node: mafic.Node[discord.Client],
-        captured: asyncio.Event,
-        removed: asyncio.Event,
-        ready: asyncio.Event,
-    ) -> bool:
-        """Keep one session owned while its failed node is replaced."""
-        guild_id = player.guild.id
-        try:
-            async with self._locks[guild_id], self.connection.recovery(guild_id):
-                snapshot = await self._seal_and_snapshot(player, unavailable_node=node)
-                captured.set()
-                if snapshot is None:
-                    return False
-                await removed.wait()
-                if not await self._wait_for_ready_node(ready):
-                    return False
-                if player.guild.voice_client is player:
-                    await self._hard_disconnect(player)
-                if player.guild.voice_client is not None:
-                    return False
-                return await self._restore_and_report(snapshot)
-        except Exception:
-            logger.exception("Failed to heal session for %s", guild_id)
-            return False
-        finally:
-            captured.set()
-
-    async def _wait_for_ready_node(self, ready: asyncio.Event) -> bool:
-        while await self.connection.wait_for_node_or_retry_end(ready):
-            try:
-                await self.connection.initialize()
-            except NodeNotConnectedError:
-                ready.clear()
-            else:
-                return True
-        return False
-
-    async def _seal_and_snapshot(
-        self,
+        session: MusicSession,
         player: MusicPlayer,
         *,
-        unavailable_node: mafic.Node[discord.Client] | None = None,
-    ) -> PlayerStateSnapshot | None:
-        """Read prerequisites, then freeze transitions and capture restorable state."""
-        volume = await self.volume_repo.get_volume(guild_id=player.guild.id)
-        voice_channel_id = _get_voice_channel_id(player.channel)
-        if not voice_channel_id and (vc_client := player.guild.voice_client):
-            voice_channel_id = _get_voice_channel_id(vc_client.channel)
-
-        if not voice_channel_id:
-            raise ValueError("Cannot snapshot: Player has no active voice channel")
-
-        if not await player.seal_for_recovery(unavailable_node=unavailable_node):
-            return None
-
-        return PlayerStateSnapshot(
-            guild_id=player.guild.id,
-            voice_channel_id=voice_channel_id,
-            current_entry=player.current_entry,
-            position=player.position or 0,
-            is_paused=player.paused,
-            volume=volume,
-            queue=player.queue_snapshot(),
-            repeat_mode=player.repeat.mode,
-            session=self.state.get_session(player.guild.id),
-        )
-
-    async def _hard_disconnect(self, player: MusicPlayer) -> None:
-        """Disconnect through ConnectionManager and clean up stale voice state."""
-        await self.connection.disconnect(player.guild, force=True)
-
-    async def _restore_and_report(self, snapshot: PlayerStateSnapshot) -> bool:
-        restored = await self._restore_session(snapshot)
-        if restored:
-            logger.info("Session healed successfully for guild %s", snapshot.guild_id)
-        else:
-            logger.warning(
-                "Session heal did not restore playback for guild %s", snapshot.guild_id
-            )
-        return restored
-
-    async def _restore_session(self, snapshot: PlayerStateSnapshot) -> bool:
-        """Rebuild the player from the snapshot using ConnectionManager safeguards."""
-        target = self._resolve_restore_target(snapshot)
-        if target is None:
-            return False
-
-        if not await self._join_restore_voice(target, snapshot.guild_id):
-            return False
-
-        player = self._get_restored_player(snapshot.guild_id)
-        if player is None:
-            return False
-
-        # Playback restore also sends volume in its PATCH. Keep that entire remote
-        # operation ordered with commands, using the current persisted intent.
-        async with self.volume_settings.operation(snapshot.guild_id) as volume:
-            if self.connection.get_player(snapshot.guild_id) is not player:
-                return False
-            current = replace(snapshot, volume=volume)
-            self.state.clear_track_start_times(snapshot.guild_id)
-            if not await self._restore_player_runtime_state(player, current):
-                return False
-            return await self._restore_current_track(player, current, target.guild)
-
-    def _resolve_restore_target(
-        self, snapshot: PlayerStateSnapshot
-    ) -> RestoreTarget | None:
-        guild = self.bot.get_guild(snapshot.guild_id)
-        if not guild:
-            logger.warning("Cannot restore: guild %s not found", snapshot.guild_id)
-            return None
-
-        channel = self._get_restore_voice_channel(guild, snapshot)
-        if channel is None:
-            logger.error(
-                "Cannot restore: Voice channel %s not found",
-                snapshot.voice_channel_id,
-            )
-            return None
-        return RestoreTarget(guild, channel)
-
-    def _get_restore_voice_channel(
-        self, guild: discord.Guild, snapshot: PlayerStateSnapshot
-    ) -> VoiceChannel | StageChannel | None:
-        channel = guild.get_channel(snapshot.voice_channel_id)
-        if channel is None:
-            return None
-        if isinstance(channel, (ForumChannel, TextChannel, CategoryChannel)):
-            raise ValueError("Invalid channel type for restoration")
-        if not isinstance(channel, (VoiceChannel, StageChannel)):  # pyright: ignore[reportUnnecessaryIsInstance]
-            raise ValueError("Invalid voice channel type for restoration")
-        return channel
-
-    async def _join_restore_voice(self, target: RestoreTarget, guild_id: int) -> bool:
-        if isinstance(target.guild.voice_client, MusicPlayer):
-            return False
-        result, _old_channel = await self.connection.join(
-            target.guild, target.channel, allow_move=True
-        )
-        if result.status is not MusicResultStatus.SUCCESS:
-            logger.warning(
-                "Cannot restore session for guild %s: voice join failed with %s",
-                guild_id,
-                result,
-            )
-            return False
-        return True
-
-    def _get_restored_player(self, guild_id: int) -> MusicPlayer | None:
-        player = self.connection.get_player(guild_id)
-        if not player:
-            logger.warning(
-                "Cannot restore session for guild %s: player failed to reconnect",
-                guild_id,
-            )
-        return player
-
-    def _restore_player_entries(
-        self, player: MusicPlayer, snapshot: PlayerStateSnapshot
+        fresh_launch: bool,
     ) -> None:
-        player.restore_entries(snapshot.current_entry, snapshot.queue)
-        player.repeat.mode = snapshot.repeat_mode
+        pending = player.warm_start
+        run = session.current
+        if pending is None or run is None:
+            return
+        attempt, position = pending
+        if position is not None:
+            if fresh_launch:
+                await asyncio.sleep(WARM_START_DELAY_SECONDS)
+            if not await self._seek_warm_start(session, player, attempt, position):
+                return
+            player.warm_start = attempt, None
+        if player.current_attempt is not attempt or session.current is not run:
+            return
+        # A failed seek still leaves a usable paused launch at the start. An
+        # unpause failure propagates so recovery stays open on a lost transport.
+        if not run.paused:
+            await player.update(pause=False)
+        if player.current_attempt is attempt:
+            player.warm_start = None
 
-    async def _restore_player_runtime_state(
+    async def _seek_warm_start(
         self,
+        session: MusicSession,
         player: MusicPlayer,
-        snapshot: PlayerStateSnapshot,
+        attempt: PlaybackAttempt,
+        position: int,
     ) -> bool:
-        self._restore_player_entries(player, snapshot)
-        if not await self._restore_player_volume(player, snapshot):
+        """Seek for a warm start, keeping playback usable when the seek fails."""
+        if player.current_attempt is not attempt:
             return False
-
-        logger.debug("New player: %s", player)
-        logger.debug(
-            "Queue len: %s, Repeat mode: %s",
-            len(player.queue),
-            player.repeat.mode,
-        )
-        return True
-
-    async def _restore_player_volume(
-        self,
-        player: MusicPlayer,
-        snapshot: PlayerStateSnapshot,
-    ) -> bool:
         try:
-            await player.set_volume(snapshot.volume)
+            await player.seek(position)
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
             logger.warning(
-                "Cannot restore session for guild %s: volume restore failed with %s",
-                snapshot.guild_id,
+                "Could not restore playback position guild=%s error=%s; "
+                "continuing from the start",
+                session.guild_id,
                 type(exc).__name__,
             )
-            await self.connection.invalidate_player(
-                player,
-                context="restore_volume",
-                error=type(exc).__name__,
-            )
+            return True
+        return player.current_attempt is attempt
+
+    def can_recover(self, session: MusicSession) -> bool:
+        return session.active and self.connection.has_ready_node()
+
+    def _discard_refused_run(self, session: MusicSession) -> None:
+        """Drop a track whose own launch was refused repeatedly.
+
+        Only track-attributable refusals reach this counter. Node-wide
+        authorization or method failures release the wire token without
+        consuming the waiting queue.
+        """
+        run = session.current
+        if run is None or run.launch_refusals < MAX_LAUNCH_REFUSALS:
+            return
+        logger.warning(
+            "Skipping track after repeated track launch refusals guild=%s refusals=%s",
+            session.guild_id,
+            run.launch_refusals,
+        )
+        session.discard_current()
+
+    async def recover(self, session: MusicSession, ui: UIOrchestrator) -> bool:
+        """Preserve a usable resume or rebuild only after control is available."""
+        if not self.can_recover(session):
             return False
-        return True
-
-    async def _restore_current_track(
-        self,
-        player: MusicPlayer,
-        snapshot: PlayerStateSnapshot,
-        guild: discord.Guild,
-    ) -> bool:
-        if snapshot.current_entry is not None:
-            restored = await self._restore_snapshot_playback(
-                player, snapshot.current_entry, snapshot, guild
-            )
-
-            if restored is None:
-                return False
-
-            if player.finished_restore_attempt is restored:
-                if not await self._restore_after_completion(player, restored, snapshot):
+        self._discard_refused_run(session)
+        if (player := session.player) is not None:
+            async with player.operations:
+                if not self.can_recover(session):
                     return False
-            elif not self._is_expected_restore_attempt_active(player, restored):
-                await self._fail_expected_restore_attempt(
-                    player,
-                    restored,
-                    guild_id=snapshot.guild_id,
-                    context="restore-orchestration",
+                retained = await self._retain_binding(session, player)
+                if not retained:
+                    if not self.can_recover(session):
+                        return False
+                    session.detach()
+                    await self.connection.invalidate_player(
+                        player, context="music_recovery"
+                    )
+            if retained:
+                resumed = session.recovery_deadline is None
+                if resumed and player.current_attempt is not None:
+                    await ui.spawn_controller(player, player.current_attempt)
+                return resumed
+            try:
+                return await self._rebuild(session, ui)
+            finally:
+                await ui.controller.destroy_for_guild(
+                    session.guild_id,
+                    ControllerDestroyReason.PLAYER_ERROR,
+                    expected_player=player,
                 )
-                return False
+        return await self._rebuild(session, ui)
 
-            if not await self._publish_restored_controller(player, restored, snapshot):
-                return False
-
-        if snapshot.session is not None:
-            session = snapshot.session
-            self.state.sessions.setdefault(snapshot.guild_id, session)
-
-        return True
-
-    async def _restore_snapshot_playback(
-        self,
-        player: MusicPlayer,
-        entry: QueueEntry,
-        snapshot: PlayerStateSnapshot,
-        guild: discord.Guild,
-    ) -> PlaybackAttempt | None:
-        restored_track = await self._resolve_fresh_track_for_restore(
-            player, entry.track
-        )
-        if not self.connection.is_current_player(player):
-            return None
-        restored_entry = replace(entry, track=restored_track)
-        restore_position = max(0, snapshot.position)
-        if self._should_restore_with_warm_seek(restored_track, restore_position):
-            return await self._play_with_warm_seek_restore(
-                guild=guild,
-                player=player,
-                entry=restored_entry,
-                position=restore_position,
-                volume=snapshot.volume,
-                pause=snapshot.is_paused,
-            )
-        return await self._play_and_confirm_restore(
-            player=player,
-            entry=restored_entry,
-            start_time=restore_position,
-            volume=snapshot.volume,
-            pause=snapshot.is_paused,
-        )
-
-    async def _restore_after_completion(
-        self,
-        player: MusicPlayer,
-        expected: PlaybackAttempt,
-        snapshot: PlayerStateSnapshot,
-    ) -> bool:
-        """Unmute a warm restore's successor without applying the old seek position."""
-        if not await self._settle_finished_restore(player, expected):
+    async def _retain_binding(self, session: MusicSession, player: MusicPlayer) -> bool:
+        """Keep the binding when the current player and attempt still match."""
+        node = player.assigned_node
+        if node is None or not self._owns_binding(session, player):
             return False
+        attempt = player.current_attempt
         try:
-            return await player.restore_session_settings(
-                volume=snapshot.volume, pause=snapshot.is_paused
-            )
-        except EXPECTED_LAVALINK_IO_ERRORS as exc:
-            await self.connection.invalidate_player(
-                player,
-                context="restore_completed_settings",
-                error=type(exc).__name__,
-            )
+            remote = await node.fetch_player(session.guild_id)
+        except mafic.HTTPNotFound:
             return False
+        if (
+            player.assigned_node is not node
+            or not self.usable(session, player)
+            or not remote["state"]["connected"]
+        ):
+            return False
+        if not self._matches_resume(session, player, attempt, remote):
+            return False
+        await self._finish_warm_start(session, player, fresh_launch=False)
+        await self.launch_next(session, player)
+        if not self.usable(session, player):
+            return False
+        return session.complete_recovery(player)
 
-    async def _publish_restored_controller(
-        self,
+    def _owns_binding(self, session: MusicSession, player: MusicPlayer) -> bool:
+        node = player.assigned_node
+        return (
+            session.active
+            and session.player is player
+            and node is not None
+            and self.connection.owns_node(node)
+            and node.available
+            and node.session_id == session.remote_session_id
+            and node.get_player(session.guild_id) is player
+            and self.connection.is_current_player(player)
+        )
+
+    @staticmethod
+    def _matches_resume(
+        session: MusicSession,
         player: MusicPlayer,
-        restored: PlaybackAttempt,
-        snapshot: PlayerStateSnapshot,
+        before: PlaybackAttempt | None,
+        remote: PlayerPayload,
     ) -> bool:
-        """Publish the live attempt while recovery still owns controller delivery."""
-        while self.connection.is_player_usable(player):
-            current = player.current_attempt
-            if current is None:
-                return player.finished_restore_attempt is restored
-            self.state.record_track_start(snapshot.guild_id, current)
-            await self.ui.spawn_controller(player, current)
-            if current is restored and player.finished_restore_attempt is restored:
-                if not await self._restore_after_completion(player, restored, snapshot):
-                    return False
-                continue
-            if player.current_attempt is current:
-                return self.connection.is_player_usable(player) and (
-                    self._is_expected_restore_attempt_active(player, current)
-                    or player.finished_restore_attempt is restored
-                )
-            if player.finished_restore_attempt is not restored:
+        track = remote["track"]
+        token = track.get("userData", {}).get(PLAYBACK_USER_DATA_KEY) if track else None
+        current = player.current_attempt
+        if current is not None:
+            return token == current.event_token and player.observes(current)
+        # A refused launch can leave its predecessor in the remote snapshot.
+        # The logical run has no wire attempt to wait for.
+        if session.current is not None or track is None:
+            return True
+        # The GET can still contain the predecessor settled by a buffered event.
+        return before is not None and before.event_token == token
+
+    async def _rebuild(self, session: MusicSession, ui: UIOrchestrator) -> bool:
+        player = await self._connect_replacement(session)
+        if player is None:
+            return False
+        session.bind(player)
+        if not await self._initialize_replacement(session, player):
+            return False
+        if player.current_attempt is not None:
+            await ui.spawn_controller(player, player.current_attempt)
+        return True
+
+    async def _connect_replacement(self, session: MusicSession) -> MusicPlayer | None:
+        guild = self.bot.get_guild(session.guild_id)
+        channel = session.channel
+        if (
+            session.ended
+            or session.recovery_expired
+            or guild is None
+            or channel is None
+        ):
+            return None
+        if guild.voice_client is not None and not await self.connection.disconnect(
+            guild, force=True
+        ):
+            return None
+        if not self.can_recover(session):
+            return None
+        await asyncio.sleep(REBUILD_JOIN_SETTLE_SECONDS)
+        if not self.can_recover(session):
+            return None
+        result, _ = await self.connection.join(guild, channel)
+        if not session.active or result.status is not MusicResultStatus.SUCCESS:
+            return None
+        return self.connection.get_player(session.guild_id)
+
+    async def _initialize_replacement(
+        self,
+        session: MusicSession,
+        player: MusicPlayer,
+    ) -> bool:
+        async with (
+            self.volumes.operation(session.guild_id) as volume,
+            player.operations,
+        ):
+            if not self.usable(session, player):
                 return False
-            if not await self._restore_after_completion(player, restored, snapshot):
+            await player.set_volume(volume)
+            attempt = await self.launch_next(session, player)
+            # If FINISHED arrived before the REST reply, start the next logical
+            # run now. A buffered end callback may also be waiting for this lock.
+            if attempt is not None and player.current_attempt is None:
+                await self.launch_next(session, player)
+            if not self.usable(session, player):
                 return False
-        return False
-
-
-@dataclass(slots=True)
-class PlayerStateSnapshot:
-    """Complete state of a player for restoration."""
-
-    guild_id: int
-    voice_channel_id: int
-
-    current_entry: QueueEntry | None
-    position: int
-    is_paused: bool
-    volume: int
-
-    queue: tuple[QueueEntry, ...]
-    repeat_mode: RepeatMode
-
-    session: MusicSession | None
+            return session.complete_recovery(player)

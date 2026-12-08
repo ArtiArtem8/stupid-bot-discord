@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import aiohttp
 import mafic
+from mafic.errors import RequestNotSent
 
 from stupidbot.common.text import truncate_text
 from stupidbot.features.music.results import (
@@ -21,12 +22,39 @@ PLAYER_LIFECYCLE_ERRORS = (
     mafic.PlayerNotConnected,
 )
 
+
+class NodeNotConnectedError(RuntimeError):
+    """Raised when Lavalink node is not connected."""
+
+
 EXPECTED_LAVALINK_IO_ERRORS = (
     *NODE_TRANSPORT_ERRORS,
     TimeoutError,
     *PLAYER_LIFECYCLE_ERRORS,
     mafic.PlayerException,
+    mafic.HTTPException,
+    RequestNotSent,
+    NodeNotConnectedError,
 )
+
+
+_CONFIRMED_LAUNCH_REFUSALS = frozenset({400, 401, 403, 405, 422})
+_TRACK_LAUNCH_REFUSALS = frozenset({400, 422})
+
+
+def launch_refused(exc: mafic.HTTPException) -> bool:
+    """Identify HTTP refusals that confirm Lavalink did not accept the launch."""
+    # A refused launch can still have changed voice, pause or volume.
+    return exc.status in _CONFIRMED_LAUNCH_REFUSALS
+
+
+def track_launch_refused(exc: mafic.HTTPException) -> bool:
+    """Identify a refusal attributable to this track rather than the node.
+
+    Authorization and method failures can affect every launch on the node.
+    They release the wire token but must not consume the waiting queue.
+    """
+    return exc.status in _TRACK_LAUNCH_REFUSALS
 
 
 def compact_external_log_text(
@@ -75,7 +103,10 @@ def classify_music_exception(exc: Exception) -> UserFacingMusicError:
             MusicErrorCode.PLAYER_DISCONNECTED,
             "Плеер потерял соединение. Попробуйте запустить трек ещё раз.",
         )
-    if isinstance(exc, (*NODE_TRANSPORT_ERRORS, TimeoutError, NodeNotConnectedError)):
+    if isinstance(
+        exc,
+        (*NODE_TRANSPORT_ERRORS, TimeoutError, RequestNotSent, NodeNotConnectedError),
+    ):
         return UserFacingMusicError(
             MusicErrorCode.MUSIC_NODE_UNAVAILABLE,
             MUSIC_SERVICE_UNAVAILABLE_MESSAGE,
@@ -84,7 +115,3 @@ def classify_music_exception(exc: Exception) -> UserFacingMusicError:
         MusicErrorCode.INTERNAL,
         "Внутренняя ошибка музыкального модуля. Детали записаны в лог.",
     )
-
-
-class NodeNotConnectedError(RuntimeError):
-    """Raised when Lavalink node is not connected."""

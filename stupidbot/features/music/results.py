@@ -31,6 +31,7 @@ class PlaylistResponseData(TypedDict):
     undo_entries: tuple[QueueEntry, ...]
     placement: PlayPlacement
     connection: NotRequired[VoiceJoinResult]
+    launch_interrupted: NotRequired[bool]
 
 
 class TrackResponseData(TypedDict):
@@ -41,6 +42,7 @@ class TrackResponseData(TypedDict):
     undo_entries: tuple[QueueEntry, ...]
     placement: PlayPlacement
     connection: NotRequired[VoiceJoinResult]
+    launch_interrupted: NotRequired[bool]
 
 
 type PlayResponseData = PlaylistResponseData | TrackResponseData

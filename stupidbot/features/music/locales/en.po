@@ -496,3 +496,7 @@ msgstr "Join the bot's voice channel to use this control."
 msgctxt "other_channel"
 msgid "The bot is already in another voice channel. Join it there."
 msgstr "The bot is already in another voice channel. Join it there."
+
+msgctxt "play"
+msgid "Request accepted. Playback has not been confirmed."
+msgstr "Request accepted. Playback has not been confirmed."
