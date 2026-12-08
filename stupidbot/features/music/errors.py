@@ -38,16 +38,23 @@ EXPECTED_LAVALINK_IO_ERRORS = (
 )
 
 
+_CONFIRMED_LAUNCH_REFUSALS = frozenset({400, 401, 403, 405, 422})
+_TRACK_LAUNCH_REFUSALS = frozenset({400, 422})
+
+
 def launch_refused(exc: mafic.HTTPException) -> bool:
-    """Identify HTTP launch refusals that can recur with the same request."""
-    # A refused track launch can still have changed voice, pause or volume.
-    return exc.status in {
-        400,
-        401,
-        403,
-        405,
-        422,
-    }
+    """Identify HTTP refusals that confirm Lavalink did not accept the launch."""
+    # A refused launch can still have changed voice, pause or volume.
+    return exc.status in _CONFIRMED_LAUNCH_REFUSALS
+
+
+def track_launch_refused(exc: mafic.HTTPException) -> bool:
+    """Identify a refusal attributable to this track rather than the node.
+
+    Authorization and method failures can affect every launch on the node.
+    They release the wire token but must not consume the waiting queue.
+    """
+    return exc.status in _TRACK_LAUNCH_REFUSALS
 
 
 def compact_external_log_text(

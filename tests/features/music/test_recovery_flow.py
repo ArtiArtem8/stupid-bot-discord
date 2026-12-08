@@ -606,6 +606,28 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
             [("Track current", True)],
         )
 
+    async def test_authorization_refusal_keeps_current_and_waiting_queue(
+        self,
+    ) -> None:
+        service = self.components.service
+        next_entry, last = self.session.snapshot().queue
+        self.launch_error = mafic.HTTPUnauthorized("invalid credentials")
+        self.assertFalse((await service.skip(1)).is_success)
+        self.assertIs(self.session.snapshot().current, next_entry)
+
+        await service.check_auto_leave()
+        await service.check_auto_leave()
+
+        self.assertIs(self.session.snapshot().current, next_entry)
+        self.assertEqual(self.session.snapshot().queue, (last,))
+        self.assertIsNotNone(self.session.recovery_deadline)
+
+        self.launch_error = None
+        await service.check_auto_leave()
+        self.assertIs(self._attempt(self.original).entry, next_entry)
+        self.assertEqual(self.session.snapshot().queue, (last,))
+        self.assertIsNone(self.session.recovery_deadline)
+
     async def test_failed_expiry_allows_other_expiry_and_recovery(self) -> None:
         service = self.components.service
         state = self.components.state

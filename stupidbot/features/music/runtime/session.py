@@ -232,13 +232,22 @@ class MusicSession:
         return attempt if attempt is not None and attempt.event_token == token else None
 
     def discard_unlaunched(
-        self, player: MusicPlayer, attempt: PlaybackAttempt, *, refused: bool = False
+        self,
+        player: MusicPlayer,
+        attempt: PlaybackAttempt,
+        *,
+        track_refused: bool = False,
     ) -> None:
-        """Retire a refused wire token while keeping its logical run for recovery."""
+        """Retire a refused wire token while keeping its logical run for recovery.
+
+        Only a refusal attributable to this request advances the per-run skip
+        policy. Node-wide failures release the token without consuming the
+        queue.
+        """
         if self.player is player and player.current_attempt is attempt:
             player.current_attempt = None
             player.warm_start = None
-            if refused and self.current is not None:
+            if track_refused and self.current is not None:
                 self.current.launch_refusals += 1
 
     def started(self, attempt: PlaybackAttempt) -> None:

@@ -19,6 +19,7 @@ from stupidbot.features.music.errors import (
     EXPECTED_LAVALINK_IO_ERRORS,
     NodeNotConnectedError,
     launch_refused,
+    track_launch_refused,
 )
 from stupidbot.features.music.playback.models import (
     PLAYBACK_USER_DATA_KEY,
@@ -221,7 +222,9 @@ class SessionPlayback:
             raise
         except mafic.HTTPException as exc:
             if launch_refused(exc):
-                session.discard_unlaunched(player, attempt, refused=True)
+                session.discard_unlaunched(
+                    player, attempt, track_refused=track_launch_refused(exc)
+                )
                 await self._stop_untracked_audio(session, player)
             raise
 
@@ -304,16 +307,17 @@ class SessionPlayback:
         return session.active and self.connection.has_ready_node()
 
     def _discard_refused_run(self, session: MusicSession) -> None:
-        """Drop a request whose launch the server refused repeatedly.
+        """Drop a track whose own launch was refused repeatedly.
 
-        The refused request keeps its logical run while recovery waits, so one
-        unavailable source does not settle or block the rest of the queue.
+        Only track-attributable refusals reach this counter. Node-wide
+        authorization or method failures release the wire token without
+        consuming the waiting queue.
         """
         run = session.current
         if run is None or run.launch_refusals < MAX_LAUNCH_REFUSALS:
             return
         logger.warning(
-            "Skipping track after repeated launch refusals guild=%s refusals=%s",
+            "Skipping track after repeated track launch refusals guild=%s refusals=%s",
             session.guild_id,
             run.launch_refusals,
         )
