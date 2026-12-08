@@ -1,9 +1,11 @@
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from stupidbot.features.voice.facts import (
     GapReason,
     ObservationGap,
+    VoiceCheckpoint,
     VoiceJournalRecord,
     VoiceObservation,
     VoiceSnapshot,
@@ -14,6 +16,30 @@ from tests.features.voice.fixtures import at, human
 
 
 class TestVoiceModel(unittest.TestCase):
+    def test_gap_preserves_ordered_utc_bounds(self) -> None:
+        first, second = at(0), at(1800)
+        gap = ObservationGap(first, second, GapReason.UNKNOWN)
+        self.assertIs(gap.started_at, first)
+        self.assertIs(gap.ended_at, second)
+        with self.assertRaises(ValueError):
+            ObservationGap(second, first, GapReason.UNKNOWN)
+
+    def test_facts_reject_naive_and_noncanonical_timestamps(self) -> None:
+        for moment in (
+            at(0).replace(tzinfo=None),
+            at(0).astimezone(timezone(timedelta(hours=3))),
+            at(0).astimezone(ZoneInfo("UTC")),
+        ):
+            with self.subTest(moment=moment):
+                with self.assertRaises(ValueError):
+                    VoiceJournalRecord(1, "boot", moment, 0, VoiceCheckpoint())
+                with self.assertRaises(ValueError):
+                    ObservationGap(moment, None, GapReason.UNKNOWN)
+                with self.assertRaises(ValueError):
+                    ObservationGap(at(0), moment, GapReason.UNKNOWN)
+                with self.assertRaises(ValueError):
+                    VoiceStateSnapshot(1, 10, requested_to_speak_at=moment)
+
     def test_same_immutable_state_supports_bots_humans_and_unknowns(self) -> None:
         for bot in (False, True, None):
             with self.subTest(bot=bot):

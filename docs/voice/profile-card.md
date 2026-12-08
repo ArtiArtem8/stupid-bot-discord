@@ -34,7 +34,7 @@ using the profile's resolved timezone. Its first boundary is local midnight
 29 dates before today; its last boundary is the snapshot request time. DST days therefore
 contain 23 or 25 elapsed hours where applicable. The chart always has 30 columns.
 The `Daily activity` chart places dates left to right and local time from 00:00
-at the top to 24:00 at the bottom. Filled spans show actual presence, including
+at the top to 24:00 at the bottom. Filled spans show credited presence, including
 separate pieces of a session that crosses midnight. Hatching marks the specific
 unobserved times; observed absence stays empty. Future time today uses a separate
 background. The legend sits beside the chart title.
@@ -48,10 +48,11 @@ times. Repeated local times share one position, while totals keep their true
 elapsed duration. Calendar projection lives in `stupidbot.features.voice.profile.calendar`;
 pixel geometry stays in the SVG and renderer.
 
-`Top days` uses total observed voice time per weekday across completed Monday-to-
+`Top days` uses total credited voice time per weekday across completed Monday-to-
 Sunday weeks fully contained in the 30-date window. Partial weeks at either edge
 are excluded, giving each weekday the same number of calendar dates. Boundaries
-use the profile timezone; observation gaps remain unknown and are not filled.
+use the profile timezone. Eligible short Gateway gaps can contribute estimated
+presence while their time remains outside observed coverage.
 It includes every weekday with at least 95% of the largest weekday total and
 lists them Monday first. This is a display grouping threshold, not statistical
 confidence or visit frequency. All seven close totals display `All days`, which
@@ -92,13 +93,13 @@ one minute display `<1m`. Large detail durations use compact hours from 1,000
 hours onward.
 
 The next-level estimate divides exact remaining XP by pooled XP per voice hour
-over the same 30 local dates. Longer observations contribute proportionally more
-than short ones; inactive dates contribute neither XP nor voice hours.
+over the same 30 local dates. Longer credited visits contribute proportionally more
+than short ones. Inactive dates contribute neither XP nor voice hours.
 `stupidbot.features.voice.prediction` uses the canonical XP and level projections.
 
 The small neutral caption below lifetime XP explicitly says "in voice" and shows
 approximate hours, or minutes below one hour. It is omitted with less than one
-observed voice hour, or without earning voice in the last seven local dates.
+credited voice hour, or without earning voice in the last seven local dates.
 These are availability guards, not calibrated accuracy thresholds. Coverage
 reports how much of the period was observed; it does not change the measured pace.
 The estimate has no confidence range or calendar completion date.
@@ -107,7 +108,7 @@ Every card labels recent coverage. People and XP also label lifetime coverage,
 measured from the earliest retained guild evidence to the request time. Missing
 history has no lifetime coverage denominator; it is not reported as known empty
 time. Percentages truncate to two decimal places so incomplete observation never
-rounds up to 100%. Lifetime values are limited to retained, observed history.
+rounds up to 100%. Lifetime values use retained observations and eligible estimates.
 
 See [voice history](architecture.md#sessions-and-companions) for session grouping.
 
@@ -149,28 +150,30 @@ Discord's upload limit.
 
 Detail cards are always static transparent PNGs at 960×480. Their three editable
 templates live in `assets/details/`, use the same semantic palette and emblems,
-and share the same native shell and owned worker as the main card. They bypass
-WebP encoding and have no rendered-detail cache. The View retains attachment
-references through its message, reveal order and identity metadata, not media
-bytes or timeline data.
+and share the main card's native shell. A view keeps its confirmed guild
+snapshot, cutoff and card identity until Refresh, deletion, timeout or unload.
+Reveal uses that snapshot and retains confirmed attachments by ID. Refresh
+replaces the main card and all revealed details together. When an edit loses
+its receipt, the next edit uploads a complete set.
 
 Avatars request 256 pixels, as GIF when animated and PNG otherwise. Guild icons
-request 64 pixels as PNG. Their original compressed bytes stay in memory only:
-at most 64 entries and 16 MiB, keyed by the full CDN URL including hash, format
-and size. Unchanged images are reused across card updates and members' cards.
+request 64 pixels as PNG. The download cache holds at most 64 entries and 16 MiB,
+keyed by the full CDN URL including hash, format and size. Unchanged images
+are reused across card updates and members' cards.
+Open views share references to the original bytes used for their card.
 Failed downloads are retried; missing or corrupt images use placeholders.
 Animated cards retain GIF frames and timing. Static PNG cards decode only the
 first GIF frame; later damaged frames do not reject an otherwise valid still.
 Byte and pixel limits still apply to the processed image. Other formats retain
 their existing static path.
 
-Rendered media has a separate memory cache: 32 entries, 64 MiB and a five-minute
-TTL. Each cached main card includes the immutable progression and identity that
-produced it; retained identity image bytes count toward the same byte limit.
-Matching main requests share preparation, asset retrieval and rendering. Main
-and detail jobs share a four-job admission limit and one worker, starting before
-profile/detail calculations and asset reads. Details are not cached. Cancellation
-does not release a slot until its work finishes. One persistent `Inkscape --shell`
+The main card and static details share a 32-entry, 64 MiB render cache with
+a five-minute TTL. Reuse depends on artwork, locale and render inputs.
+An animation that falls back at render time can be reused for 15 seconds.
+Upload fallback selects the cached still against the current Discord limit.
+Up to four jobs can prepare data or wait for the single native lane. The slot
+stays reserved until its work finishes, including after interaction cancellation.
+One persistent `Inkscape --shell`
 process prepares the layers, then Pillow composes the animation. The 80 RGBA
 frames alone need about 140.6 MiB, before encoder overhead.
 

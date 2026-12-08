@@ -1,4 +1,4 @@
-"""Human presence totals and contiguous observed visits."""
+"""Human presence totals and contiguous credited visits."""
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -9,8 +9,8 @@ from stupidbot.features.voice.scope import (
     GLOBAL_SCOPE,
     TimeRange,
     VoiceScope,
+    credited_rooms,
     observation_ranges,
-    observed_rooms,
 )
 from stupidbot.features.voice.timeline import RoomInterval, VoiceTimeline
 
@@ -27,14 +27,14 @@ def presence(
     """Measure a human's credited time; bot/unknown users never earn presence.
 
     Visits merge adjacent intervals across flag changes, channel moves and
-    transport session-ID changes in a guild. Unobserved or absent time splits
+    transport session-ID changes in a guild. Unknown or absent time splits
     visits, except observed absences shorter than five minutes. Absences never
     contribute to visit duration; query clipping can truncate visits.
     Solo requires one known human and
     no unidentified occupant; bots do not increase human group size.
     """
     rooms = tuple(
-        room for room in observed_rooms(timeline, scope) if user_id in room.humans
+        room for room in credited_rooms(timeline, scope) if user_id in room.humans
     )
     total = sum(room.seconds for room in rooms)
     solo = sum(

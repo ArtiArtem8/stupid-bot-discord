@@ -3,7 +3,7 @@
 import asyncio
 import unittest
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import override
@@ -11,6 +11,7 @@ from typing import override
 from sqlalchemy import select
 
 from stupidbot.common.asyncio import run_in_thread
+from stupidbot.features.voice.discord.collector_cog import normalize_voice_state
 from stupidbot.features.voice.facts import (
     GapReason,
     ObservationGap,
@@ -23,10 +24,10 @@ from stupidbot.features.voice.facts import (
 from stupidbot.features.voice.journal import Submission, VoiceJournal
 from stupidbot.features.voice.repository import VoiceRepository
 from stupidbot.features.voice.runtime import VoiceAnalytics
-from stupidbot.features.voice.timeline import build_timeline
+from stupidbot.features.voice.timeline import ObservationInterval, VoiceReplayState
 from stupidbot.storage.database import Database, migrate, open_engine
 from stupidbot.storage.schema import voice_batches
-from tests.features.voice.fixtures import at, human, record
+from tests.features.voice.fixtures import at, human, raw_records, record
 
 
 class TestVoiceRepository(unittest.IsolatedAsyncioTestCase):
@@ -70,10 +71,16 @@ class TestVoiceRepository(unittest.IsolatedAsyncioTestCase):
         )
         revision = await self.store.append("one", facts)
         snapshot = await self.store.history()
-        restored = snapshot.records
+        restored = raw_records(snapshot)
         self.assertEqual(restored, facts)
-        self.assertEqual(build_timeline(restored), build_timeline(facts))
+        timeline = VoiceReplayState(snapshot.batches).snapshot()
+        self.assertIn(
+            ObservationGap(at(2), at(4), GapReason.WRITER_OVERFLOW, 1),
+            timeline.gaps,
+        )
+        self.assertEqual(timeline.rooms[0].states, (state,))
         self.assertEqual(await self.store.append("one", facts), revision)
+        self.assertEqual(await self.store.history(), snapshot)
         changed_state = replace(state, self_mute=False)
         changed_snapshot = replace(facts[1], fact=VoiceSnapshot((changed_state,)))
         for change, retry in (
@@ -86,20 +93,77 @@ class TestVoiceRepository(unittest.IsolatedAsyncioTestCase):
                     await self.store.append("one", retry)
                 self.assertEqual(await self.store.history(), snapshot)
 
-    async def test_revision_changes_only_for_relevant_guild_and_shared_facts(
+    async def test_raised_hands_from_both_local_folds_survive_sqlite_and_replay(
         self,
     ) -> None:
-        await self.store.append("a", [record(0, VoiceSnapshot((human(),)))])
-        before = await self.store.history()
-        await self.store.append("b", [record(0, VoiceSnapshot(()), guild=2)])
-        unrelated = await self.store.history()
-        self.assertEqual(unrelated.guild_revisions[1], before.guild_revisions[1])
-        self.assertEqual(unrelated.shared_revision, before.shared_revision)
-        self.assertGreater(unrelated.cutoff.revision, before.cutoff.revision)
-        await self.store.append("c", [record(5, VoiceCheckpoint(), guild=None)])
-        shared = await self.store.history()
-        self.assertGreater(shared.shared_revision, unrelated.cutoff.revision)
-        self.assertEqual(shared.guild_revisions, unrelated.guild_revisions)
+        before, after = (
+            normalize_voice_state(
+                {"user_id": "1", "channel_id": "10", "request_to_speak_timestamp": iso}
+            )
+            for iso in (
+                "2025-11-02T01:15:00.123456-04:00",
+                "2025-11-02T01:15:00.123456-05:00",
+            )
+        )
+        facts = (
+            record(0, VoiceSnapshot((before,))),
+            record(5, VoiceObservation(after)),
+            record(10, VoiceCheckpoint()),
+        )
+        revision = await self.store.append("raised-hands", facts)
+        history = await self.store.history()
+        restored = raw_records(history)
+        self.assertEqual(restored, facts)
+        self.assertEqual(await self.store.append("raised-hands", restored), revision)
+        self.assertEqual(await self.store.history(), history)
+        timeline = VoiceReplayState(history.batches).snapshot(1)
+        self.assertEqual(
+            [
+                (room.started_at, room.ended_at, room.states[0].requested_to_speak_at)
+                for room in timeline.rooms
+            ],
+            [
+                (at(0), at(5), datetime(2025, 11, 2, 5, 15, 0, 123456, tzinfo=UTC)),
+                (at(5), at(10), datetime(2025, 11, 2, 6, 15, 0, 123456, tzinfo=UTC)),
+            ],
+        )
+
+    async def test_equal_sequence_loss_masks_snapshot_even_if_committed_first(
+        self,
+    ) -> None:
+        gap = ObservationGap(at(5), None, GapReason.WRITE_FAILURE, 1)
+        facts = (
+            record(0, VoiceSnapshot(())),
+            record(5, gap),
+            record(5, VoiceSnapshot(())),
+            record(10, VoiceCheckpoint()),
+            record(15, VoiceSnapshot(())),
+            record(20, VoiceCheckpoint()),
+        )
+        await self.analytics.append("equal-sequence", facts)
+        await self.analytics.start()
+        history = await self.store.history()
+        self.assertEqual(raw_records(history), facts)
+        timeline = (await self.analytics.snapshot(1)).timeline
+        self.assertEqual(
+            timeline.coverage,
+            (
+                ObservationInterval(1, at(0), at(5)),
+                ObservationInterval(1, at(15), at(20)),
+            ),
+        )
+
+    async def test_history_tail_preserves_batch_provenance_and_frontier(self) -> None:
+        first = record(0, VoiceSnapshot((human(),)))
+        second = record(5, VoiceCheckpoint(), guild=None)
+        commit = await self.store.append_batch("import:fixture:0", (first, second))
+        before_last = await self.store.history(
+            after_record_id=commit.last_record_id - 1
+        )
+        self.assertEqual(before_last.cutoff, commit)
+        self.assertEqual(raw_records(before_last), (second,))
+        self.assertEqual(before_last.batches[0].batch_id, "import:fixture:0")
+        self.assertEqual(before_last.batches[0].last_record_id, commit.last_record_id)
 
     async def test_failed_states_roll_back_envelopes_batch_and_revision(self) -> None:
         # First establish channel 10 in guild 1, then reject reuse by guild 2.
@@ -133,7 +197,7 @@ class TestVoiceRepository(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(journal.counts.persisted, 2)
         self.assertEqual(journal.submit(facts[0]), Submission.CLOSED)
         snapshot = await self.store.history()
-        self.assertEqual(snapshot.records, tuple(facts))
+        self.assertEqual(raw_records(snapshot), tuple(facts))
 
     async def test_round_trip_preserves_member_order_and_asymmetric_flags(self) -> None:
         states = (
@@ -190,7 +254,7 @@ class TestVoiceRepository(unittest.IsolatedAsyncioTestCase):
             (facts[4],),
         )
         self.assertEqual(await self.store.read_all(1), (facts[1], facts[2], facts[4]))
-        self.assertEqual((await self.store.history()).records, facts)
+        self.assertEqual(raw_records(await self.store.history()), facts)
         self.assertEqual(await self.store.read_all(2), (facts[3],))
         self.assertEqual(await self.store.read_all(99), ())
 

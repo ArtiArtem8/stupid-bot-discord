@@ -287,6 +287,7 @@ class TestMusicCogPlay(unittest.IsolatedAsyncioTestCase):
             interaction.channel_id,
             placement="next",
         )
+        guild.get_member.return_value = interaction.user
         service.get_queue_duration.assert_awaited_once_with(guild.id)
         send_feedback.assert_awaited_once()
 

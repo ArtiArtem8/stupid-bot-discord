@@ -9,6 +9,7 @@ from stupidbot.features.music.errors import (
     NodeNotConnectedError,
     classify_music_exception,
     compact_external_log_text,
+    launch_refusal_scope,
 )
 from stupidbot.features.music.results import (
     MUSIC_SERVICE_UNAVAILABLE_MESSAGE,
@@ -30,6 +31,20 @@ class TestMusicErrors(unittest.TestCase):
             self.fail("Non-None input unexpectedly produced None")
         self.assertEqual(truncated, "first secon…")
         self.assertEqual(len(truncated), 12)
+
+    def test_launch_refusal_scope_distinguishes_confirmed_refusals(self) -> None:
+        expected = {
+            400: "track",
+            422: "track",
+            401: "node",
+            403: "node",
+            405: "node",
+            500: None,
+        }
+        for status, scope in expected.items():
+            with self.subTest(status=status):
+                error = mafic.HTTPException(status, "launch rejected")
+                self.assertEqual(launch_refusal_scope(error), scope)
 
     def test_node_failure_is_music_node_unavailable(self) -> None:
         result = classify_music_exception(NodeNotConnectedError("secret details"))

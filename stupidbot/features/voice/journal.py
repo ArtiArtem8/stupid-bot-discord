@@ -147,9 +147,11 @@ class VoiceJournal:
         guild_id = None if reason is GapReason.WRITE_FAILURE else record.guild_id
         start = record.observed_at
         known_bounds = True
-        if isinstance(record.fact, ObservationGap) and record.fact.started_at <= start:
-            start = record.fact.started_at
-            known_bounds = record.fact.known_bounds
+        if isinstance(record.fact, ObservationGap):
+            reported_start = record.fact.started_at
+            if reported_start <= start:
+                start = reported_start
+                known_bounds = record.fact.known_bounds
         previous = self._losses.get(guild_id)
         if previous is not None and isinstance(previous.fact, ObservationGap):
             if previous.fact.started_at < start:

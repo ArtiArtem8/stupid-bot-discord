@@ -2,7 +2,7 @@
 
 import logging
 import time
-from datetime import date
+from datetime import date, datetime
 from time import strptime
 
 from sqlalchemy import func, select
@@ -14,6 +14,7 @@ from stupidbot.features.birthdays.dates import (
     format_storage_date,
     is_birthday_today,
 )
+from stupidbot.features.birthdays.local_time import birthday_timezone
 from stupidbot.features.birthdays.models import (
     BirthdayDelivery,
     BirthdayGuildConfig,
@@ -31,7 +32,9 @@ from stupidbot.storage.schema import (
     birthday_deliveries,
     birthday_history,
     birthday_settings,
+    guild_preferences,
     member_birthdays,
+    user_preferences,
 )
 
 logger = logging.getLogger(__name__)
@@ -316,13 +319,18 @@ class BirthdayRepository:
             return await connection.scalar(statement) == claim.operation_id
 
     async def begin_delivery(self, claim: BirthdayDelivery) -> bool:
-        """Recheck versions and mark the send as potentially executed.
+        """Admit a send for the current local day and mark it potentially executed.
 
+        Read preferences and recheck eligibility in the same transaction. The
+        local-day cutoff applies at admission, before the external send.
         A process crash or cancellation after this commit leaves 'uncertain'. It
         must never trigger an automatic second send for the same calendar key.
         """
         async with self._database.transaction() as connection:
-            current = await _delivery_current(connection, claim)
+            current = (
+                await _delivery_current(connection, claim)
+                and await _delivery_local_date(connection, claim) == claim.today
+            )
             changed = await connection.scalar(
                 birthday_deliveries.update()
                 .where(
@@ -448,3 +456,18 @@ async def _delivery_current(
     return birthday is not None and is_birthday_today(
         format_storage_date(date.fromisoformat(birthday)), claim.today
     )
+
+
+async def _delivery_local_date(
+    connection: AsyncConnection, claim: BirthdayDelivery
+) -> date:
+    personal = select(user_preferences.c.timezone).where(
+        user_preferences.c.subject_id == claim.user_id
+    )
+    server = select(guild_preferences.c.timezone).where(
+        guild_preferences.c.subject_id == claim.guild_id
+    )
+    override = await connection.scalar(
+        select(func.coalesce(personal.scalar_subquery(), server.scalar_subquery()))
+    )
+    return datetime.now(birthday_timezone(override)).date()

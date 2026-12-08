@@ -45,7 +45,7 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
         bot.get_guild.return_value = MagicMock(
             preferred_locale=discord.Locale.american_english
         )
-        manager = TrackControllerManager(bot, MagicMock())
+        manager = TrackControllerManager(bot, MagicMock(), MagicMock(), MagicMock())
         attempt = PlaybackAttempt(1, make_entry("playing", length=120_000))
         player = MagicMock(current_attempt=attempt, paused=False, position=0)
         player.guild.get_member.return_value = None
@@ -71,7 +71,9 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(view.is_finished())
 
     async def test_refresh_deleted_message_releases_controller(self) -> None:
-        manager = TrackControllerManager(MagicMock(), MagicMock())
+        manager = TrackControllerManager(
+            MagicMock(), MagicMock(), MagicMock(), MagicMock()
+        )
         attempt = PlaybackAttempt(1, make_entry("playing"))
         player = MagicMock(current_attempt=attempt, paused=False, position=0)
         player.guild.id = 1
@@ -88,22 +90,21 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
             attempt=attempt,
             on_stop_callback=on_stop,
             on_player_failure=AsyncMock(),
+            on_skip=AsyncMock(),
             context=PresentationContext(Language.RU, ZoneInfo("UTC")),
         )
-        message = MagicMock()
+        message = MagicMock(id=12, channel=MagicMock(id=10))
         message.edit = AsyncMock(
             side_effect=discord.NotFound(MagicMock(status=404), "deleted")
         )
         view.message = message
         manager.controllers[1] = view
-        manager._active_messages[1] = (10, 12)
 
         with patch.object(manager, "_safe_delete_message", new=AsyncMock()) as delete:
             await asyncio.wait_for(manager.refresh_for_attempt(player, attempt), 1)
 
         self.assertTrue(view.is_finished())
         self.assertEqual(manager.controllers, {})
-        self.assertEqual(manager._active_messages, {})
         delete.assert_awaited_once_with(10, 12)
 
     async def test_cleanup_stops_and_drains_active_controller(self) -> None:
@@ -119,10 +120,10 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
                 cancelling.set()
                 await release.wait()
 
-        message = MagicMock(delete=AsyncMock())
+        message = MagicMock(id=12, channel=MagicMock(id=10), delete=AsyncMock())
         bot = MagicMock()
         bot.get_channel.return_value.get_partial_message.return_value = message
-        manager = TrackControllerManager(bot, MagicMock())
+        manager = TrackControllerManager(bot, MagicMock(), MagicMock(), MagicMock())
         view = TrackControllerView(
             user_id=2,
             player=MagicMock(),
@@ -130,13 +131,14 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
             attempt=PlaybackAttempt(1, make_entry("playing")),
             on_stop_callback=None,
             on_player_failure=AsyncMock(),
+            on_skip=AsyncMock(),
             context=PresentationContext(Language.RU, ZoneInfo("UTC")),
         )
         with patch.object(view, "_loop", side_effect=update):
             view.start_updater()
             await entered.wait()
+            view.message = message
             manager.controllers[1] = view
-            manager._active_messages[1] = (10, 12)
             cleanup = asyncio.create_task(manager.cleanup())
             await cancelling.wait()
             self.assertTrue(view.is_finished())
@@ -144,7 +146,6 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
             release.set()
             await cleanup
         self.assertEqual(manager.controllers, {})
-        self.assertEqual(manager._active_messages, {})
         message.delete.assert_awaited_once_with()
 
     async def test_cleanup_during_send_prevents_late_controller_registration(
@@ -156,7 +157,7 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
         message = MagicMock(id=12, channel=channel, delete=AsyncMock())
         channel.get_partial_message.return_value = message
         bot.get_channel.return_value = channel
-        manager = TrackControllerManager(bot, MagicMock())
+        manager = TrackControllerManager(bot, MagicMock(), MagicMock(), MagicMock())
         attempt = PlaybackAttempt(1, make_entry("playing"))
         player = MagicMock(current_attempt=attempt)
 
@@ -189,7 +190,6 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
                 guild_id=1, user_id=2, channel=channel, player=player, attempt=attempt
             )
         self.assertEqual(manager.controllers, {})
-        self.assertEqual(manager._active_messages, {})
         self.assertEqual(manager._message_delete_tasks, {})
         view.stop.assert_called_once()
         view.start_updater.assert_not_called()
@@ -201,7 +201,9 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         connection = MagicMock()
         connection.is_current_player.return_value = True
-        manager = TrackControllerManager(MagicMock(), connection)
+        manager = TrackControllerManager(
+            MagicMock(), connection, MagicMock(), MagicMock()
+        )
         attempt = PlaybackAttempt(1, make_entry("old"))
         player = MagicMock(current_attempt=attempt)
         message = MagicMock(id=12)
@@ -227,36 +229,32 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
         view.start_updater.assert_not_called()
 
     async def test_stale_view_stop_does_not_remove_new_controller(self) -> None:
-        manager = TrackControllerManager(MagicMock(), MagicMock())
+        manager = TrackControllerManager(
+            MagicMock(), MagicMock(), MagicMock(), MagicMock()
+        )
         stale_view = MagicMock()
         current_view = MagicMock()
         manager.controllers[1] = current_view
-        cleanup_existing = AsyncMock()
+        await manager.destroy_for_guild(
+            1,
+            ControllerDestroyReason.STALE_VIEW,
+            requesting_view=stale_view,
+        )
 
-        with patch.object(manager, "_cleanup_existing", cleanup_existing):
-            await manager.destroy_for_guild(
-                1,
-                ControllerDestroyReason.STALE_VIEW,
-                requesting_view=stale_view,
-            )
-
-        cleanup_existing.assert_not_awaited()
         self.assertIs(manager.controllers[1], current_view)
 
     async def test_old_track_destroy_does_not_remove_new_controller(self) -> None:
-        manager = TrackControllerManager(MagicMock(), MagicMock())
+        manager = TrackControllerManager(
+            MagicMock(), MagicMock(), MagicMock(), MagicMock()
+        )
         current_view = MagicMock(attempt_id=2)
         manager.controllers[1] = current_view
-        cleanup_existing = AsyncMock()
+        await manager.destroy_for_guild(
+            1,
+            ControllerDestroyReason.TRACK_END,
+            expected_attempt_id=1,
+        )
 
-        with patch.object(manager, "_cleanup_existing", cleanup_existing):
-            await manager.destroy_for_guild(
-                1,
-                ControllerDestroyReason.TRACK_END,
-                expected_attempt_id=1,
-            )
-
-        cleanup_existing.assert_not_awaited()
         self.assertIs(manager.controllers[1], current_view)
 
     async def test_create_for_user_replaces_existing_controller_and_message(
@@ -264,10 +262,12 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         connection = MagicMock()
         connection.invalidate_player = AsyncMock()
-        manager = TrackControllerManager(MagicMock(), connection)
-        old_view = MagicMock(spec=TrackControllerView)
+        manager = TrackControllerManager(
+            MagicMock(), connection, MagicMock(), MagicMock()
+        )
+        old_view = MagicMock(spec=TrackControllerView, player=MagicMock())
+        old_view.message = MagicMock(id=20, channel=MagicMock(id=10))
         manager.controllers[1] = old_view
-        manager._active_messages[1] = (10, 20)
 
         attempt = PlaybackAttempt(2, make_entry("new-track"))
         new_player = MagicMock(current_attempt=attempt)
@@ -296,10 +296,10 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
         old_view.close.assert_awaited_once()
         safe_delete_message.assert_awaited_once_with(10, 20)
         self.assertEqual(manager.controllers, {1: new_view})
-        self.assertEqual(manager._active_messages, {1: (10, 21)})
+        self.assertIs(new_view.message, message)
         self.assertEqual(
             view_cls.call_args.kwargs["on_player_failure"],
-            connection.invalidate_player,
+            manager._suspend_player,
         )
         self.assertIs(view_cls.call_args.kwargs["attempt"], attempt)
 
@@ -309,15 +309,18 @@ class TestControllerMessageCleanup(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         self.message = MagicMock(id=20)
         self.message.delete = AsyncMock()
-        self.channel = MagicMock(spec=discord.TextChannel)
+        self.channel = MagicMock(spec=discord.TextChannel, id=10)
+        self.message.channel = self.channel
         self.channel.get_partial_message.return_value = self.message
         self.bot = MagicMock()
         self.bot.get_channel.return_value = self.channel
         self.bot.fetch_channel = AsyncMock(return_value=self.channel)
-        self.manager = TrackControllerManager(self.bot, MagicMock())
+        self.manager = TrackControllerManager(
+            self.bot, MagicMock(), MagicMock(), MagicMock()
+        )
         self.old_view = MagicMock(spec=TrackControllerView, attempt_id=1)
+        self.old_view.message = self.message
         self.manager.controllers[1] = self.old_view
-        self.manager._active_messages[1] = (10, 20)
 
     @override
     async def asyncTearDown(self) -> None:
@@ -329,7 +332,6 @@ class TestControllerMessageCleanup(unittest.IsolatedAsyncioTestCase):
         self.old_view.close.assert_awaited_once_with()
         self.message.delete.assert_awaited_once_with()
         self.assertEqual(self.manager.controllers, {})
-        self.assertEqual(self.manager._active_messages, {})
         self.assertEqual(self.manager._message_delete_tasks, {})
 
     async def test_cleanup_delete_failure_does_not_start_retry(self) -> None:
@@ -346,7 +348,7 @@ class TestControllerMessageCleanup(unittest.IsolatedAsyncioTestCase):
 
         self.message.delete.assert_awaited_once_with()
         self.assertEqual(self.manager._message_delete_tasks, {})
-        self.assertEqual(self.manager._active_messages, {})
+        self.assertEqual(self.manager.controllers, {})
 
     async def test_missing_message_finishes_without_retry(self) -> None:
         self.message.delete.side_effect = discord.NotFound(
@@ -513,12 +515,12 @@ class TestControllerMessageCleanup(unittest.IsolatedAsyncioTestCase):
                     1, ControllerDestroyReason.TRACK_END, expected_attempt_id=1
                 )
                 self.assertIs(self.manager.controllers[1], new_view)
-                self.assertEqual(self.manager._active_messages[1], (10, 21))
+                self.assertIs(new_view.message, new_message)
                 resume.set()
                 await task
 
         self.assertIs(self.manager.controllers[1], new_view)
-        self.assertEqual(self.manager._active_messages[1], (10, 21))
+        self.assertIs(new_view.message, new_message)
         self.assertEqual(
             self.channel.get_partial_message.call_args_list, [call(20)] * 2
         )
@@ -631,7 +633,8 @@ class TestTrackControllerView(unittest.IsolatedAsyncioTestCase):
         player.channel = MagicMock(spec=discord.VoiceChannel, id=20)
         player.seek_attempt = AsyncMock(return_value=True)
         player.toggle_pause_for_attempt = AsyncMock(return_value=True)
-        player.skip = AsyncMock(return_value=(attempt, None))
+        skip = AsyncMock(return_value=True)
+        player.skip = skip
         stop_callback = on_stop or AsyncMock()
         view = TrackControllerView(
             user_id=10,
@@ -640,6 +643,7 @@ class TestTrackControllerView(unittest.IsolatedAsyncioTestCase):
             attempt=attempt,
             on_stop_callback=stop_callback,
             on_player_failure=AsyncMock(),
+            on_skip=skip,
             context=PresentationContext(Language.RU, ZoneInfo("UTC")),
         )
         return view, player, stop_callback
@@ -699,7 +703,7 @@ class TestTrackControllerView(unittest.IsolatedAsyncioTestCase):
             await callback(interaction)
 
         acknowledge.assert_awaited_once_with(interaction)
-        player.skip.assert_awaited_once_with(expected=attempt)
+        player.skip.assert_awaited_once_with(player, attempt)
         on_stop.assert_awaited_once_with(view, ControllerDestroyReason.SKIP)
         send_warning.assert_not_awaited()
         self.assertTrue(view.is_finished())
@@ -886,6 +890,7 @@ class TestTrackControllerView(unittest.IsolatedAsyncioTestCase):
             attempt=attempt,
             on_stop_callback=on_stop,
             on_player_failure=on_player_failure,
+            on_skip=AsyncMock(),
             context=PresentationContext(Language.RU, ZoneInfo("UTC")),
         )
         player.toggle_pause_for_attempt = AsyncMock(
@@ -1050,7 +1055,7 @@ class TestTrackControllerView(unittest.IsolatedAsyncioTestCase):
     async def test_rejected_skip_stops_controller_as_stale(self) -> None:
         attempt = PlaybackAttempt(1, make_entry("track"))
         view, player, on_stop = self._make_view(attempt)
-        player.skip.return_value = (None, None)
+        player.skip.return_value = False
         interaction = _interaction()
         interaction.user.id = 10
 
@@ -1062,7 +1067,7 @@ class TestTrackControllerView(unittest.IsolatedAsyncioTestCase):
             self.assertIsNotNone(callback)
             await callback(interaction)
 
-        player.skip.assert_awaited_once_with(expected=attempt)
+        player.skip.assert_awaited_once_with(player, attempt)
         on_stop.assert_awaited_once_with(view, ControllerDestroyReason.STALE_VIEW)
 
     async def test_invalidation_failure_still_stops_and_warns(self) -> None:
@@ -1078,6 +1083,7 @@ class TestTrackControllerView(unittest.IsolatedAsyncioTestCase):
             attempt=attempt,
             on_stop_callback=on_stop,
             on_player_failure=on_player_failure,
+            on_skip=AsyncMock(),
             context=PresentationContext(Language.RU, ZoneInfo("UTC")),
         )
         interaction = _interaction()

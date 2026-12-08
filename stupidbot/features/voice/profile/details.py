@@ -128,7 +128,7 @@ def _lifetime_period(
     start = history_start(timeline, guild_id)
     if start is None or start >= as_of:
         return None
-    window = TimeRange(start, as_of.astimezone(UTC))
+    window = TimeRange(start, as_of)
     return DetailPeriod(
         window,
         window.start.astimezone(timezone).date(),

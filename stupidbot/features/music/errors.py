@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 import aiohttp
 import mafic
+from mafic.errors import RequestNotSent
 
 from stupidbot.common.text import truncate_text
 from stupidbot.features.music.results import (
@@ -21,12 +23,29 @@ PLAYER_LIFECYCLE_ERRORS = (
     mafic.PlayerNotConnected,
 )
 
+
+class NodeNotConnectedError(RuntimeError):
+    """Raised when Lavalink node is not connected."""
+
+
 EXPECTED_LAVALINK_IO_ERRORS = (
     *NODE_TRANSPORT_ERRORS,
     TimeoutError,
     *PLAYER_LIFECYCLE_ERRORS,
     mafic.PlayerException,
+    mafic.HTTPException,
+    RequestNotSent,
+    NodeNotConnectedError,
 )
+
+
+def launch_refusal_scope(exc: mafic.HTTPException) -> Literal["track", "node"] | None:
+    """Classify confirmed launch refusals by what can be retried independently."""
+    if exc.status in (400, 422):
+        return "track"
+    if exc.status in (401, 403, 405):
+        return "node"
+    return None
 
 
 def compact_external_log_text(
@@ -75,7 +94,10 @@ def classify_music_exception(exc: Exception) -> UserFacingMusicError:
             MusicErrorCode.PLAYER_DISCONNECTED,
             "Плеер потерял соединение. Попробуйте запустить трек ещё раз.",
         )
-    if isinstance(exc, (*NODE_TRANSPORT_ERRORS, TimeoutError, NodeNotConnectedError)):
+    if isinstance(
+        exc,
+        (*NODE_TRANSPORT_ERRORS, TimeoutError, RequestNotSent, NodeNotConnectedError),
+    ):
         return UserFacingMusicError(
             MusicErrorCode.MUSIC_NODE_UNAVAILABLE,
             MUSIC_SERVICE_UNAVAILABLE_MESSAGE,
@@ -84,7 +106,3 @@ def classify_music_exception(exc: Exception) -> UserFacingMusicError:
         MusicErrorCode.INTERNAL,
         "Внутренняя ошибка музыкального модуля. Детали записаны в лог.",
     )
-
-
-class NodeNotConnectedError(RuntimeError):
-    """Raised when Lavalink node is not connected."""

@@ -360,6 +360,15 @@ def bind_design(
 def _bind_metrics(
     nodes: dict[str, Element], profile: VoiceProfile, identity: CardIdentity
 ) -> None:
+    values = profile_labels(profile, identity)
+    for key, value in values.items():
+        replace_text(nodes[key], value)
+    label_clusters = regex.findall(r"\X", values["display-name"])
+    replace_text(nodes["avatar-fallback"], "".join(label_clusters[:2]).upper())
+
+
+def profile_labels(profile: VoiceProfile, identity: CardIdentity) -> dict[str, str]:
+    """Validate and format the main card's variable text before rasterization."""
     if (
         not math.isfinite(profile.progress_ratio)
         or not 0 <= profile.progress_ratio <= 1
@@ -372,7 +381,7 @@ def _bind_metrics(
     ):
         raise ValueError("Negative profile metrics are not valid")
     messages = VoiceMessages(catalog("voice", identity.language))
-    values = {
+    return {
         "display-name": safe_label(identity.display_name),
         "guild-name": safe_label(identity.guild_name),
         "tier-name": messages.tier(profile.appearance.tier),
@@ -386,10 +395,6 @@ def _bind_metrics(
         "scope-label": messages.scope(profile.history_since),
         "timezone-label": safe_label(timezone_label(profile.timezone_label), limit=64),
     }
-    for key, value in values.items():
-        replace_text(nodes[key], value)
-    label_clusters = regex.findall(r"\X", values["display-name"])
-    replace_text(nodes["avatar-fallback"], "".join(label_clusters[:2]).upper())
 
 
 def _bind_images(nodes: dict[str, Element], identity: CardIdentity) -> tuple[str, ...]:

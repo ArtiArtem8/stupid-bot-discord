@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections import OrderedDict
+from collections.abc import Callable, Hashable
 from contextlib import ExitStack
 from dataclasses import dataclass
+from hashlib import sha256
 from io import BytesIO
-from time import perf_counter
+from time import monotonic, perf_counter
 from typing import Literal
 
 from PIL import Image, features
 
+from stupidbot.common.asyncio import run_in_thread
 from stupidbot.features.voice.profile.appearance import LevelTier
 from stupidbot.features.voice.profile.details import ActivityDetail, XpDetail
 from stupidbot.features.voice.profile.model import VoiceProfile
@@ -20,15 +23,16 @@ from stupidbot.features.voice.profile.presentation import (
     DetailIdentity,
     PeoplePresentation,
 )
+from stupidbot.features.voice.profile.rendering.design import profile_labels
 from stupidbot.features.voice.profile.rendering.detail_renderer import (
     DetailCardRenderer,
 )
-from stupidbot.features.voice.profile.rendering.raster import NativeRasterizer
 from stupidbot.features.voice.profile.rendering.svg_renderer import (
     CardIdentity,
     PreparedCard,
     SvgProfileRenderer,
 )
+from stupidbot.i18n.catalog import catalog
 
 logger = logging.getLogger(__name__)
 ANIMATED_TIERS = frozenset(
@@ -41,6 +45,7 @@ ANIMATED_TIERS = frozenset(
     )
 )
 MEDIA_BYTE_LIMIT = 5 * 1024 * 1024
+_DEGRADED_TTL = 15
 
 
 class RenderBusyError(RuntimeError):
@@ -61,6 +66,48 @@ class ProfileMedia:
         if self.still_png and len(self.still_png) <= byte_limit:
             return ProfileMedia(self.still_png, "png")
         raise ValueError("Profile image exceeds the attachment budget")
+
+
+class _MediaCache:
+    """Retain rendered bytes for a bounded time and discard expired entries on use."""
+
+    def __init__(
+        self, *, entries: int = 32, byte_limit: int = 64 * 1024 * 1024
+    ) -> None:
+        self._entries = entries
+        self._byte_limit = byte_limit
+        self._bytes = 0
+        self._cache: OrderedDict[Hashable, tuple[float, ProfileMedia]] = OrderedDict()
+
+    def get(self, key: Hashable) -> ProfileMedia | None:
+        entry = self._cache.get(key)
+        if entry is None:
+            return None
+        deadline, media = entry
+        if monotonic() >= deadline:
+            self._remove(key)
+            return None
+        self._cache.move_to_end(key)
+        return media
+
+    def put(self, key: Hashable, media: ProfileMedia, *, ttl: float = 300) -> None:
+        size = len(media.data) + len(media.still_png)
+        if size > self._byte_limit:
+            return
+        if key in self._cache:
+            self._remove(key)
+        self._cache[key] = (monotonic() + ttl, media)
+        self._bytes += size
+        while len(self._cache) > self._entries or self._bytes > self._byte_limit:
+            self._remove(next(iter(self._cache)))
+
+    def _remove(self, key: Hashable) -> None:
+        _, media = self._cache.pop(key)
+        self._bytes -= len(media.data) + len(media.still_png)
+
+    def clear(self) -> None:
+        self._cache.clear()
+        self._bytes = 0
 
 
 def encode_webp(prepared: PreparedCard) -> bytes:
@@ -96,16 +143,52 @@ def encode_webp(prepared: PreparedCard) -> bytes:
 
 
 class ProfileMediaRenderer:
-    """Own native resources and rendering tasks; the cache controls admission."""
+    """Own one native execution lane and its completed render cache."""
 
     def __init__(self, *, svg: SvgProfileRenderer | None = None) -> None:
         self.svg = svg
         self.details: DetailCardRenderer | None = None
-        self._raster: NativeRasterizer | None = None
+        self._lane = asyncio.Lock()
         self._tasks: set[asyncio.Task[ProfileMedia]] = set()
+        self._cache = _MediaCache()
+        self._revision = ""
         self._closed = False
         self._close_task: asyncio.Task[None] | None = None
         self._start_task: asyncio.Task[str] | None = None
+
+    def _main_media(
+        self, profile: VoiceProfile, identity: CardIdentity
+    ) -> ProfileMedia:
+        animated = profile.appearance.tier in ANIMATED_TIERS
+        key = (
+            self._revision,
+            "webp" if animated else "png",
+            identity.language,
+            catalog("voice", identity.language).revision,
+            tuple(profile_labels(profile, identity).items()),
+            profile.progress_ratio,
+            profile.appearance,
+            _image_digest(identity.avatar_bytes),
+            _image_digest(identity.guild_icon_png),
+        )
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+        media = self._render_sync(profile, identity)
+        if animated and media.extension == "png":
+            self._cache.put(key, media, ttl=_DEGRADED_TTL)
+        else:
+            self._cache.put(key, media)
+        return media
+
+    def _detail_png(self, inputs: Hashable, draw: Callable[[], bytes]) -> bytes:
+        key = (self._revision, "detail-png", inputs)
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached.data
+        data = draw()
+        self._cache.put(key, ProfileMedia(data, "png"))
+        return data
 
     def _render_sync(
         self, profile: VoiceProfile, identity: CardIdentity
@@ -142,16 +225,14 @@ class ProfileMediaRenderer:
         if self._closed:
             raise RuntimeError("Profile renderer is closed")
         if self.svg is None:
-            self._raster = NativeRasterizer()
-            self.svg = SvgProfileRenderer(raster=self._raster)
+            self.svg = SvgProfileRenderer()
         try:
             self.svg.raster.start()
-            self.details = DetailCardRenderer(self.svg.raster)
-            return self.svg.source_revision()
+            self.details = DetailCardRenderer(self.svg.raster, reuse=self._detail_png)
+            self._revision = self.svg.source_revision()
+            return self._revision
         except Exception:
             self.svg.close()
-            if self._raster is not None:
-                self._raster.close()
             raise
 
     async def astart(self) -> str:
@@ -159,56 +240,55 @@ class ProfileMediaRenderer:
         if self._closed:
             raise RuntimeError("Profile renderer is closed")
         if self._start_task is None:
-            self._start_task = asyncio.create_task(asyncio.to_thread(self.start))
+            self._start_task = asyncio.create_task(run_in_thread(self.start))
         return await asyncio.shield(self._start_task)
 
     async def render(
         self, profile: VoiceProfile, identity: CardIdentity
     ) -> ProfileMedia:
-        return await self._run(lambda: self._render_sync(profile, identity))
+        return await self._run(lambda: self._main_media(profile, identity))
 
     async def render_activity(
         self, detail: ActivityDetail, identity: DetailIdentity
     ) -> ProfileMedia:
         """Render one static activity PNG through the shared worker."""
-        if self.details is None:
-            raise RuntimeError("Detail renderer is unavailable")
-        renderer = self.details
-        return await self._run(
-            lambda: ProfileMedia(renderer.render_activity(detail, identity), "png")
+        return await self._render_detail(
+            lambda renderer: renderer.render_activity(detail, identity)
         )
 
     async def render_people(
         self, detail: PeoplePresentation, identity: DetailIdentity
     ) -> ProfileMedia:
         """Render one static people PNG through the shared worker."""
-        if self.details is None:
-            raise RuntimeError("Detail renderer is unavailable")
-        renderer = self.details
-        return await self._run(
-            lambda: ProfileMedia(renderer.render_people(detail, identity), "png")
+        return await self._render_detail(
+            lambda renderer: renderer.render_people(detail, identity)
         )
 
     async def render_xp(
         self, detail: XpDetail, identity: DetailIdentity
     ) -> ProfileMedia:
         """Render one static XP PNG, without invoking the WebP encoder."""
-        if self.details is None:
-            raise RuntimeError("Detail renderer is unavailable")
-        renderer = self.details
-        return await self._run(
-            lambda: ProfileMedia(renderer.render_xp(detail, identity), "png")
+        return await self._render_detail(
+            lambda renderer: renderer.render_xp(detail, identity)
         )
+
+    async def _render_detail(
+        self, draw: Callable[[DetailCardRenderer], bytes]
+    ) -> ProfileMedia:
+        renderer = self.details
+        if renderer is None:
+            raise RuntimeError("Detail renderer is unavailable")
+        return await self._run(lambda: ProfileMedia(draw(renderer), "png"))
 
     async def _run(self, render: Callable[[], ProfileMedia]) -> ProfileMedia:
         if self._closed:
             raise RuntimeError("Profile renderer is closed")
-        if self._tasks:
-            raise RenderBusyError("The profile renderer is busy; retry shortly")
 
-        task = asyncio.create_task(
-            asyncio.to_thread(render), name="voice-profile-render"
-        )
+        async def work() -> ProfileMedia:
+            async with self._lane:
+                return await run_in_thread(render)
+
+        task = asyncio.create_task(work(), name="voice-profile-render")
         self._tasks.add(task)
 
         def completed(done: asyncio.Task[ProfileMedia]) -> None:
@@ -233,7 +313,10 @@ class ProfileMediaRenderer:
         if self._tasks:
             await asyncio.gather(*self._tasks, return_exceptions=True)
 
+        self._cache.clear()
         if self.svg is not None:
             await asyncio.to_thread(self.svg.close)
-        if self._raster is not None:
-            await asyncio.to_thread(self._raster.close)
+
+
+def _image_digest(data: bytes | None) -> bytes | None:
+    return sha256(data).digest() if data is not None else None

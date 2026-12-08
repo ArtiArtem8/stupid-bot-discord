@@ -67,9 +67,11 @@ listening ends. Controllers appear for tracks longer than 45 seconds, excluding
 live streams. Music requires Lavalink, with sources such as YouTube, SoundCloud
 and Yandex Music depending on its configuration and plugins. Other features
 remain available while Lavalink is unreachable.
-If Lavalink disconnects, the bot attempts to restore the current session and
-queue when it returns. Listeners in the original voice channel and server
-managers can cancel that recovery with `/leave`.
+If Lavalink disconnects, the bot keeps the session and queue while it attempts
+recovery. During recovery, listeners in the original voice channel can view the
+queue and remove their own pending requests. The bot accepts new requests once
+playback is available again. Listeners in that channel and server managers can cancel
+recovery with `/leave`.
 
 Playback controls require joining the bot's voice channel. The requester can
 skip their own currently playing track from outside voice; Manage Server allows
@@ -102,7 +104,9 @@ with PNG fallback if encoding fails or the image exceeds the upload budget.
 
 Activity covers the last 30 calendar dates in the configured timezone. People
 shows time spent with other members; XP explains awards and reductions.
-The cards distinguish missing observations from inactivity. See [profile behavior and rendering](docs/voice/profile-card.md)
+The cards distinguish missing observations from inactivity. Short Gateway gaps can
+contribute estimated time and XP when the bot has a full roster on both sides.
+See [profile behavior and rendering](docs/voice/profile-card.md)
 and [XP progression](docs/voice/progression.md).
 
 </details>
@@ -183,17 +187,16 @@ can appear at most twice, at least 14 days apart. Choose **Later** or
 <details>
 <summary>Playback, voice analytics and storage</summary>
 
-- **Playback state survives overlapping events.** [MusicPlayer](stupidbot/features/music/playback/player.py)
-  serializes queue transitions and gives each playback attempt an identity.
-  [Event handlers](stupidbot/features/music/runtime/playback_events.py) use it to distinguish
-  delayed events from current playback. [Composition](stupidbot/features/music/composition.py)
-  connects the player, recovery and Discord UI.
+- **The music session keeps the queue and history during recovery.**
+  [MusicSession](stupidbot/features/music/runtime/session.py) owns the queue and
+  playback transitions. [Event handlers](stupidbot/features/music/runtime/playback_events.py)
+  match events to the current transport binding and playback attempt.
   The bot uses the [maintained Mafic fork](https://github.com/ArtiArtem8/mafic),
   pinned to an exact commit in [pyproject.toml](pyproject.toml) and [uv.lock](uv.lock).
-  Its [changelog](https://github.com/ArtiArtem8/mafic/blob/maintained/lavalink-v4/FORK_CHANGELOG.md)
-  covers playback identity, monotonic position and transfer contracts.
-  Recovery checks voice readiness on the current player and target node before
-  accepting a transfer; a recovered channel move keeps its active session.
+  Mafic attempts to resume its Lavalink session. The bot checks the individual
+  player and voice connection before reusing them, and rebuilds the player if
+  needed. A rebuilt player can resume near the last known position or restart
+  the track when that position cannot be restored.
 - **Profiles read a timeline held in memory.** [VoiceAnalytics](stupidbot/features/voice/runtime.py)
   restores it at startup and updates it after journal writes commit. Normal
   profile requests use immutable snapshots without querying raw history in SQL.
@@ -204,7 +207,7 @@ can appear at most twice, at least 14 days apart. Choose **Later** or
   serves all durable features. Shutdown stops producers, finishes accepted
   voice writes and saves uptime before draining transactions and closing the
   database. [Storage documentation](docs/storage/README.md) covers
-  explicit migrations, offline import, backups and recovery.
+  explicit migrations, backups and recovery.
 
 </details>
 

@@ -35,6 +35,7 @@
     "not_member\u0004Invalid user type",
     "nothing_found\u0004Nothing found. Please try again.",
     "other_channel\u0004The bot is already in another voice channel. Join it there.",
+    "play\u0004Request accepted. Playback has not been confirmed.",
     "player_changed\u0004The player changed during the search. Try playing the track again.",
     "player_disconnected\u0004The player lost its connection. Try playing the track again.",
     "player_lost\u0004The player lost its connection. Try playing the track again.",

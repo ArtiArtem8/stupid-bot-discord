@@ -7,8 +7,7 @@ from stupidbot.features.voice.facts import (
 )
 from stupidbot.features.voice.metrics.companions import companions
 from stupidbot.features.voice.scope import VoiceScope
-from stupidbot.features.voice.timeline import build_timeline
-from tests.features.voice.fixtures import example, human, record
+from tests.features.voice.fixtures import build_timeline, example, human, record
 
 
 class TestCompanions(unittest.TestCase):

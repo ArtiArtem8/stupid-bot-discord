@@ -1,6 +1,7 @@
 """Tests for cog-owned background work and resource shutdown."""
 
 import asyncio
+import sys
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -9,13 +10,16 @@ import mafic
 from discord.ext import commands
 
 from stupidbot import settings as config
+from stupidbot.app import cog_loader
 from stupidbot.app.bot import StupidBot
+from stupidbot.app.extensions import EXTENSIONS
 from stupidbot.discord_ui.feedback import FeedbackUI
 from stupidbot.features.birthdays.birthday_cog import BirthdayCog
 from stupidbot.features.birthdays.repository import BirthdayRepository
 from stupidbot.features.member_roles.member_roles_cog import ServerMonitorCog
 from stupidbot.features.member_roles.restoration import ServerMonitoringManager
 from stupidbot.features.music.discord.music_cog import MusicCog
+from stupidbot.features.music.service import CoreMusicService
 from stupidbot.features.preferences.repository import PreferencesRepository
 from stupidbot.features.voice.discord.profile_cog import VoiceProfileCog
 from stupidbot.features.wolfram.client import WolframClient, WolframResult
@@ -165,12 +169,12 @@ class TestCogShutdown(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(bot.close)
         cog = VoiceProfileCog(bot)
         entered, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
-        close_cache = cog._media_cache.aclose
+        close_renderer = cog._media_renderer.aclose
 
-        async def pending_cache_close() -> None:
+        async def pending_renderer_close() -> None:
             entered.set()
             await release.wait()
-            await close_cache()
+            await close_renderer()
             finished.set()
 
         with (
@@ -178,9 +182,9 @@ class TestCogShutdown(unittest.IsolatedAsyncioTestCase):
                 cog._media_renderer, "astart", new=AsyncMock(return_value="offline")
             ),
             patch.object(
-                cog._media_cache,
+                cog._media_renderer,
                 "aclose",
-                new=AsyncMock(side_effect=pending_cache_close),
+                new=AsyncMock(side_effect=pending_renderer_close),
             ) as cleanup,
         ):
             await bot.add_cog(cog)
@@ -219,6 +223,62 @@ class TestCogShutdown(unittest.IsolatedAsyncioTestCase):
             cleanup.assert_awaited_once()
         self.assertTrue(cog.components.connection._closing)
         self.assertTrue(cog.components.controllers._closing)
+
+    async def test_shutdown_stops_music_before_voice_drain_and_final_uptime(
+        self,
+    ) -> None:
+        path, _ = await temporary_database(self)
+        bot = StupidBot(database_path=path)
+        self.addAsyncCleanup(bot.close)
+        await bot.restore_state()
+        selected = {
+            "stupidbot.features.music.discord.music_cog",
+            "stupidbot.features.voice.discord.collector_cog",
+        }
+        extensions = tuple(name for name in EXTENSIONS if name in selected)
+        # Extension loading replaces sys.modules entries and unloading removes
+        # them; restore the mapping so other tests keep their module refs.
+        with (
+            patch.dict(sys.modules),
+            patch.object(cog_loader, "EXTENSIONS", extensions),
+            patch.object(config, "VOICE_PROBE_ENABLED", True),
+            patch.object(
+                bot, "wait_until_ready", new=AsyncMock(side_effect=asyncio.Event().wait)
+            ),
+        ):
+            await bot.cog_loader.load_cogs()
+            journal = bot._voice_journal
+            if journal is None:
+                self.fail("Expected the voice extension to create a journal")
+            cleanup_music = CoreMusicService.cleanup
+            save_uptime = bot.uptime_manager.save_state
+            observed: list[tuple[str, bool]] = []
+
+            async def stop_music(service: CoreMusicService) -> None:
+                await cleanup_music(service)
+                observed.append(
+                    ("music stopped with voice writer running", journal.writer_running)
+                )
+
+            async def save_final(*, final: bool = False) -> float:
+                observed.append(
+                    ("final save after journal closed", final and journal.closed)
+                )
+                return await save_uptime(final=final)
+
+            with (
+                patch.object(CoreMusicService, "cleanup", new=stop_music),
+                patch.object(bot.uptime_manager, "save_state", new=save_final),
+            ):
+                await bot.close()
+
+        self.assertEqual(
+            observed,
+            [
+                ("music stopped with voice writer running", True),
+                ("final save after journal closed", True),
+            ],
+        )
 
     async def _assert_shutdown_drains(
         self,

@@ -33,7 +33,10 @@ def simulated_time() -> Generator[LoopClock]:
         @classmethod
         @override
         def now(cls, tz: tzinfo | None = None) -> Self:
-            return cls.fromtimestamp(wall_start + clock.elapsed, tz)
+            current = cls.fromtimestamp(wall_start + clock.elapsed, tz)
+            if not isinstance(current, cls):
+                raise TypeError("fromtimestamp must return an instance of the clock")
+            return current
 
     with (
         patch.object(wall_clock, "datetime", Clock),

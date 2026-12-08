@@ -85,17 +85,11 @@ class TestAuthorization(unittest.IsolatedAsyncioTestCase):
     async def test_refresh_checks_new_block_after_card_creation_but_delete_is_allowed(
         self,
     ) -> None:
-        refresh = AsyncMock()
-        view = VoiceProfileView(
-            10,
-            refresh,
-            reveal=AsyncMock(),
-            private=False,
-            context=PresentationContext(Language.RU, ZoneInfo("UTC")),
-        )
+        prepare = AsyncMock()
+        view = VoiceProfileView(10, prepare, private=False)
         self.assertTrue(await view.interaction_check(self.item))
         await view.buttons[ProfileAction.REFRESH].callback(self.item)
-        refresh.assert_not_awaited()
+        prepare.assert_not_awaited()
         self.item.response.defer.assert_not_awaited()
         self.feedback.assert_awaited_once()
         self.assertFalse(view.is_finished())
@@ -114,6 +108,7 @@ class TestAuthorization(unittest.IsolatedAsyncioTestCase):
             attempt=attempt,
             on_stop_callback=stopped,
             on_player_failure=AsyncMock(),
+            on_skip=AsyncMock(),
             context=PresentationContext(Language.RU, ZoneInfo("UTC")),
         )
         button = next(

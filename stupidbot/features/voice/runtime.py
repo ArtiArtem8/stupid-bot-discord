@@ -9,13 +9,13 @@ from functools import partial
 from typing import Literal
 
 from stupidbot.common.asyncio import run_in_thread
-from stupidbot.features.voice.facts import VoiceJournalRecord
-from stupidbot.features.voice.repository import (
-    VoiceCommit,
-    VoiceHistory,
-    VoiceRepository,
+from stupidbot.features.voice.facts import CommittedVoiceBatch, VoiceJournalRecord
+from stupidbot.features.voice.repository import VoiceCommit, VoiceRepository
+from stupidbot.features.voice.timeline import (
+    VoiceReplayState,
+    VoiceTimeline,
+    affected_scopes,
 )
-from stupidbot.features.voice.timeline import VoiceReplayState, VoiceTimeline
 
 logger = logging.getLogger(__name__)
 type AnalyticsStatus = Literal[
@@ -29,10 +29,14 @@ class AnalyticsUnavailableError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class AnalysisSnapshot:
-    """Stable analytical view and its committed scoped revision."""
+    """Immutable analytical view with a conservative invalidation version.
+
+    Compare versions only within the same owner and scope. A new version may
+    describe the same timeline.
+    """
 
     timeline: VoiceTimeline
-    generation: int
+    version: int
 
 
 class VoiceAnalytics:
@@ -50,8 +54,9 @@ class VoiceAnalytics:
         self._state: VoiceReplayState | None = None
         self._applying = False
         self._cutoff = VoiceCommit(0, 0)
-        self._shared_revision = 0
-        self._guild_revisions: dict[int, int] = {}
+        self._version = 0
+        self._shared_version = 0
+        self._guild_versions: dict[int, int] = {}
         self._recovery: asyncio.Task[None] | None = None
         self._closed = False
         self._close_task: asyncio.Task[None] | None = None
@@ -78,7 +83,6 @@ class VoiceAnalytics:
             await asyncio.shield(self._recover())
 
     def _recover(self) -> asyncio.Task[None]:
-        self._snapshots.clear()
         if self._recovery is None or self._recovery.done():
             self._recovery = asyncio.create_task(self._rebuild(), name="voice-recovery")
             self._recovery.add_done_callback(self._recovery_finished)
@@ -90,69 +94,87 @@ class VoiceAnalytics:
             logger.warning("Voice analytics recovery failed; next request may retry")
             logger.debug("Voice recovery traceback", exc_info=task.exception())
 
-    async def _rebuild(self) -> None:
+    async def _load_replay(
+        self, published_id: int
+    ) -> tuple[VoiceReplayState, VoiceCommit, set[int | None]]:
         history = await self._repository.history()
-        state = await run_in_thread(partial(VoiceReplayState, history.records))
+
+        def replay() -> tuple[VoiceReplayState, VoiceCommit, set[int | None]]:
+            return (
+                VoiceReplayState(history.batches),
+                history.cutoff,
+                affected_scopes(history.batches, after_record_id=published_id),
+            )
+
+        return await run_in_thread(replay)
+
+    async def _rebuild(self) -> None:
+        published_id = self._cutoff.last_record_id
+        state, cutoff, scopes = await self._load_replay(published_id)
         async with self._lock:
             # Exclude commits while catching up and publishing one consistent cutoff.
-            tail = await self._repository.history(
-                after_record_id=history.cutoff.last_record_id
-            )
-            if not await run_in_thread(partial(state.apply_many, tail.records)):
-                history = await self._repository.history()
-                state = await run_in_thread(partial(VoiceReplayState, history.records))
+            tail = await self._repository.history(after_record_id=cutoff.last_record_id)
+            appended = await run_in_thread(partial(state.apply_many, tail.batches))
+            if appended is None:
+                state, cutoff, scopes = await self._load_replay(published_id)
             else:
-                history = tail
+                cutoff = tail.cutoff
+                scopes.update(appended)
             if not self._closed:
-                self._publish(state, history)
+                self._publish(state, cutoff, scopes)
                 logger.info(
                     "Voice analytics restored: revision=%d record_id=%d",
                     self._cutoff.revision,
                     self._cutoff.last_record_id,
                 )
 
-    def _publish(self, state: VoiceReplayState, history: VoiceHistory) -> None:
-        self._snapshots.clear()
+    def _publish(
+        self, state: VoiceReplayState, cutoff: VoiceCommit, scopes: set[int | None]
+    ) -> None:
+        if scopes:
+            self._version += 1
+            if None in scopes:
+                self._shared_version = self._version
+                self._guild_versions.clear()
+            else:
+                for guild in scopes:
+                    if guild is not None:
+                        self._guild_versions[guild] = self._version
+        self._cutoff = cutoff
         self._state = state
-        self._cutoff = history.cutoff
-        self._shared_revision = history.shared_revision
-        self._guild_revisions = history.guild_revisions
 
     async def append(self, batch_id: str, records: Sequence[VoiceJournalRecord]) -> int:
         """Persist journal work, then update RAM without changing durable success."""
+        facts = tuple(records)
         async with self._lock:
             if self._closed:
                 raise AnalyticsUnavailableError("Voice analytics is closed")
             try:
-                committed = await self._repository.append_batch(batch_id, records)
+                committed = await self._repository.append_batch(batch_id, facts)
             except BaseException:
                 # An interrupted commit can have an unknown durable outcome.
                 self._state = None
-                self._snapshots.clear()
                 raise
-            await self._apply_committed(committed, records)
+            await self._apply_committed(
+                committed,
+                CommittedVoiceBatch(batch_id, facts, committed.last_record_id),
+            )
             return committed.revision
 
     async def _apply_committed(
-        self, committed: VoiceCommit, records: Sequence[VoiceJournalRecord]
+        self,
+        committed: VoiceCommit,
+        batch: CommittedVoiceBatch,
     ) -> None:
         if committed.revision <= self._cutoff.revision:
             return
         state, self._state = self._state, None
         self._applying = state is not None
         try:
-            if (
-                state is not None
-                and committed.revision == self._cutoff.revision + 1
-                and await run_in_thread(partial(state.apply_many, records))
-            ):
-                self._cutoff = committed
-                for record in records:
-                    if record.guild_id is None:
-                        self._shared_revision = committed.revision
-                    else:
-                        self._guild_revisions[record.guild_id] = committed.revision
-                self._state = state
+            if state is not None and committed.revision == self._cutoff.revision + 1:
+                scopes = await run_in_thread(partial(state.apply_many, (batch,)))
+                if scopes is not None:
+                    self._publish(state, committed, scopes)
         except Exception:
             logger.warning(
                 "Voice facts committed but analytics needs recovery: revision=%d",
@@ -172,17 +194,17 @@ class VoiceAnalytics:
             if self._state is None:
                 self._recover()
                 raise AnalyticsUnavailableError("Voice analytics is recovering")
-            revision = (
-                self._cutoff.revision
+            version = (
+                self._version
                 if guild_id is None
-                else max(self._shared_revision, self._guild_revisions.get(guild_id, 0))
+                else self._guild_versions.get(guild_id, self._shared_version)
             )
             cached = self._snapshots.get(guild_id)
-            if cached is not None and cached.generation == revision:
+            if cached is not None and cached.version == version:
                 self._snapshots.move_to_end(guild_id)
                 return cached
             timeline = await run_in_thread(partial(self._state.snapshot, guild_id))
-            snapshot = AnalysisSnapshot(timeline, revision)
+            snapshot = AnalysisSnapshot(timeline, version)
             self._snapshots[guild_id] = snapshot
             self._snapshots.move_to_end(guild_id)
             if len(self._snapshots) > 8:

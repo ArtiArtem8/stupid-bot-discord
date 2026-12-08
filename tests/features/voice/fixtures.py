@@ -1,8 +1,12 @@
 """Small hand-computable voice histories shared by behavioral tests."""
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from stupidbot.features.voice.facts import (
+    CommittedVoiceBatch,
+    GapReason,
+    ObservationGap,
     VoiceCheckpoint,
     VoiceFact,
     VoiceJournalRecord,
@@ -10,7 +14,8 @@ from stupidbot.features.voice.facts import (
     VoiceSnapshot,
     VoiceStateSnapshot,
 )
-from stupidbot.features.voice.timeline import VoiceTimeline, build_timeline
+from stupidbot.features.voice.repository import VoiceHistory
+from stupidbot.features.voice.timeline import VoiceReplayState, VoiceTimeline
 
 START = datetime(2026, 9, 21, tzinfo=UTC)
 
@@ -38,6 +43,41 @@ def record(
         seconds,
         fact,
         guild,
+    )
+
+
+def native_batch(
+    records: Sequence[VoiceJournalRecord],
+) -> tuple[CommittedVoiceBatch, ...]:
+    """Make one synthetic native batch in the supplied durable order."""
+    return (CommittedVoiceBatch("fixture", tuple(records), len(records)),)
+
+
+def build_timeline(records: Sequence[VoiceJournalRecord]) -> VoiceTimeline:
+    return VoiceReplayState(native_batch(records)).snapshot()
+
+
+def raw_records(history: VoiceHistory) -> tuple[VoiceJournalRecord, ...]:
+    return tuple(record for batch in history.batches for record in batch.records)
+
+
+def reconnect_records(
+    start: float,
+    end: float,
+    states: tuple[VoiceStateSnapshot, ...],
+    *,
+    guild: int = 1,
+    sequence: int,
+) -> tuple[VoiceJournalRecord, ...]:
+    """Return a short global disconnect closed by one authoritative roster."""
+    return (
+        record(
+            start,
+            ObservationGap(at(start), None, GapReason.GATEWAY_DISCONNECT),
+            guild=None,
+            sequence=sequence,
+        ),
+        record(end, VoiceSnapshot(states), guild=guild, sequence=sequence + 1),
     )
 
 

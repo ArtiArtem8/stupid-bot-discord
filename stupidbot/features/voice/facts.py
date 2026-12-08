@@ -1,7 +1,7 @@
-"""Immutable facts shared by collection, persistence and timeline reconstruction."""
+"""Immutable voice facts whose wall timestamps use datetime.UTC."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 from math import isfinite
 
@@ -23,6 +23,23 @@ def require_aware(moment: datetime) -> None:
         raise ValueError("Voice timestamps must be timezone-aware")
 
 
+def has_clock_discontinuity(
+    before: datetime, after: datetime, monotonic_elapsed: float
+) -> bool:
+    """Detect backward samples or elapsed times that differ by over five seconds."""
+    wall_elapsed = (after - before).total_seconds()
+    return (
+        monotonic_elapsed < 0
+        or wall_elapsed < 0
+        or abs(wall_elapsed - monotonic_elapsed) > 5
+    )
+
+
+def _require_utc(moment: datetime) -> None:
+    if moment.tzinfo is not UTC:
+        raise ValueError("Voice facts require datetime.UTC timestamps")
+
+
 @dataclass(frozen=True, slots=True)
 class VoiceStateSnapshot:
     """One user's observed voice state; None flags mean unavailable knowledge.
@@ -30,7 +47,7 @@ class VoiceStateSnapshot:
     A known null channel is a leave. An unresolved cache channel instead has
     channel_known=False. Humans, bots and unresolved members share this model.
     requested_to_speak records whether a hand was raised.
-    requested_to_speak_at holds the timestamp when available.
+    requested_to_speak_at holds the UTC instant when available.
     """
 
     user_id: int
@@ -54,7 +71,7 @@ class VoiceStateSnapshot:
         if self.user_id <= 0 or (self.channel_id is not None and self.channel_id <= 0):
             raise ValueError("Discord IDs must be positive")
         if self.requested_to_speak_at is not None:
-            require_aware(self.requested_to_speak_at)
+            _require_utc(self.requested_to_speak_at)
             if self.requested_to_speak is False:
                 raise ValueError("A raised-hand timestamp contradicts a false request")
             object.__setattr__(self, "requested_to_speak", True)
@@ -72,7 +89,10 @@ class VoiceSnapshot:
     """Full guild state from Discord, or an explicitly local checkpoint.
 
     Only authoritative snapshots establish coverage. Unknown cache channel IDs
-    must make the snapshot non-authoritative rather than imply a leave.
+    must make the snapshot non-authoritative rather than imply a leave. A raw
+    roster received while the gateway is catching up (before READY/RESUMED) is
+    journaled as raw history but stays non-authoritative: it describes the
+    instant Discord produced the frame, and buffered events may still follow.
     """
 
     states: tuple[VoiceStateSnapshot, ...]
@@ -101,10 +121,10 @@ class ObservationGap:
     known_bounds: bool = True
 
     def __post_init__(self) -> None:
-        """Require aware, chronologically ordered gap bounds."""
-        require_aware(self.started_at)
+        """Require chronologically ordered UTC gap bounds."""
+        _require_utc(self.started_at)
         if self.ended_at is not None:
-            require_aware(self.ended_at)
+            _require_utc(self.ended_at)
             if self.ended_at < self.started_at:
                 raise ValueError("Gap ends before it starts")
 
@@ -128,7 +148,7 @@ type VoiceFact = (
 
 @dataclass(frozen=True, slots=True)
 class VoiceJournalRecord:
-    """One ordered fact; sequence is process-wide within a unique boot ID."""
+    """One ordered fact with a UTC wall instant and a process-wide boot sequence."""
 
     sequence: int
     boot_id: str
@@ -139,7 +159,7 @@ class VoiceJournalRecord:
 
     def __post_init__(self) -> None:
         """Require a boot identity, finite clocks and consistent guild scope."""
-        require_aware(self.observed_at)
+        _require_utc(self.observed_at)
         if not isfinite(self.monotonic):
             raise ValueError("Monotonic time must be finite")
         if not self.boot_id or self.sequence < 0:
@@ -154,3 +174,15 @@ class VoiceJournalRecord:
             and self.fact.guild_id != self.guild_id
         ):
             raise ValueError("Gap and record guild must agree")
+
+
+@dataclass(frozen=True, slots=True)
+class CommittedVoiceBatch:
+    """Observations in durable row order with their original batch provenance.
+
+    A history tail may contain only the final records of a batch.
+    """
+
+    batch_id: str
+    records: tuple[VoiceJournalRecord, ...]
+    last_record_id: int

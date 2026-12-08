@@ -14,25 +14,30 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from stupidbot import settings as config
 from stupidbot.app.bot import StupidBot
 from stupidbot.app.cog_loader import CogLoader
+from stupidbot.app.uptime import UptimeManager
 from stupidbot.common.asyncio import run_in_thread
 from stupidbot.features.voice.facts import VoiceLifecycle, VoiceSnapshot
 from stupidbot.features.voice.repository import VoiceRepository
 from stupidbot.storage.database import Database, migrate, open_engine
 from stupidbot.storage.schema import runtime_checkpoint
 from tests.async_clock import simulated_time
-from tests.features.voice.fixtures import record
+from tests.features.voice.fixtures import raw_records, record
 from tests.storage.fixtures import temporary_database
 
 
 class TestUptimeShutdown(unittest.IsolatedAsyncioTestCase):
     async def test_autosave_skips_missed_checkpoints_after_suspend(self) -> None:
         bot = object.__new__(StupidBot)
+        bot.uptime_manager = MagicMock(spec=UptimeManager)
         loop = bot.autosave_task
         loop.before_loop(AsyncMock())
         save = AsyncMock(return_value=1.0)
         interval = config.AUTOSAVE_UPTIME_INTERVAL
 
-        with simulated_time() as clock, patch.object(bot, "save_state", new=save):
+        with (
+            simulated_time() as clock,
+            patch.object(bot.uptime_manager, "save_state", new=save),
+        ):
             task = loop.start()
             try:
                 await clock.advance(0)
@@ -61,12 +66,13 @@ class TestUptimeShutdown(unittest.IsolatedAsyncioTestCase):
         for error in errors:
             with self.subTest(error=type(error).__name__):
                 bot = object.__new__(StupidBot)
+                bot.uptime_manager = MagicMock(spec=UptimeManager)
                 loop = bot.autosave_task
                 loop.before_loop(AsyncMock())
                 save = AsyncMock(side_effect=(error, 1.0))
                 with (
                     simulated_time() as clock,
-                    patch.object(bot, "save_state", new=save),
+                    patch.object(bot.uptime_manager, "save_state", new=save),
                 ):
                     task = loop.start()
                     try:
@@ -83,10 +89,11 @@ class TestUptimeShutdown(unittest.IsolatedAsyncioTestCase):
 
     async def test_unclassified_checkpoint_error_still_propagates(self) -> None:
         bot = object.__new__(StupidBot)
+        bot.uptime_manager = MagicMock(spec=UptimeManager)
         error = OperationalError(
             "checkpoint", None, sqlite3.OperationalError("bad SQL")
         )
-        with patch.object(bot, "save_state", side_effect=error):
+        with patch.object(bot.uptime_manager, "save_state", side_effect=error):
             with self.assertRaises(OperationalError) as raised:
                 await bot.autosave_task.coro(bot)
         self.assertIs(raised.exception, error)
@@ -132,6 +139,37 @@ class TestUptimeShutdown(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(
                     origin, "shutdown" if failing_step == "voice" else "startup"
                 )
+
+    async def test_failed_voice_startup_keeps_the_confirmed_uptime_baseline(
+        self,
+    ) -> None:
+        path, reader = await temporary_database(self)
+        bot = StupidBot(database_path=path, cog_loader=MagicMock(spec=CogLoader))
+        self.addAsyncCleanup(bot.close)
+
+        async def fail() -> None:
+            raise RuntimeError("voice restore failed")
+
+        with patch(
+            "stupidbot.app.uptime.time.monotonic_ns", return_value=0
+        ) as monotonic:
+            with (
+                patch.object(bot.voice_analytics, "start", new=fail),
+                self.assertRaisesRegex(RuntimeError, "voice restore failed"),
+            ):
+                await bot.restore_state()
+            monotonic.return_value = 2_500_000_000
+            await bot.close()
+
+        async with reader.transaction() as connection:
+            origin, accumulated_us = (
+                await connection.execute(
+                    select(
+                        runtime_checkpoint.c.origin, runtime_checkpoint.c.accumulated_us
+                    )
+                )
+            ).one()
+        self.assertEqual((origin, accumulated_us), ("shutdown", 2_500_000))
 
     async def test_close_waits_for_admitted_operation_and_saves_final_checkpoint(
         self,
@@ -198,7 +236,7 @@ class TestUptimeShutdown(unittest.IsolatedAsyncioTestCase):
         reader = Database(open_engine(path))
         try:
             history = await VoiceRepository(reader).history()
-            self.assertEqual(history.records, tuple(facts))
+            self.assertEqual(raw_records(history), tuple(facts))
             async with reader.transaction() as connection:
                 self.assertEqual(
                     await connection.scalar(select(runtime_checkpoint.c.origin)),
@@ -212,7 +250,6 @@ class TestUptimeShutdown(unittest.IsolatedAsyncioTestCase):
         bot = StupidBot(database_path=path, cog_loader=MagicMock(spec=CogLoader))
         self.addAsyncCleanup(bot.close)
         await bot.restore_state()
-        previous_activity = bot.uptime_manager.last_activity_str
         with (
             patch.object(
                 bot.uptime_manager, "elapsed_microseconds", return_value=120_000_000
@@ -223,9 +260,7 @@ class TestUptimeShutdown(unittest.IsolatedAsyncioTestCase):
         ):
             with self.assertRaises(OSError):
                 await bot.update_activity_task.coro(bot)
-            self.assertEqual(bot.uptime_manager.last_activity_str, previous_activity)
             await bot.update_activity_task.coro(bot)
-            self.assertNotEqual(bot.uptime_manager.last_activity_str, previous_activity)
             await bot.update_activity_task.coro(bot)
             self.assertEqual(presence.await_count, 2)
 
@@ -241,7 +276,7 @@ class TestUptimeShutdown(unittest.IsolatedAsyncioTestCase):
             patch.object(bot, "change_presence", new_callable=AsyncMock) as presence,
         ):
             await bot.update_activity_task.coro(bot)
-            self.assertEqual(await bot.save_state(), 120.0)
+            self.assertEqual(await bot.uptime_manager.save_state(), 120.0)
             self.assertEqual(elapsed.call_count, 2)
             presence.assert_awaited_once()
         async with bot._database.transaction() as connection:

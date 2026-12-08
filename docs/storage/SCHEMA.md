@@ -36,8 +36,8 @@ Historical labels and constrained scope copies are deliberate denormalization.
 | `voice_batches` | `batch_id` | Publication history | Immutable content fingerprint/count/revision for retry resolution |
 | `voice_records` | `record_id; batch_id, ordinal` | Raw fact | Append-only ingestion order, envelope and typed variant fields |
 | `voice_record_states` | `record_id, position; record_id, user_id` | Raw fact child | Immutable nullable flags; zero rows represent an empty snapshot |
-| `voice_revisions` | `guild_id` | Projection | Latest guild-specific committed global watermark |
-| `voice_shared_revision` | `singleton` | Projection | Shared and total committed watermarks, updated atomically with facts |
+| `voice_revisions` | `guild_id` | Legacy metadata | Previous guild-specific watermark, retained in the schema |
+| `voice_shared_revision` | `singleton` | Commit metadata | `global_revision` advances atomically with facts. The old scoped `revision` column is retained for schema compatibility. |
 
 ## Uptime history
 
@@ -78,12 +78,10 @@ identity attributes. Report position preserves source order independently of IDs
 Voice record variant columns use CHECKs; payload JSON is not the fact store.
 
 Uptime's current accumulated total appears in the checkpoint and active period;
-one repository updates both in the same transaction. Voice revisions and birthday
-delivery status are explicit publication/delivery state, not recomputed account
-balances. `received/accepted/persisted/failed` remain queue telemetry. Voice snapshot
-revision is max(shared watermark, guild watermark), each allocated from the same
-monotonically increasing global commit counter. A batch affecting another guild
-does not invalidate this scope unless it contains a shared fact.
+one repository updates both in the same transaction. The global voice commit
+counter advances with committed batches. The application derives scoped snapshot
+identity from replayed timeline and coverage. The legacy scoped revision fields
+remain in SQLite for compatibility with the prepared schema.
 
 ## Queries and indexes
 
@@ -95,9 +93,9 @@ language override leaves the timezone untouched.
 
 Revision `0005_korean` expands the user/guild language constraints to accept `ko`.
 It rebuilds only those two leaf tables, preserving nullable overrides, revisions
-and foreign keys. Reminder state and saved answers remain unchanged. Run the
-explicit maintenance migration before starting this version; startup does not
-upgrade the database.
+and foreign keys. Reminder state and saved answers remain unchanged. Databases
+older than `0005_korean` need an explicit migration. A prepared database already
+at that revision needs only the maintenance check.
 
 Reminder reservation commits before sending and consumes its allowance even
 when Discord delivery is uncertain. After two successful personal profile uses,
@@ -107,12 +105,12 @@ invalidate open settings editors.
 
 Stored question answers remain final text: changing preferences or catalogs
 does not translate old answers. Profile media keys include language and the
-catalog revision alongside the existing scoped data revisions and timezone.
+catalog revision alongside the scoped snapshot identity and timezone.
 
-Startup and recovery read facts, states, revisions and a record-ID cutoff in
+Startup and recovery read facts, states, the global revision and a record-ID cutoff in
 one snapshot transaction. Connection release precedes decoding and replay.
 The application retains rebuildable analytical state in RAM. Normal profile
-requests read immutable RAM snapshots without SQL; media uses scoped revisions.
+requests read immutable RAM snapshots without SQL.
 Runtime voice writes pass through the single analytics owner and journal.
 
 | Index | Lookup |

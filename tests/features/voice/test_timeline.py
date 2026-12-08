@@ -11,9 +11,9 @@ from stupidbot.features.voice.facts import (
     VoiceStateSnapshot,
 )
 from stupidbot.features.voice.metrics.presence import presence
-from stupidbot.features.voice.scope import VoiceScope, observed_rooms
-from stupidbot.features.voice.timeline import ObservationInterval, build_timeline
-from tests.features.voice.fixtures import at, human, record
+from stupidbot.features.voice.scope import VoiceScope, credited_rooms
+from stupidbot.features.voice.timeline import ObservationInterval
+from tests.features.voice.fixtures import at, build_timeline, human, record
 
 
 class TestVoiceTimeline(unittest.TestCase):
@@ -186,7 +186,16 @@ class TestVoiceTimeline(unittest.TestCase):
                 record(40, VoiceCheckpoint(), guild=None),
             ]
         )
-        self.assertEqual(presence(timeline, 1).total_seconds, 30)
+        # Guild 1 estimates its short window from the rosters it has on both
+        # ends; guild 2 keeps the same global gap open until its own snapshot.
+        self.assertEqual(
+            [
+                (gap.guild_id, gap.started_at, gap.ended_at)
+                for gap in timeline.inferred_coverage
+            ],
+            [(1, at(10), at(20))],
+        )
+        self.assertEqual(presence(timeline, 1).total_seconds, 40)
         self.assertEqual(presence(timeline, 2).total_seconds, 10)
         self.assertIsNone(timeline.gaps[-1].ended_at)
 
@@ -203,6 +212,48 @@ class TestVoiceTimeline(unittest.TestCase):
         self.assertEqual(presence(timeline, 1).total_seconds, 20)
         self.assertEqual(timeline.gaps[0].reason, GapReason.PROCESS_RESTART)
         self.assertEqual(timeline.gaps[0].started_at, at(10))
+
+    def test_missing_openings_leave_overlapping_epochs_unknown(self) -> None:
+        timeline = build_timeline(
+            [
+                record(100, VoiceSnapshot(())),
+                record(120, VoiceCheckpoint()),
+                record(110, VoiceSnapshot(()), boot="two"),
+                record(130, VoiceSnapshot(()), boot="two"),
+                record(140, VoiceCheckpoint(), boot="two"),
+            ]
+        )
+        self.assertEqual(
+            timeline.coverage,
+            (
+                ObservationInterval(1, at(100), at(110)),
+                ObservationInterval(1, at(130), at(140)),
+            ),
+        )
+        self.assertIn(
+            ObservationGap(at(110), at(130), GapReason.PROCESS_RESTART, 1, False),
+            timeline.gaps,
+        )
+
+    def test_repeated_opening_requires_new_authoritative_state(self) -> None:
+        timeline = build_timeline(
+            [
+                record(0, VoiceLifecycle(), guild=None),
+                record(0, VoiceSnapshot(()), sequence=1),
+                record(10, VoiceCheckpoint()),
+                record(15, VoiceLifecycle(), guild=None),
+                record(16, VoiceSnapshot((), authoritative=False)),
+                record(20, VoiceSnapshot(())),
+                record(30, VoiceCheckpoint()),
+            ]
+        )
+        self.assertEqual(
+            timeline.coverage,
+            (
+                ObservationInterval(1, at(0), at(10)),
+                ObservationInterval(1, at(20), at(30)),
+            ),
+        )
 
     def test_retrospective_loss_invalidates_already_emitted_intervals(self) -> None:
         timeline = build_timeline(
@@ -295,7 +346,7 @@ class TestVoiceTimeline(unittest.TestCase):
         )
         streaming_seconds = sum(
             room.seconds
-            for room in observed_rooms(timeline)
+            for room in credited_rooms(timeline)
             if any(
                 state.user_id == 1 and state.self_stream is True
                 for state in room.states

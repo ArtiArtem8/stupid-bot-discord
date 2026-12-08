@@ -1,10 +1,11 @@
-"""Transactional normalized voice facts, batch identity and committed read revisions."""
+"""Transactional normalized voice facts, batch identity and commit frontier."""
 
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from hashlib import sha256
+from itertools import groupby
 from typing import NamedTuple, TypedDict
 
 from sqlalchemy import func, select
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from stupidbot.common.asyncio import run_in_thread
 from stupidbot.features.voice.facts import (
+    CommittedVoiceBatch,
     GapReason,
     ObservationGap,
     VoiceCheckpoint,
@@ -36,7 +38,6 @@ from stupidbot.storage.schema import (
     voice_batches,
     voice_record_states,
     voice_records,
-    voice_revisions,
     voice_shared_revision,
 )
 
@@ -75,9 +76,10 @@ class StateValues(TypedDict):
 
 
 class _StoredRecord(NamedTuple):
-    """Typed detached event fields in projection order."""
+    """Typed detached event fields in durable row order."""
 
     record_id: int
+    batch_id: str
     boot_id: str
     sequence: int
     observed_us: int
@@ -115,6 +117,7 @@ class _StoredState(NamedTuple):
 
 _RECORD_FIELDS = select(
     voice_records.c.record_id,
+    voice_records.c.batch_id,
     voice_records.c.boot_id,
     voice_records.c.sequence,
     voice_records.c.observed_us,
@@ -150,7 +153,7 @@ _STATE_FIELDS = select(
 
 @dataclass(frozen=True, slots=True)
 class VoiceCommit:
-    """Identity of a confirmed batch; record IDs need not be contiguous."""
+    """Durable batch revision and final record ID, also used as a history cutoff."""
 
     revision: int
     last_record_id: int
@@ -160,10 +163,8 @@ class VoiceCommit:
 class VoiceHistory:
     """Detached full history or tail with metadata from the same SQL snapshot."""
 
-    records: tuple[VoiceJournalRecord, ...]
+    batches: tuple[CommittedVoiceBatch, ...]
     cutoff: VoiceCommit
-    shared_revision: int
-    guild_revisions: dict[int, int]
 
 
 def _state_values(state: VoiceStateSnapshot) -> StateValues:
@@ -244,6 +245,7 @@ class VoiceRepository:
     A caller chooses a stable batch ID before attempting persistence. Repeating
     its exact ordered content resolves an ambiguous commit; differing reuse fails.
     Equal boot/sequence facts are distinct records, including loss markers.
+    Facts use datetime.UTC on both sides of the SQLite codec.
     """
 
     def __init__(self, database: Database) -> None:
@@ -291,53 +293,31 @@ class VoiceRepository:
                 insert(voice_batches).values(
                     batch_id=batch_id,
                     fingerprint=fingerprint,
-                    record_count=len(records),
+                    record_count=len(values),
                     revision=revision,
                 )
             )
-            scopes = {record.guild_id for record in records}
             last_id = 0
             for ordinal, (envelope, states) in enumerate(values):
                 last_id = await _insert_record(
                     connection, batch_id, ordinal, envelope, states
                 )
-            for scope in scopes:
-                if scope is None:
-                    await connection.execute(
-                        voice_shared_revision.update()
-                        .where(voice_shared_revision.c.singleton == 1)
-                        .values(revision=revision)
-                    )
-                else:
-                    await connection.execute(
-                        insert(voice_revisions)
-                        .values(guild_id=scope, revision=revision)
-                        .on_conflict_do_update(
-                            index_elements=[voice_revisions.c.guild_id],
-                            set_={"revision": revision},
-                        )
-                    )
             return VoiceCommit(revision, last_id)
 
     async def history(self, *, after_record_id: int = 0) -> VoiceHistory:
         """Read all scopes after a real ID, with a transaction-consistent cutoff.
 
-        Runtime writes pass through the analytics owner. This API also supports
-        offline replay; decoding never retains a SQL connection.
+        Batch IDs preserve provenance. Decoding runs after releasing the SQL
+        connection.
         """
         async with self._database.transaction() as connection:
-            global_revision, shared_revision = (
+            revision = (
                 await connection.execute(
-                    select(
-                        voice_shared_revision.c.global_revision,
-                        voice_shared_revision.c.revision,
-                    ).where(voice_shared_revision.c.singleton == 1)
+                    select(voice_shared_revision.c.global_revision).where(
+                        voice_shared_revision.c.singleton == 1
+                    )
                 )
-            ).one()
-            revision_rows = await connection.execute(
-                select(voice_revisions.c.guild_id, voice_revisions.c.revision)
-            )
-            guild_revisions = dict(iter(revision_rows))
+            ).scalar_one()
             last_id = (
                 await connection.scalar(select(func.max(voice_records.c.record_id)))
                 or 0
@@ -358,17 +338,13 @@ class VoiceRepository:
                 )
             )
             raw = records, [_StoredState(*row) for row in states]
-        decoded = await run_in_thread(lambda: _decode_records(raw))
-        return VoiceHistory(
-            decoded,
-            VoiceCommit(global_revision, last_id),
-            shared_revision,
-            guild_revisions,
-        )
+        batches = await run_in_thread(lambda: _decode_batches(raw))
+        return VoiceHistory(batches, VoiceCommit(revision, last_id))
 
     async def read_all(
         self, guild_id: int | None, day: date | None = None
     ) -> tuple[VoiceJournalRecord, ...]:
+        """Inspect raw records for one scope, optionally on a UTC date."""
         async with self._database.transaction() as connection:
             raw = await _read_records(connection, guild_id, day=day)
         return await run_in_thread(lambda: _decode_records(raw))
@@ -491,24 +467,49 @@ def _decode_fact(value: _StoredRecord, states: list[VoiceStateSnapshot]) -> Voic
             raise ValueError("Unknown voice fact kind")
 
 
+def _decode_states(
+    state_rows: list[_StoredState],
+) -> dict[int, list[VoiceStateSnapshot]]:
+    states: dict[int, list[VoiceStateSnapshot]] = {}
+    for state in state_rows:
+        states.setdefault(state.record_id, []).append(_decode_state(state))
+    return states
+
+
+def _decode_record(
+    value: _StoredRecord, states: list[VoiceStateSnapshot]
+) -> VoiceJournalRecord:
+    return VoiceJournalRecord(
+        value.sequence,
+        value.boot_id,
+        from_microseconds(value.observed_us),
+        value.monotonic,
+        _decode_fact(value, states),
+        value.guild_id,
+    )
+
+
 def _decode_records(
     raw: tuple[list[_StoredRecord], list[_StoredState]],
 ) -> tuple[VoiceJournalRecord, ...]:
     records, state_rows = raw
-    states: dict[int, list[VoiceStateSnapshot]] = {}
-    for state in state_rows:
-        states.setdefault(state.record_id, []).append(_decode_state(state))
-    return tuple(
-        VoiceJournalRecord(
-            value.sequence,
-            value.boot_id,
-            from_microseconds(value.observed_us),
-            value.monotonic,
-            _decode_fact(value, states.get(value.record_id, [])),
-            value.guild_id,
+    states = _decode_states(state_rows)
+    return tuple(_decode_record(row, states.get(row.record_id, [])) for row in records)
+
+
+def _decode_batches(
+    raw: tuple[list[_StoredRecord], list[_StoredState]],
+) -> tuple[CommittedVoiceBatch, ...]:
+    records, state_rows = raw
+    states = _decode_states(state_rows)
+    batches: list[CommittedVoiceBatch] = []
+    for batch_id, group in groupby(records, key=lambda row: row.batch_id):
+        rows = list(group)
+        facts = tuple(
+            _decode_record(row, states.get(row.record_id, [])) for row in rows
         )
-        for value in records
-    )
+        batches.append(CommittedVoiceBatch(batch_id, facts, rows[-1].record_id))
+    return tuple(batches)
 
 
 def _decode_gap(value: _StoredRecord) -> ObservationGap:

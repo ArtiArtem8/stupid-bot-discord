@@ -12,8 +12,7 @@ from stupidbot.features.voice.metrics.presence import presence
 from stupidbot.features.voice.profile.build import build_profile
 from stupidbot.features.voice.profile.details import build_activity_detail
 from stupidbot.features.voice.scope import TimeRange, VoiceScope
-from stupidbot.features.voice.timeline import build_timeline
-from tests.features.voice.fixtures import at, example, human, record
+from tests.features.voice.fixtures import at, build_timeline, example, human, record
 
 
 class TestPresence(unittest.TestCase):
@@ -105,13 +104,13 @@ class TestPresence(unittest.TestCase):
                 self.assertEqual(result.average_session_seconds, 3600 / count)
                 self.assertEqual(result.median_session_seconds, 3600 / count)
 
-    def test_short_observation_gap_still_splits_visits(self) -> None:
+    def test_unreconstructible_short_gap_still_splits_visits(self) -> None:
         timeline = build_timeline(
             [
                 record(0, VoiceSnapshot((human(),))),
                 record(
                     60,
-                    ObservationGap(at(60), None, GapReason.GATEWAY_DISCONNECT),
+                    ObservationGap(at(60), None, GapReason.WRITE_FAILURE),
                     guild=None,
                 ),
                 record(120, VoiceSnapshot((human(),))),

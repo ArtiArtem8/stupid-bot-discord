@@ -9,6 +9,11 @@ from stupidbot.features.preferences.repository import PreferencesRepository
 from stupidbot.i18n.discord import fallback_timezone
 
 
+def birthday_timezone(override: str | None) -> ZoneInfo:
+    """Resolve the selected override or the installation calendar."""
+    return fallback_timezone() if override is None else ZoneInfo(override)
+
+
 async def member_local_times(
     preferences: PreferencesRepository,
     guild_id: int,
@@ -24,12 +29,11 @@ async def member_local_times(
     if now.utcoffset() is None:
         raise ValueError("Birthday checks require a timezone-aware instant")
     server = await preferences.get(PreferenceScope.GUILD, guild_id)
-    server_zone = (
-        fallback_timezone() if server.timezone is None else ZoneInfo(server.timezone)
-    )
+    server_zone = birthday_timezone(server.timezone)
     personal = await preferences.user_timezones(user_ids)
-    local_times: dict[int, datetime] = {}
-    for user_id in user_ids:
-        zone = ZoneInfo(personal[user_id]) if user_id in personal else server_zone
-        local_times[user_id] = now.astimezone(zone)
-    return local_times
+    return {
+        user_id: now.astimezone(
+            birthday_timezone(personal[user_id]) if user_id in personal else server_zone
+        )
+        for user_id in user_ids
+    }

@@ -114,8 +114,8 @@ class BirthdayDeliveryService:
     async def process_guild(self, guild_id: int, now: datetime) -> None:
         """Update roles first, then send congratulations due on each local date.
 
-        Each check reads the current timezones, so a changed zone applies from
-        the next check. Dates skipped by a zone change are not caught up.
+        The initial dates select candidates and guide role updates. Send
+        admission rechecks the member's calendar. Skipped dates are not caught up.
         """
         guild = self.bot.get_guild(guild_id)
         if not guild:

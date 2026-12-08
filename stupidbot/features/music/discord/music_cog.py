@@ -322,6 +322,7 @@ class MusicCog(BaseCog):
             return
 
         await self._check_command_voice(interaction)
+
         result = await self.service.play(
             guild,
             channel,
@@ -369,7 +370,15 @@ class MusicCog(BaseCog):
         data = result.data
         if isinstance(data, tuple):
             check, from_channel = data
-            await self._handle_join_for_play(interaction, check, channel, from_channel)
+            if check.status is not MusicResultStatus.SUCCESS:
+                await self._send_join_feedback(
+                    interaction,
+                    result=check,
+                    channel=channel,
+                    from_channel=from_channel,
+                    delete_after=60,
+                    ephemeral=False,
+                )
             return None
         if result.status is MusicResultStatus.ERROR:
             await send_error(interaction, messages.failure(result.reason))
@@ -387,25 +396,6 @@ class MusicCog(BaseCog):
             )
             return None
         return data
-
-    async def _handle_join_for_play(
-        self,
-        interaction: Interaction,
-        result: VoiceCheckResult,
-        channel: discord.abc.GuildChannel,
-        from_channel: discord.abc.GuildChannel | None,
-    ) -> bool:
-        if result.status is MusicResultStatus.SUCCESS:
-            return True
-        await self._send_join_feedback(
-            interaction,
-            result=result,
-            channel=channel,
-            from_channel=from_channel,
-            delete_after=60,
-            ephemeral=False,
-        )
-        return False
 
     async def _send_join_feedback(
         self,
@@ -493,6 +483,13 @@ class MusicCog(BaseCog):
                 )
                 delete_after = min(delay_sec, 600)
 
+        if data.get("launch_interrupted"):
+            status = catalog("music", context.language).pgettext(
+                "play", "Request accepted. Playback has not been confirmed."
+            )
+            embed.description = (
+                f"{embed.description}\n\n{status}" if embed.description else status
+            )
         view = None
         if data["undo_entries"] and interaction.guild_id is not None:
             view = QueueUndoView(
@@ -500,6 +497,7 @@ class MusicCog(BaseCog):
                 expected_entries=data["undo_entries"],
                 requester_id=interaction.user.id,
                 remove_callback=self.service.remove_queued_entries,
+                recovery_channel=self.service.voice_lifecycle.recovery_channel,
                 timeout=delete_after,
                 context=context,
             )
@@ -766,18 +764,7 @@ class MusicCog(BaseCog):
     )
     @app_commands.guild_only()
     async def pause(self, interaction: Interaction) -> None:
-        context = await interaction_context(interaction, private=False)
-        messages = MusicMessages(catalog("music", context.language))
-        guild = await self._require_guild(interaction)
-        await self._check_command_voice(interaction)
-        res = await self.service.pause(guild.id)
-        if res.is_success:
-            await send_info(
-                interaction,
-                messages.catalog.pgettext("ui", "Playback paused"),
-            )
-        else:
-            await self._send_no_player_or_unavailable(interaction, res)
+        await self._change_pause_state(interaction, paused=True)
 
     @app_commands.command(
         name="resume",
@@ -785,18 +772,26 @@ class MusicCog(BaseCog):
     )
     @app_commands.guild_only()
     async def resume(self, interaction: Interaction) -> None:
+        await self._change_pause_state(interaction, paused=False)
+
+    async def _change_pause_state(
+        self, interaction: Interaction, *, paused: bool
+    ) -> None:
         context = await interaction_context(interaction, private=False)
         messages = MusicMessages(catalog("music", context.language))
         guild = await self._require_guild(interaction)
         await self._check_command_voice(interaction)
-        res = await self.service.resume(guild.id)
-        if res.is_success:
-            await send_info(
-                interaction,
-                messages.catalog.pgettext("ui", "Playback resumed"),
-            )
-        else:
-            await self._send_no_player_or_unavailable(interaction, res)
+        change = self.service.pause if paused else self.service.resume
+        result = await change(guild.id)
+        if not result.is_success:
+            await self._send_no_player_or_unavailable(interaction, result)
+            return
+        message = (
+            messages.catalog.pgettext("ui", "Playback paused")
+            if paused
+            else messages.catalog.pgettext("ui", "Playback resumed")
+        )
+        await send_info(interaction, message)
 
     @app_commands.command(
         name="reconnect",
@@ -814,7 +809,7 @@ class MusicCog(BaseCog):
             )
             return
 
-        if self.components.healer.get_recoverable_player(interaction.guild_id) is None:
+        if self.components.state.get_session(interaction.guild_id) is None:
             await send_warning(
                 interaction,
                 messages.catalog.pgettext("ui", "no player"),

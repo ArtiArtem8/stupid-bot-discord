@@ -7,7 +7,7 @@ from stupidbot.features.music.discord.views.controller import TrackControllerMan
 from stupidbot.features.music.repository import VolumeStore
 from stupidbot.features.music.runtime.connection import ConnectionManager
 from stupidbot.features.music.runtime.playback_events import PlaybackEventHandlers
-from stupidbot.features.music.runtime.recovery import SessionHealer
+from stupidbot.features.music.runtime.recovery import SessionPlayback
 from stupidbot.features.music.runtime.state import StateManager
 from stupidbot.features.music.runtime.voice_lifecycle import VoiceLifecycleHandlers
 from stupidbot.features.music.service import CoreMusicService
@@ -24,7 +24,7 @@ class MusicComponents:
     volumes: VolumeStore
     controllers: TrackControllerManager
     ui: UIOrchestrator
-    healer: SessionHealer
+    playback: SessionPlayback
     playback_events: PlaybackEventHandlers
     voice_lifecycle: VoiceLifecycleHandlers
 
@@ -33,24 +33,19 @@ def create_music_components(bot: commands.Bot, volumes: VolumeStore) -> MusicCom
     """Build the explicit music object graph for one cog lifecycle."""
     connection = ConnectionManager(bot)
     state = StateManager()
-    controllers = TrackControllerManager(bot, connection)
-    ui = UIOrchestrator(bot, controllers, state)
     volume_settings = VolumeSettings(volumes)
-    healer = SessionHealer(bot, connection, state, volume_settings, ui)
-    voice_lifecycle = VoiceLifecycleHandlers(bot, connection, state, ui, healer)
-    playback_events = PlaybackEventHandlers(
-        bot,
-        connection,
-        state,
-        ui,
-        voice_lifecycle.is_healing,
-    )
+    playback = SessionPlayback(bot, connection, volume_settings)
+    controllers = TrackControllerManager(bot, connection, state, playback)
+    ui = UIOrchestrator(bot, controllers, state)
+    voice_lifecycle = VoiceLifecycleHandlers(bot, connection, state, ui, playback)
+    playback_events = PlaybackEventHandlers(bot, state, ui, playback)
     service = CoreMusicService(
         bot,
         connection,
         state,
         volume_settings,
         playback_events,
+        playback,
         voice_lifecycle,
         ui,
     )
@@ -61,7 +56,7 @@ def create_music_components(bot: commands.Bot, volumes: VolumeStore) -> MusicCom
         volumes=volumes,
         controllers=controllers,
         ui=ui,
-        healer=healer,
+        playback=playback,
         playback_events=playback_events,
         voice_lifecycle=voice_lifecycle,
     )

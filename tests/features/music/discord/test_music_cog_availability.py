@@ -23,6 +23,7 @@ from stupidbot.features.music.results import (
     MusicResultReason,
     MusicResultStatus,
     VoiceCheckResult,
+    VoiceJoinResult,
 )
 from stupidbot.features.music.service import CoreMusicService
 
@@ -438,20 +439,23 @@ class TestMusicCogJoinVisibility(unittest.IsolatedAsyncioTestCase):
     async def test_play_join_failure_feedback_remains_public(self) -> None:
         interaction = MagicMock()
         channel = MagicMock()
+        result = MusicResult[VoiceJoinResult](
+            VoiceCheckResult.CONNECTION_FAILED.status,
+            "Connection failed",
+            data=(VoiceCheckResult.CONNECTION_FAILED, None),
+            reason=MusicResultReason.CONNECTION_FAILED,
+        )
 
         with patch.object(
             self.cog,
             "_send_join_feedback",
             new=AsyncMock(),
         ) as send_feedback:
-            handled = await self.cog._handle_join_for_play(
-                interaction,
-                VoiceCheckResult.CONNECTION_FAILED,
-                channel,
-                None,
+            data = await self.cog._resolve_play_response_data(
+                interaction, result, channel
             )
 
-        self.assertFalse(handled)
+        self.assertIsNone(data)
         send_feedback.assert_awaited_once_with(
             interaction,
             result=VoiceCheckResult.CONNECTION_FAILED,

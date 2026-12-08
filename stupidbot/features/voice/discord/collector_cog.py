@@ -13,7 +13,7 @@ import logging
 import time
 import uuid
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, TypeGuard, override
 
 import discord
@@ -33,8 +33,10 @@ from stupidbot.features.voice.facts import (
     VoiceObservation,
     VoiceSnapshot,
     VoiceStateSnapshot,
+    has_clock_discontinuity,
+    require_aware,
 )
-from stupidbot.features.voice.journal import Submission, VoiceJournal
+from stupidbot.features.voice.journal import VoiceJournal
 
 if TYPE_CHECKING:
     from stupidbot.app.bot import StupidBot
@@ -56,7 +58,7 @@ class VoiceCollectorCog(commands.Cog):
         self.bot = bot
         self.journal = journal
         self._monotonic = monotonic
-        self._now = now
+        self._clock = now
         self._boot_id = uuid.uuid4().hex
         self._sequence = 0
         self._online = False
@@ -93,15 +95,12 @@ class VoiceCollectorCog(commands.Cog):
 
     @override
     async def cog_unload(self) -> None:
-        if not self._running:
-            await self.journal.close()
-            return
-        self._online = False
-        task = self._heartbeat.get_task()
-        if task is not None:
-            self._heartbeat.cancel()
-            await asyncio.gather(task, return_exceptions=True)
         if self._running:
+            self._online = False
+            task = self._heartbeat.get_task()
+            if task is not None:
+                self._heartbeat.cancel()
+                await asyncio.gather(task, return_exceptions=True)
             self._record(VoiceLifecycle(stopped=True))
             self._running = False
 
@@ -143,14 +142,23 @@ class VoiceCollectorCog(commands.Cog):
     def _raw_guild_snapshot(self, payload: JsonObject) -> None:
         guild_id = _id(payload.get("id"))
         states = payload.get("voice_states")
-        if guild_id is None or not isinstance(states, list):
+        if guild_id is None:
+            return
+        if payload.get("unavailable") is True or not isinstance(states, list):
             return
         normalized: list[VoiceStateSnapshot] = []
         for state in states:
             if not is_json_object(state):
                 raise ValueError("Invalid guild voice state")
             normalized.append(self._raw_state(state, guild_id, guild_data=payload))
-        self._record(VoiceSnapshot(tuple(normalized)), guild_id)
+        # A frame received before READY/RESUMED can be a replayed event: its
+        # roster describes the instant Discord produced it, and more buffered
+        # events may follow. Journal it raw without letting it establish
+        # coverage; only a live snapshot can close a recorded gap.
+        snapshot = VoiceSnapshot(tuple(normalized), authoritative=self._online)
+        if any(state.channel_id is None for state in snapshot.states):
+            raise ValueError("Guild voice roster contains a user outside voice")
+        self._record(snapshot, guild_id)
 
     def _raw_state(
         self,
@@ -193,11 +201,14 @@ class VoiceCollectorCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_disconnect(self) -> None:
-        if self._running and self._online:
-            self._online = False
-            self._record(
-                ObservationGap(self._now(), None, GapReason.GATEWAY_DISCONNECT)
-            )
+        if not (self._running and self._online):
+            return
+        self._online = False
+        sample = self._now(), self._monotonic()
+        self._record(
+            ObservationGap(sample[0], None, GapReason.GATEWAY_DISCONNECT),
+            sample=sample,
+        )
 
     @commands.Cog.listener()
     async def on_guild_available(self, guild: discord.Guild) -> None:
@@ -236,16 +247,10 @@ class VoiceCollectorCog(commands.Cog):
         if self._last_tick is not None:
             previous_at, previous_monotonic = self._last_tick
             elapsed = monotonic - previous_monotonic
-            wall = (moment - previous_at).total_seconds()
-            if (
-                elapsed
-                > max(
-                    config.VOICE_PROBE_MONOTONIC_JUMP_SECONDS,
-                    config.VOICE_PROBE_HEARTBEAT_SECONDS * 2,
-                )
-                or elapsed < 0
-                or abs(wall - elapsed) > 5
-            ):
+            if elapsed > max(
+                config.VOICE_PROBE_MONOTONIC_JUMP_SECONDS,
+                config.VOICE_PROBE_HEARTBEAT_SECONDS * 2,
+            ) or has_clock_discontinuity(previous_at, moment, elapsed):
                 self._record(
                     ObservationGap(
                         min(previous_at, moment),
@@ -269,8 +274,10 @@ class VoiceCollectorCog(commands.Cog):
         self._last_snapshot = self._monotonic()
 
     def _snapshot_guild(self, guild: discord.Guild) -> None:
-        # Public channel.voice_states omits unresolved channels. The guild cache
-        # retains those user IDs; mark the result local/incomplete in that case.
+        # Discord does not resend every property as a voice update, so the
+        # periodic cache snapshot is the only path that refreshes e.g. an
+        # AFK-room change. An unresolved channel keeps its user ID in the guild
+        # cache but makes the snapshot local rather than authoritative.
         cached = guild._voice_states  # pyright: ignore[reportPrivateUsage]
         states = tuple(
             _cached_state(guild, user_id, state) for user_id, state in cached.items()
@@ -284,14 +291,26 @@ class VoiceCollectorCog(commands.Cog):
     async def _before_loops(self) -> None:
         await self.bot.wait_until_ready()
 
-    def _record(self, fact: VoiceFact, guild_id: int | None = None) -> Submission:
+    def _now(self) -> datetime:
+        return _as_utc(self._clock())
+
+    def _record(
+        self,
+        fact: VoiceFact,
+        guild_id: int | None = None,
+        *,
+        sample: tuple[datetime, float] | None = None,
+    ) -> None:
+        moment, monotonic = (
+            sample if sample is not None else (self._now(), self._monotonic())
+        )
         self._sequence += 1
-        return self.journal.submit(
+        self.journal.submit(
             VoiceJournalRecord(
                 self._sequence,
                 self._boot_id,
-                self._now(),
-                self._monotonic(),
+                moment,
+                monotonic,
                 fact,
                 guild_id,
             )
@@ -342,7 +361,17 @@ def _requested_to_speak(payload: JsonObject) -> tuple[bool | None, datetime | No
         return False, None
     if not isinstance(requested, str):
         raise ValueError("Invalid requested-to-speak timestamp")
-    return True, datetime.fromisoformat(requested)
+    return True, _as_utc(datetime.fromisoformat(requested))
+
+
+def _as_utc(moment: datetime) -> datetime:
+    if moment.tzinfo is UTC:
+        return moment
+    require_aware(moment)
+    try:
+        return moment.astimezone(UTC)
+    except OverflowError as exc:
+        raise ValueError("Voice timestamp is outside the UTC datetime range") from exc
 
 
 def _cached_state(
@@ -350,6 +379,7 @@ def _cached_state(
 ) -> VoiceStateSnapshot:
     member = guild.get_member(user_id)
     channel = state.channel
+    requested = state.requested_to_speak_at
     return VoiceStateSnapshot(
         user_id,
         channel.id if channel is not None else None,
@@ -361,8 +391,8 @@ def _cached_state(
         self_stream=state.self_stream,
         self_video=state.self_video,
         suppress=state.suppress,
-        requested_to_speak=state.requested_to_speak_at is not None,
-        requested_to_speak_at=state.requested_to_speak_at,
+        requested_to_speak=requested is not None,
+        requested_to_speak_at=_as_utc(requested) if requested is not None else None,
         session_id=state.session_id,
         channel_known=channel is not None,
         afk=channel == guild.afk_channel

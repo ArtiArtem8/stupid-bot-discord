@@ -1,7 +1,7 @@
 # Voice history and metrics
 
-Voice history records what the bot observed. It does not infer activity while
-the bot was offline or disconnected.
+Voice history retains the bot's observations. Analytics can estimate activity
+during a short Gateway disconnect with a known roster on both sides.
 
 ## Collection and storage
 
@@ -28,9 +28,9 @@ reject changed content. The runtime has one schema, governed by Alembic.
 
 Every record carries `sequence`, `boot_id`, `observed_at`,
 `monotonic`, `guild_id` and `kind`. A null guild denotes a global record. Wall
-clock timestamps are UTC; monotonic time detects clock discontinuities. Within
-a boot, sequence determines record order. Boots use their earliest wall time;
-their true order cannot be recovered exactly when clocks overlap.
+clock timestamps are UTC and monotonic time detects clock discontinuities.
+Within a boot, sequence determines record order. Replay orders native boots by
+their durable opening and preserves wall-time ordering for legacy imports.
 
 Voice states retain user and channel IDs, bot identity, mute/deaf/stream/video
 flags, suppress, requested-to-speak state and timestamp, transport `session_id`,
@@ -47,8 +47,10 @@ configuration it stays unknown.
 A timeline contains room intervals, observation coverage and gaps. Intervals are
 half-open: their start is included and their end excluded. Only an authoritative
 full snapshot opens or restores coverage for its guild. An empty snapshot also
-establishes coverage; a checkpoint does not. A cache snapshot is authoritative
-only when all channel identities are resolved.
+establishes coverage. A checkpoint only advances the current horizon. Cache
+snapshots can restore ordinary coverage when all channel identities are resolved.
+Discord does not send a voice update for every property, so the periodic cache
+snapshot is also the only path that notices a changed AFK room.
 
 Replay retains every checkpoint for clock and coverage checks but does not split
 unchanged rooms at each heartbeat. Adjacent intervals with the same complete
@@ -59,12 +61,43 @@ Voice changes split intervals at their observation timestamps. Disconnects,
 clock changes, boot changes and lost writes interrupt coverage. A full snapshot
 that disagrees with replay invalidates time since the preceding authoritative
 snapshot, because the missing change's timestamp is unknown. A later snapshot
-restores coverage from its own timestamp; it does not fill the missing period.
+restores observed coverage from its own timestamp.
+
+A Gateway disconnect is recorded once, at the disconnect; a second
+`on_disconnect` while collection is still offline adds no gap, so one recorded
+gap covers the whole outage. Replay may estimate that window when the first live
+authoritative snapshot for the guild closes it within ten minutes (the author's
+provisional bound), no other gap or roster change was recorded in between, and
+both endpoint rosters have known channels and identities. The right edge is the
+cache snapshot after `READY` or `RESUMED`, because that is when the local cache
+is coherent again: Discord replays the missed events, including guild
+availability changes, before `RESUMED`. A raw roster received before that point
+describes the instant Discord produced the frame and buffered events may still
+follow, so it is journaled as raw history but cannot establish coverage; replay
+also does not apply it to the roster state. When a guild's availability changed
+during the outage, the cache after `RESUMED` can therefore retain a member that
+the replayed payload no longer lists.
+
+A recorded voice fact has no trustworthy transition time, so its receipt cannot
+be placed inside the window and the estimate is refused. Process restarts, clock
+changes, journal loss, a second recorded disconnect before the snapshot and
+scoped guild-unavailable outages also stay unknown; the cache right edge of such
+an outage can be stale. The estimate is approximate history, not a claim about
+the transition instant.
+
+Replay credits the same roster for a stable gap. When states differ it uses the
+whole earlier roster until the midpoint, rounded down to a UTC microsecond,
+then the whole later roster. Both rosters need known channels and bot identity.
+XP uses the ordinary defaults for unknown flags. An active earning flag for a
+continuing member requires a known value on both sides. Inferred room time
+contributes to the usual metrics. Inferred coverage remains separate from
+observed coverage and keeps its source gap, including an inferred empty roster.
+A later overlapping loss record can invalidate the estimate on replay.
 
 Transport `session_id` differences alone do not establish drift: Discord's cache
 may retain an older ID than the raw Gateway event. Both values remain diagnostic
-telemetry. Gaps are removed from room time and coverage, including retrospective
-and overlapping gaps. Nothing is extrapolated after the final observation.
+telemetry. Unknown time is excluded from credited room time. Every gap remains
+excluded from observed coverage. Nothing is extrapolated after the final observation.
 
 Queue overflow records the affected guild and earliest known lost timestamp.
 It does not invalidate other guilds. A failed/uncertain batch creates a
@@ -78,10 +111,10 @@ reject invalid stored variants.
 
 ## Sessions and companions
 
-A presence session groups observed visits within one guild. Channel moves,
+A presence session groups credited visits within one guild. Channel moves,
 midnight and flag changes do not split it. A return after less than five minutes
 continues the session only if guild observation covered the whole absence.
-Exactly five minutes, an observation gap or a bot restart splits it. Absent time
+Exactly five minutes, an unknown gap or a bot restart splits it. Absent time
 never contributes to voice time, XP, average or median session duration. This is
 not a count of Discord transport session IDs or physical joins. A time-limited
 query can truncate a visit.

@@ -7,8 +7,9 @@ chart lengths within authored tracks; it never calculates voice or XP policy.
 from __future__ import annotations
 
 import base64
-from collections.abc import Mapping
+from collections.abc import Callable, Hashable, Mapping
 from fractions import Fraction
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -42,6 +43,7 @@ from stupidbot.features.voice.profile.rendering.design import (
 )
 from stupidbot.features.voice.profile.rendering.raster import NativeRasterizer
 from stupidbot.i18n.catalog import catalog
+from stupidbot.i18n.policy import Language
 
 if TYPE_CHECKING:
     from xml.etree.ElementTree import Element
@@ -51,10 +53,15 @@ class DetailCardRenderer:
     """Borrow one native resource; the media owner schedules work and closes it."""
 
     def __init__(
-        self, raster: NativeRasterizer, assets: Path = ASSETS / "details"
+        self,
+        raster: NativeRasterizer,
+        assets: Path = ASSETS / "details",
+        *,
+        reuse: Callable[[Hashable, Callable[[], bytes]], bytes] | None = None,
     ) -> None:
         self.raster = raster
         self.assets = assets
+        self._reuse = reuse
 
     def _document(
         self,
@@ -120,7 +127,30 @@ class DetailCardRenderer:
             style(nodes["user-avatar"], "display", "none")
         return root, nodes
 
-    def _png(self, root: Element, nodes: dict[str, Element]) -> bytes:
+    def _png(
+        self,
+        root: Element,
+        nodes: dict[str, Element],
+        language: Language,
+        *,
+        weekday_labels: tuple[str, ...] = (),
+    ) -> bytes:
+        def draw() -> bytes:
+            if weekday_labels:
+                self._bind_weekdays(root, nodes["stat-3"], weekday_labels)
+            return self._rasterize(root, nodes)
+
+        if self._reuse is None:
+            return draw()
+        key = (
+            language,
+            catalog("voice", language).revision,
+            sha256(document_bytes(root)).digest(),
+            weekday_labels,
+        )
+        return self._reuse(key, draw)
+
+    def _rasterize(self, root: Element, nodes: dict[str, Element]) -> bytes:
         fit_texts(root, nodes, self.raster)
         (image,) = self.raster.layers((document_bytes(root),))
         with image:
@@ -157,17 +187,19 @@ class DetailCardRenderer:
         _labels(nodes, {f"metric-{i}": value for i, value in enumerate(values)})
         _labels(nodes, {f"stat-{i}": value for i, value in enumerate(stats)})
         _activity_chart(nodes, detail, messages)
-        self._bind_weekdays(root, nodes["stat-3"], detail.peak_weekdays, messages)
-        return self._png(root, nodes)
+        return self._png(
+            root,
+            nodes,
+            identity.card.language,
+            weekday_labels=_weekday_labels(detail.peak_weekdays, messages),
+        )
 
     def _bind_weekdays(
         self,
         root: Element,
         node: Element,
-        days: tuple[int, ...],
-        messages: VoiceMessages,
+        labels: tuple[str, ...],
     ) -> None:
-        labels = _weekday_labels(days, messages)
         for label in labels[:-1]:
             replace_text(node, label)
             box = self.raster.query(document_bytes(root)).get(node.attrib["id"])
@@ -228,7 +260,7 @@ class DetailCardRenderer:
             else messages.catalog.pgettext("no_observations", "No observations"),
         )
         _lifetime_labels(nodes, detail.lifetime_period, messages)
-        return self._png(root, nodes)
+        return self._png(root, nodes, identity.card.language)
 
     def render_xp(self, detail: XpDetail, identity: DetailIdentity) -> bytes:
         """Format exact policy components only at the presentation boundary."""
@@ -271,7 +303,7 @@ class DetailCardRenderer:
         if not detail.period.observed_seconds and not detail.recent_xp:
             replace_text(nodes["recent-xp"], "-")
         _lifetime_labels(nodes, detail.lifetime_period, messages)
-        return self._png(root, nodes)
+        return self._png(root, nodes, identity.card.language)
 
 
 def _hour_label(hours: tuple[int, ...], messages: VoiceMessages) -> str:

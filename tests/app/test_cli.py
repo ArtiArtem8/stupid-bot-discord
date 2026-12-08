@@ -8,7 +8,7 @@ import tracemalloc
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 from stupidbot import settings as config
 from stupidbot.app import cli as entry
@@ -29,10 +29,7 @@ class TestMainTracing(unittest.IsolatedAsyncioTestCase):
                 bot = MagicMock()
                 bot.restore_state = AsyncMock()
                 bot.start = AsyncMock()
-                bot.save_state = AsyncMock(return_value=0.0)
                 bot.close = AsyncMock()
-                bot.__aenter__ = AsyncMock(return_value=bot)
-                bot.__aexit__ = AsyncMock(return_value=False)
                 args = ["main.py", "--tracemalloc"] if enabled else ["main.py"]
                 root = Path(directory)
                 selected = (
@@ -65,9 +62,10 @@ class TestMainTracing(unittest.IsolatedAsyncioTestCase):
                     with patch.object(entry, "StupidBot", side_effect=create):
                         await entry.main()
                 self.assertEqual(trace.call_count, int(enabled))
-                bot.start.assert_awaited_once_with(token=credential)
-                bot.save_state.assert_not_awaited()
-                bot.close.assert_awaited_once()
+                self.assertEqual(
+                    bot.mock_calls,
+                    [call.restore_state(), call.start(token=credential), call.close()],
+                )
 
 
 class TestTerminationHandling(unittest.IsolatedAsyncioTestCase):
@@ -111,8 +109,6 @@ class TestTerminationHandling(unittest.IsolatedAsyncioTestCase):
         bot = MagicMock()
         bot.restore_state = AsyncMock()
         bot.close = AsyncMock(side_effect=asyncio.CancelledError)
-        bot.__aenter__ = AsyncMock(return_value=bot)
-        bot.__aexit__ = AsyncMock(return_value=False)
 
         async def terminate(*, token: str) -> None:
             self.assertEqual(token, "test")

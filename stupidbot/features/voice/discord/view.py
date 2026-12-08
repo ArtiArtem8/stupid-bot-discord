@@ -5,8 +5,11 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from contextlib import ExitStack
+from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
+from io import BytesIO
 from typing import Self, override
 
 import discord
@@ -25,13 +28,32 @@ from stupidbot.features.voice.discord.attachments import (
     detail_embed,
     retained_attachments,
 )
-from stupidbot.features.voice.profile.appearance import LevelAppearance
-from stupidbot.features.voice.profile.media import RenderBusyError
+from stupidbot.features.voice.messages import VoiceMessages
+from stupidbot.features.voice.profile.media import (
+    MEDIA_BYTE_LIMIT,
+    ProfileMedia,
+    RenderBusyError,
+)
+from stupidbot.features.voice.profile.model import VoiceProfile
+from stupidbot.features.voice.profile.presentation import CardIdentity
+from stupidbot.features.voice.timeline import VoiceTimeline
 from stupidbot.i18n.catalog import catalog
 from stupidbot.i18n.discord import interaction_context
-from stupidbot.i18n.policy import Language, PresentationContext
 
 logger = logging.getLogger(__name__)
+
+
+async def send_profile_busy(interaction: discord.Interaction) -> None:
+    """Tell the requester privately that profile preparation cannot admit work."""
+    context = await interaction_context(interaction, private=True)
+    await FeedbackUI.send(
+        interaction,
+        feedback_type=FeedbackType.INFO,
+        description=catalog("voice", context.language).pgettext(
+            "busy", "Cards are busy right now. Please try again later."
+        ),
+        ephemeral=True,
+    )
 
 
 class ProfileDetail(StrEnum):
@@ -40,6 +62,25 @@ class ProfileDetail(StrEnum):
     ACTIVITY = "activity"
     PEOPLE = "people"
     XP = "xp"
+
+
+@dataclass(frozen=True, slots=True)
+class ProfileSlice:
+    """Source of the displayed lifetime and recent values until Refresh."""
+
+    timeline: VoiceTimeline
+    as_of: datetime
+    profile: VoiceProfile
+    identity: CardIdentity
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedProfile:
+    """Image bytes for one edit; the view keeps only its confirmed slice."""
+
+    source: ProfileSlice
+    main: ProfileMedia | None
+    details: dict[ProfileDetail, ProfileMedia]
 
 
 class ProfileAction(StrEnum):
@@ -84,32 +125,31 @@ class ProfileActionButton(discord.ui.Button["VoiceProfileView"]):
 
 
 class VoiceProfileView(discord.ui.View):
-    """Serialize reveals, refresh and deletion; retain only displayed identity.
+    """Serialize edits and retain the slice of the last confirmed publication.
 
-    A second click can arrive while rendering awaits. The action lock protects
-    the message and revealed_order together, and duplicates are checked inside
-    it. A provisional serialization omits the reveal button during upload; the
-    actual control and revealed state change only after Discord accepts the edit.
+    The action lock protects the confirmation of the message, slice and visible
+    details together. A lost receipt leaves the last confirmation intact but
+    disables attachment retention until a full payload succeeds.
     """
 
     def __init__(
         self,
         owner_id: int,
-        refresh: Callable[[discord.Interaction], Awaitable[None]],
+        prepare: Callable[
+            [ProfileSlice | None, tuple[ProfileDetail, ...], bool],
+            Awaitable[PreparedProfile],
+        ],
         *,
-        reveal: Callable[[discord.Interaction, ProfileDetail], Awaitable[discord.File]],
         private: bool = True,
-        context: PresentationContext,
     ) -> None:
         super().__init__(timeout=600)
         self.owner_id = owner_id
         self.private = private
-        self.context = context
         self.revealed_order: list[ProfileDetail] = []
-        self.look: ProfileLook | None = None
         self.message: discord.InteractionMessage | None = None
-        self._on_refresh = refresh
-        self._on_reveal = reveal
+        self.slice: ProfileSlice | None = None
+        self._prepare = prepare
+        self._uncertain = False
         self._action_lock = asyncio.Lock()
         self._pending_action: ProfileAction | None = None
         self.buttons: dict[ProfileAction, ProfileActionButton] = {}
@@ -130,6 +170,11 @@ class VoiceProfileView(discord.ui.View):
             if button in self.children and button.action != self._pending_action
         ]
         return [{"type": 1, "components": components}] if components else []
+
+    async def open(self, interaction: discord.Interaction) -> bool:
+        """Publish the deferred command response using the Refresh edit path."""
+        async with self._action_lock:
+            return await self._show(interaction)
 
     @override
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
@@ -177,21 +222,13 @@ class VoiceProfileView(discord.ui.View):
             if action is ProfileAction.DELETE:
                 await self._delete(interaction)
             elif action is ProfileAction.REFRESH:
-                await self._on_refresh(interaction)
+                await self._show(interaction)
             else:
                 detail = ProfileDetail(action.value)
                 if detail not in self.revealed_order:
-                    await self._reveal(interaction, detail)
+                    await self._show(interaction, detail)
         except RenderBusyError:
-            context = await interaction_context(interaction, private=True)
-            await FeedbackUI.send(
-                interaction,
-                feedback_type=FeedbackType.INFO,
-                description=catalog("voice", context.language).pgettext(
-                    "busy", "Cards are busy right now. Please try again later."
-                ),
-                ephemeral=True,
-            )
+            await send_profile_busy(interaction)
         except Exception:
             # This UI boundary owns retry feedback; no names or statistics in logs.
             logger.warning("Voice profile %s failed", action.value)
@@ -207,30 +244,86 @@ class VoiceProfileView(discord.ui.View):
                 ephemeral=True,
             )
 
-    async def _reveal(
-        self, interaction: discord.Interaction, detail: ProfileDetail
-    ) -> None:
-        if self.message is None:
+    async def _show(
+        self, interaction: discord.Interaction, detail: ProfileDetail | None = None
+    ) -> bool:
+        if self.is_finished():
+            return False
+        visible = tuple(self.revealed_order)
+        if detail is None:
+            prepared = await self._prepare(None, visible, True)
+        else:
+            source = self.slice
+            if source is None:
+                raise RuntimeError("Profile slice is unavailable")
+            visible = (*visible, detail)
+            requested = visible if self._uncertain else (detail,)
+            prepared = await self._prepare(source, requested, self._uncertain)
+        if self.is_finished():
+            return False
+        with ExitStack() as files:
+            attachments = self._attachments(
+                prepared, files, min(MEDIA_BYTE_LIMIT, interaction.filesize_limit)
+            )
+            message = await self._edit(interaction, attachments, visible, detail)
+        if self.is_finished():
+            return False
+        self.message = message
+        self.slice = prepared.source
+        self._uncertain = False
+        if detail is not None:
+            self.remove_item(self.buttons[ProfileAction(detail.value)])
+            self.revealed_order.append(detail)
+        return True
+
+    def _attachments(
+        self, prepared: PreparedProfile, files: ExitStack, limit: int
+    ) -> list[discord.Attachment | discord.File]:
+        attachments: list[discord.Attachment | discord.File] = []
+        if prepared.main is not None:
+            identity = prepared.source.identity
+            media = prepared.main.within(limit)
+            description = VoiceMessages(catalog("voice", identity.language)).attachment(
+                display_name=identity.display_name, guild_name=identity.guild_name
+            )
+            attachments.append(
+                _file(files, media, f"voice-profile.{media.extension}", description)
+            )
+        elif self.message is not None:
+            attachments.extend(retained_attachments(self.message))
+        else:
             raise RuntimeError("Profile message is unavailable")
-        attachment = await self._on_reveal(interaction, detail)
+        for detail, media in prepared.details.items():
+            attachments.append(
+                _file(files, media.within(limit), f"voice-{detail.value}.png")
+            )
+        return attachments
+
+    async def _edit(
+        self,
+        interaction: discord.Interaction,
+        attachments: list[discord.Attachment | discord.File],
+        visible: tuple[ProfileDetail, ...],
+        detail: ProfileDetail | None,
+    ) -> discord.InteractionMessage:
+        self._pending_action = (
+            ProfileAction(detail.value) if detail is not None else None
+        )
         try:
-            self._pending_action = ProfileAction(detail.value)
-            # Use our latest successful response, never the click's stale message.
-            message = await interaction.edit_original_response(
-                attachments=[*retained_attachments(self.message), attachment],
-                embeds=[
-                    detail_embed(f"voice-{kind.value}.png")
-                    for kind in (*self.revealed_order, detail)
-                ],
+            return await interaction.edit_original_response(
+                attachments=attachments,
+                embeds=[detail_embed(f"voice-{kind.value}.png") for kind in visible],
                 view=self,
             )
+        except discord.HTTPException as error:
+            if error.status == 408 or error.status >= 500:
+                self._uncertain = True
+            raise
+        except (Exception, asyncio.CancelledError):
+            self._uncertain = True
+            raise
         finally:
             self._pending_action = None
-            attachment.close()
-            attachment.fp.close()
-        self.message = message
-        self.remove_item(self.buttons[ProfileAction(detail.value)])
-        self.revealed_order.append(detail)
 
     async def _delete(self, interaction: discord.Interaction) -> None:
         if self.private:
@@ -242,13 +335,20 @@ class VoiceProfileView(discord.ui.View):
         self.stop()
 
     @override
+    def stop(self) -> None:
+        self.slice = None
+        self.message = None
+        super().stop()
+
+    @override
     async def on_timeout(self) -> None:
+        message = self.message
         self.stop()
         async with self._action_lock:
-            if self.message is None:
+            if message is None:
                 return
             try:
-                await self.message.edit(view=None)
+                await message.edit(view=None)
             except discord.NotFound:
                 pass
             except discord.HTTPException as error:
@@ -268,13 +368,10 @@ class VoiceProfileView(discord.ui.View):
         await handle_app_command_error(interaction, error)
 
 
-@dataclass(frozen=True, slots=True)
-class ProfileLook:
-    """Displayed identity retained by the View; contains no image bytes."""
-
-    display_name: str
-    guild_name: str
-    appearance: LevelAppearance
-    avatar: discord.Asset
-    timezone_label: str
-    language: Language = field(kw_only=True)
+def _file(
+    files: ExitStack, media: ProfileMedia, filename: str, description: str | None = None
+) -> discord.File:
+    buffer = files.enter_context(BytesIO(media.data))
+    file = discord.File(buffer, filename=filename, description=description)
+    files.callback(file.close)
+    return file

@@ -2,22 +2,22 @@
 
 import asyncio
 import unittest
-from io import BytesIO
 from typing import override
 from unittest.mock import AsyncMock, MagicMock, patch
-from zoneinfo import ZoneInfo
 
 import discord
 
 from stupidbot.discord_ui.feedback import FeedbackUI
 from stupidbot.features.voice.discord import view as view_module
 from stupidbot.features.voice.discord.view import (
+    PreparedProfile,
     ProfileAction,
     ProfileDetail,
+    ProfileSlice,
     VoiceProfileView,
 )
 from stupidbot.features.voice.profile.media import RenderBusyError
-from stupidbot.i18n.policy import Language, PresentationContext
+from tests.features.voice.discord.fixtures import profile_request
 from tests.features.voice.discord.test_profile_cog import interaction
 
 
@@ -36,15 +36,9 @@ def attachment(name: str) -> MagicMock:
 class TestDetailView(unittest.IsolatedAsyncioTestCase):
     @override
     async def asyncSetUp(self) -> None:
-        self.refresh = AsyncMock()
-        self.reveal = AsyncMock(side_effect=self._render)
-        self.view = VoiceProfileView(
-            10,
-            self.refresh,
-            reveal=self.reveal,
-            private=False,
-            context=PresentationContext(Language.RU, ZoneInfo("UTC")),
-        )
+        self.prepare = AsyncMock(side_effect=self._render)
+        self.view = VoiceProfileView(10, self.prepare, private=False)
+        self.view.slice = profile_request().source
         self.message = MagicMock(spec=discord.InteractionMessage)
         self.message.attachments = [attachment("voice-profile.webp")]
         self.message.embeds = []
@@ -58,9 +52,9 @@ class TestDetailView(unittest.IsolatedAsyncioTestCase):
 
     @staticmethod
     async def _render(
-        _item: discord.Interaction, detail: ProfileDetail
-    ) -> discord.File:
-        return discord.File(BytesIO(b"png"), filename=f"voice-{detail.value}.png")
+        source: ProfileSlice, details: tuple[ProfileDetail, ...], full: bool
+    ) -> PreparedProfile:
+        return profile_request(source=source, details=details, full=full)
 
     async def _click(self, action: ProfileAction) -> MagicMock:
         item = interaction()
@@ -142,8 +136,7 @@ class TestDetailView(unittest.IsolatedAsyncioTestCase):
                 self.view.buttons[ProfileAction.DELETE],
             ],
         )
-        self.refresh.assert_not_awaited()
-        self.assertEqual(self.reveal.await_count, 3)
+        self.assertEqual(self.prepare.await_count, 3)
 
     async def test_activity_then_xp_has_no_people_render(self) -> None:
         await self._click(ProfileAction.ACTIVITY)
@@ -153,25 +146,39 @@ class TestDetailView(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn(self.view.buttons[ProfileAction.PEOPLE], self.view.children)
 
+    def test_detail_buttons_keep_their_custom_emojis_without_text_labels(self) -> None:
+        expected = {
+            ProfileAction.ACTIVITY: "<:statistic:1555684012809388173>",
+            ProfileAction.PEOPLE: "<:social:1555684011177672725>",
+            ProfileAction.XP: "<:xp:1555684015057543229>",
+            ProfileAction.REFRESH: "<:restart:1447913966939406366>",
+            ProfileAction.DELETE: "<:trash:1554958233444032653>",
+        }
+        for action, emoji in expected.items():
+            with self.subTest(action=action):
+                button = self.view.buttons[action]
+                self.assertEqual(str(button.emoji), emoji)
+                self.assertIsNone(button.label)
+
     async def test_dispatched_click_after_button_removal_is_acknowledged(self) -> None:
         await self._click(ProfileAction.ACTIVITY)
         duplicate = interaction()
         await self.view.buttons[ProfileAction.ACTIVITY].callback(duplicate)
         duplicate.response.defer.assert_awaited_once()
         duplicate.edit_original_response.assert_not_awaited()
-        self.reveal.assert_awaited_once()
+        self.prepare.assert_awaited_once()
 
     async def test_double_click_waits_then_rechecks_revealed_state(self) -> None:
         started, release, deferred = asyncio.Event(), asyncio.Event(), asyncio.Event()
 
         async def render(
-            item: discord.Interaction, detail: ProfileDetail
-        ) -> discord.File:
+            source: ProfileSlice, details: tuple[ProfileDetail, ...], full: bool
+        ) -> PreparedProfile:
             started.set()
             await release.wait()
-            return await self._render(item, detail)
+            return await self._render(source, details, full)
 
-        self.reveal.side_effect = render
+        self.prepare.side_effect = render
         first = asyncio.create_task(self._click(ProfileAction.ACTIVITY))
         await started.wait()
         second = interaction()
@@ -182,14 +189,14 @@ class TestDetailView(unittest.IsolatedAsyncioTestCase):
         await deferred.wait()
         release.set()
         await asyncio.gather(first, duplicate)
-        self.reveal.assert_awaited_once()
+        self.prepare.assert_awaited_once()
         second.edit_original_response.assert_not_awaited()
         self.assertEqual(self.view.revealed_order, [ProfileDetail.ACTIVITY])
 
     async def test_render_and_busy_failures_keep_button_and_message(self) -> None:
         for error in (RuntimeError("render"), RenderBusyError("busy")):
             with self.subTest(error=type(error).__name__):
-                self.reveal.side_effect = error
+                self.prepare.side_effect = error
                 item = interaction()
                 with patch.object(FeedbackUI, "send", AsyncMock()) as feedback:
                     await self.view.perform(ProfileAction.ACTIVITY, item)
@@ -203,17 +210,15 @@ class TestDetailView(unittest.IsolatedAsyncioTestCase):
                 )
 
     async def test_upload_failure_restores_serialization_and_closes_file(self) -> None:
-        file = discord.File(BytesIO(b"png"), filename="voice-activity.png")
-        self.reveal.side_effect = None
-        self.reveal.return_value = file
         before = self.view.to_components()
         item = interaction()
         item.edit_original_response.side_effect = discord.HTTPException(
-            MagicMock(status=503), "Unavailable"
+            MagicMock(status=400), "Invalid upload"
         )
         with patch.object(FeedbackUI, "send", AsyncMock()):
             await self.view.perform(ProfileAction.ACTIVITY, item)
-        self.assertTrue(file.fp.closed)
+        files = item.edit_original_response.call_args.kwargs["attachments"]
+        self.assertTrue(files[-1].fp.closed)
         self.assertEqual(self.view.to_components(), before)
         self.assertEqual(self.view.revealed_order, [])
         self.assertIs(self.view.message, self.message)
@@ -224,19 +229,19 @@ class TestDetailView(unittest.IsolatedAsyncioTestCase):
             view_module, "check_component_access", AsyncMock(return_value=False)
         ):
             await self.view.perform(ProfileAction.XP, interaction())
-        self.reveal.assert_not_awaited()
+        self.prepare.assert_not_awaited()
 
     async def test_delete_waits_for_reveal(self) -> None:
         started, release, deferred = asyncio.Event(), asyncio.Event(), asyncio.Event()
 
         async def render(
-            item: discord.Interaction, detail: ProfileDetail
-        ) -> discord.File:
+            source: ProfileSlice, details: tuple[ProfileDetail, ...], full: bool
+        ) -> PreparedProfile:
             started.set()
             await release.wait()
-            return await self._render(item, detail)
+            return await self._render(source, details, full)
 
-        self.reveal.side_effect = render
+        self.prepare.side_effect = render
         revealing = asyncio.create_task(self._click(ProfileAction.XP))
         await started.wait()
         item = interaction()

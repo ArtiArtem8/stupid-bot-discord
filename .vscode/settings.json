@@ -105,7 +105,7 @@
     ],
     "python.testing.unittestEnabled": false,
     "python.testing.pytestEnabled": true,
-    "python.languageServer": "None",
+    "python.languageServer": "Default",
     "basedpyright.analysis.diagnosticMode": "workspace",
     "basedpyright.disableOrganizeImports": true
 }
