@@ -61,7 +61,7 @@ class TestStorageLifecycle(unittest.IsolatedAsyncioTestCase):
             self.fail("Missing music cog")
         self.assertIs(music.components.volumes, bot.volume_repository)
         self.assertIs(
-            music.components.healer.volume_settings,
+            music.components.playback.volumes,
             music.components.service.volume_settings,
         )
         await bot.birthday_repository.set_user_birthday(

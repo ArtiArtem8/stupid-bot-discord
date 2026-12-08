@@ -4,26 +4,33 @@ import asyncio
 import copy
 import secrets
 import unittest
-from collections.abc import AsyncGenerator, Mapping
-from contextlib import asynccontextmanager
+from collections.abc import Mapping
+from time import monotonic
 from typing import Literal, override
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
-import aiohttp
 import discord
 import mafic
 from discord.ext import commands
+from mafic.errors import RequestNotSent
 from mafic.typings import JSONValue, TrackWithInfo
 from mafic.typings import Player as PlayerPayload
 from mafic.typings.incoming import TrackEndEvent as TrackEndPayload
 
-from stupidbot import settings as config
 from stupidbot.features.music.composition import create_music_components
-from stupidbot.features.music.playback.models import PlaybackAttempt
+from stupidbot.features.music.playback.models import (
+    PLAYBACK_USER_DATA_KEY,
+    PlaybackAttempt,
+    RepeatMode,
+)
 from stupidbot.features.music.playback.player import MusicPlayer
 from stupidbot.features.music.repository import VolumeData, VolumeRepository
-from stupidbot.features.music.results import MusicResult
-from stupidbot.features.music.runtime import recovery
+from stupidbot.features.music.results import (
+    MusicErrorCode,
+    MusicResultReason,
+    VoiceCheckResult,
+)
+from stupidbot.features.music.runtime.session import MusicSession
 from tests.features.music.fixtures import make_playlist, make_track
 from tests.storage.fixtures import temporary_database
 
@@ -63,6 +70,10 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         self.channel._get_voice_client_key.return_value = (1, "guild_id")
         self.channel.connect = AsyncMock(side_effect=self._connect_voice)
         self.guild.get_channel.return_value = self.channel
+        self.member = MagicMock(
+            spec=discord.Member, voice=MagicMock(channel=self.channel)
+        )
+        self.guild.get_member.return_value = self.member
         self.bot.get_guild.return_value = self.guild
         self.bot.guilds = [self.guild]
         self.bot._connection = MagicMock(
@@ -81,8 +92,18 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
             client=self.bot,
         )
         self.node._version = 4
+        self.node._session_id = "initial"
         self.node._available = True
-        self.enterContext(patch.object(mafic.Node, "destroy", new=AsyncMock()))
+        self.destroy = self.enterContext(
+            patch.object(mafic.Node, "destroy", new=AsyncMock())
+        )
+        self.enterContext(
+            patch.object(mafic.Node, "fetch_player", side_effect=self._fetch_player)
+        )
+
+        self.launches: list[tuple[str, int | None, bool | None]] = []
+        self.launch_error: Exception | None = None
+        self.control_errors: dict[tuple[int | None, bool | None], Exception] = {}
         self.playback_requested = asyncio.Event()
         self.playback_cancelled = asyncio.Event()
         self.release_playback = asyncio.Event()
@@ -99,9 +120,7 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
             patch.object(
                 mafic.Node,
                 "fetch_tracks",
-                new=AsyncMock(
-                    side_effect=[make_playlist("queue", tracks), [tracks[0]]]
-                ),
+                new=AsyncMock(return_value=make_playlist("queue", tracks)),
             )
         )
         self.components = create_music_components(self.bot, self.volumes)
@@ -114,6 +133,7 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(result.is_success)
         self.original = self._current_player()
+        self.session = self._session()
         await self.components.playback_events._on_track_start(
             MagicMock(player=self.original, track=self.original.current)
         )
@@ -155,6 +175,7 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         **_kwargs: object,
     ) -> PlayerPayload:
         if isinstance(track, mafic.Track):
+            self.launches.append((track.identifier, position, pause))
             self.playback_requested.set()
             try:
                 await self.release_playback.wait()
@@ -162,7 +183,11 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
                 self.playback_cancelled.set()
                 await self.release_playback.wait()
                 raise
+            if self.launch_error is not None:
+                raise self.launch_error
             self.remote["track"] = track_payload(track, user_data or {})
+        elif (error := self.control_errors.get((position, pause))) is not None:
+            raise error
         if volume is not None:
             self.remote["volume"] = volume
         if position is not None:
@@ -177,68 +202,29 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
             self.fail("Expected a usable voice player")
         return player
 
-    async def _add_replacement_node(
-        self, *, label: str = "recovery"
-    ) -> mafic.Node[discord.Client]:
-        node = mafic.Node[discord.Client](
-            host="localhost",
-            port=2333,
-            label=label,
-            password=self.id(),
-            client=self.bot,
-        )
-        node._version = 4
-        node._available = True
-        with patch.object(mafic.Node, "connect", new=AsyncMock()):
-            await self.components.connection.pool.add_node(node)
-        self.node = node
-        return node
+    async def _fetch_player(self, _guild_id: int) -> PlayerPayload:
+        return copy.deepcopy(self.remote)
 
-    @asynccontextmanager
-    async def _restoring_confirmation(
+    def _session(self) -> MusicSession:
+        session = self.components.state.get_session(1)
+        if session is None:
+            self.fail("Expected a guild music session")
+        return session
+
+    def _attempt(self, player: MusicPlayer) -> PlaybackAttempt:
+        attempt = player.current_attempt
+        if attempt is None:
+            self.fail("Expected a launched attempt")
+        return attempt
+
+    def _end_event(
         self,
-    ) -> AsyncGenerator[tuple[MusicPlayer, asyncio.Event, asyncio.Task[bool]]]:
-        entered, release = asyncio.Event(), asyncio.Event()
-        confirm = self.components.healer._confirm_restored_track_active
-
-        async def hold_confirmation(
-            player: MusicPlayer,
-            attempt: PlaybackAttempt,
-            *,
-            guild_id: int,
-            context: str,
-        ) -> bool:
-            entered.set()
-            await release.wait()
-            return await confirm(player, attempt, guild_id=guild_id, context=context)
-
-        with (
-            patch.object(
-                self.components.healer,
-                "_confirm_restored_track_active",
-                side_effect=hold_confirmation,
-            ),
-            patch.object(recovery, "RESTORE_CONFIRM_DELAY_SECONDS", 0),
-        ):
-            healing = asyncio.create_task(self.components.service.heal(1))
-            try:
-                await asyncio.wait_for(entered.wait(), 5)
-                yield self._current_player(), release, healing
-            finally:
-                release.set()
-                if not healing.done():
-                    healing.cancel()
-                await asyncio.gather(healing, return_exceptions=True)
-
-    async def _dispatch_restore_end(
-        self, player: MusicPlayer, reason: Literal["finished", "loadFailed"]
+        player: MusicPlayer,
+        attempt: PlaybackAttempt,
+        reason: Literal["finished", "loadFailed"] = "finished",
     ) -> mafic.TrackEndEvent[MusicPlayer]:
-        track = player.current
-        if track is None:
-            self.fail("Expected active transport playback")
-        await self.components.playback_events._on_track_start(
-            mafic.TrackStartEvent(player=player, track=track)
-        )
+        track = copy.copy(attempt.entry.track)
+        track.user_data = {PLAYBACK_USER_DATA_KEY: attempt.event_token}
         payload: TrackEndPayload = {
             "op": "event",
             "type": "TrackEndEvent",
@@ -246,671 +232,575 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
             "track": track_payload(track, track.user_data),
             "reason": reason,
         }
-        self.remote["track"] = None
-        player.dispatch_event(payload)
+        if player.assigned_node is not None:
+            player.dispatch_event(payload)
         return mafic.TrackEndEvent(player=player, track=track, payload=payload)
 
-    async def test_restore_completion_before_listener_preserves_queue_and_history(
-        self,
-    ) -> None:
-        self.original._position = 59_500
-        async with self._restoring_confirmation() as (player, release, healing):
-            event = await self._dispatch_restore_end(player, "finished")
-            release.set()
-            self.assertTrue(await asyncio.wait_for(healing, 5))
-            self.assertIs(self._current_player(), player)
-            current = player.current_entry
-            if current is None:
-                self.fail("Expected the next queued entry")
-            self.assertEqual(current.track.identifier, "next")
-            self.assertEqual(
-                [entry.track.identifier for entry in player.queue], ["last"]
-            )
-            await self.components.playback_events._on_track_end(event)
-            await self.components.playback_events._on_track_end(event)
-            self.assertIs(player.current_entry, current)
-            session = self.components.state.get_session(1)
-            if session is None:
-                self.fail("Expected preserved session")
-            self.assertEqual(
-                [track.title for track in session.tracks], ["Track current"]
-            )
-            controller = self.components.controllers.controllers[1]
-            self.assertIs(controller.attempt, player.current_attempt)
-
-    async def test_restore_completion_after_listener_keeps_idle_session_connected(
-        self,
-    ) -> None:
-        self.original.clear_queue()
-        async with self._restoring_confirmation() as (player, release, healing):
-            event = await self._dispatch_restore_end(player, "finished")
-            await self.components.playback_events._on_track_end(event)
-            release.set()
-            self.assertTrue(await asyncio.wait_for(healing, 5))
-            self.assertIs(self._current_player(), player)
-            self.assertIsNone(player.current_attempt)
-            self.assertEqual(player.queue_snapshot(), ())
-            self.assertNotIn(1, self.components.controllers.controllers)
-
-    async def test_warm_completion_and_successor_failure_restore_audible_queue(
-        self,
-    ) -> None:
-        current = self.original.current_entry
-        if current is None:
-            self.fail("Expected original entry")
-        current.track.source = "youtube"
-        self.original._position = 59_500
-        async with self._restoring_confirmation() as (player, release, healing):
-            with patch.object(
-                player, "seek_attempt", wraps=player.seek_attempt
-            ) as seek:
-                finished = await self._dispatch_restore_end(player, "finished")
-                await self.components.playback_events._on_track_end(finished)
-                self.assertEqual(self.remote["volume"], 0)
-                failed = await self._dispatch_restore_end(player, "loadFailed")
-                await self.components.playback_events._on_track_end(failed)
-                release.set()
-                self.assertTrue(await asyncio.wait_for(healing, 5))
-                seek.assert_not_awaited()
-            successor = player.current_entry
-            if successor is None:
-                self.fail("Expected the last queued entry")
-            self.assertEqual(successor.track.identifier, "last")
-            self.assertEqual(player.queue_snapshot(), ())
-            self.assertEqual(self.remote["volume"], 37)
-            self.assertFalse(player.paused)
-            self.assertIs(
-                self.components.controllers.controllers[1].attempt,
-                player.current_attempt,
-            )
-
-    async def test_original_restore_load_failure_still_fails(self) -> None:
-        async with self._restoring_confirmation() as (player, release, healing):
-            event = await self._dispatch_restore_end(player, "loadFailed")
-            await self.components.playback_events._on_track_end(event)
-            release.set()
-            self.assertFalse(await asyncio.wait_for(healing, 5))
-            self.assertIsNone(self.guild.voice_client)
-            self.assertNotIn(1, self.components.controllers.controllers)
-
-    async def test_restore_finishing_during_controller_delivery_publishes_successor(
-        self,
-    ) -> None:
-        entered, release_delivery = asyncio.Event(), asyncio.Event()
-        spawn = self.components.ui.spawn_controller
-
-        async def hold_original_controller(
-            player: MusicPlayer, attempt: PlaybackAttempt
-        ) -> None:
-            if attempt.entry.track.identifier == "current":
-                entered.set()
-                await release_delivery.wait()
-            await spawn(player, attempt)
-
-        async with self._restoring_confirmation() as (player, release, healing):
-            with patch.object(
-                self.components.ui,
-                "spawn_controller",
-                side_effect=hold_original_controller,
-            ):
-                try:
-                    release.set()
-                    await asyncio.wait_for(entered.wait(), 5)
-                    event = await self._dispatch_restore_end(player, "finished")
-                    release_delivery.set()
-                    self.assertTrue(await asyncio.wait_for(healing, 5))
-                finally:
-                    release_delivery.set()
-
-            successor = player.current_entry
-            if successor is None:
-                self.fail("Expected the next queued entry")
-            self.assertEqual(successor.track.identifier, "next")
-            self.assertIs(
-                self.components.controllers.controllers[1].attempt,
-                player.current_attempt,
-            )
-            await self.components.playback_events._on_track_end(event)
-            self.assertIs(player.current_entry, successor)
-
-    async def test_heal_restores_current_queue_and_persisted_volume(self) -> None:
-        current = self.original.current_entry
-        queued = self.original.queue_snapshot()
-        session = self.components.state.get_session(1)
-        controller = self.components.controllers.controllers[1]
-        self.assertIsNotNone(current)
-        self.assertEqual(len(queued), 2)
-        self.assertIsNotNone(session)
-        self.assertTrue((await self.components.service.pause(1)).is_success)
-        await self.volumes.save(VolumeData(1, 73))
-        self.assertEqual(self.remote["volume"], 37)
-        self.original.mark_stale()
-        self.assertIsNone(self.components.connection.get_player(1))
-        self.assertIs(self.components.healer.get_recoverable_player(1), self.original)
-
-        self.assertTrue(await asyncio.wait_for(self.components.service.heal(1), 10))
-
-        restored = self._current_player()
-        self.assertIsNot(restored, self.original)
-        self.assertTrue(self.original.is_stale)
-        self.assertEqual(restored.current_entry, current)
-        self.assertEqual(restored.queue_snapshot(), queued)
-        self.assertEqual(self.remote["volume"], 73)
-        self.assertTrue(restored.paused)
-        self.assertEqual(await self.volumes.get_volume(1), 73)
-        self.assertIs(self.components.state.get_session(1), session)
-        self.assertIs(self.node.get_player(1), restored)
-        self.assertTrue(controller.is_finished())
-        replacement = self.components.controllers.controllers[1]
-        self.assertIs(replacement.player, restored)
-        self.assertIs(replacement.attempt, restored.current_attempt)
-        self.assertFalse(self.components.voice_lifecycle.is_healing(1))
-        self.assertFalse(self.components.connection.is_recovering(1))
-
-    async def test_unavailable_node_preserves_cached_playback_for_later_recovery(
-        self,
-    ) -> None:
-        current = self.original.current_entry
-        queued = self.original.queue_snapshot()
-        self.assertIsNotNone(current)
-        self.assertEqual(len(queued), 2)
-        self.original.mark_stale()
+    async def _outage(self) -> None:
         self.node._available = False
-        with patch.object(
-            mafic.NodePool,
-            "add_node",
-            new=AsyncMock(side_effect=AssertionError("Unexpected node connection")),
-        ) as connect:
-            for deadline in (float("inf"), 0.0):
-                with self.subTest(retry_deadline=deadline):
-                    self.components.connection._next_connect_retry_at = deadline
-                    self.assertFalse(
-                        await asyncio.wait_for(self.components.service.heal(1), 5)
-                    )
-                    self.assertIs(self.guild.voice_client, self.original)
-                    self.assertIs(
-                        self.components.healer.get_recoverable_player(1), self.original
-                    )
-                    self.assertEqual(self.original.current_entry, current)
-                    self.assertEqual(self.original.queue_snapshot(), queued)
-            connect.assert_not_awaited()
+        await self.components.voice_lifecycle.on_node_unavailable(self.node)
 
+    async def _ready(self, *, new_session: bool = False) -> None:
+        if new_session:
+            self.node._session_id = "replacement"
         self.node._available = True
-        self.assertTrue(await asyncio.wait_for(self.components.service.heal(1), 10))
+        await self.components.voice_lifecycle.on_node_ready(self.node)
 
-        restored = self._current_player()
-        self.assertIsNot(restored, self.original)
-        self.assertEqual(restored.current_entry, current)
-        self.assertEqual(restored.queue_snapshot(), queued)
-
-    async def test_node_loss_restores_playback_and_queue_after_reconnection(
+    async def test_resumed_player_keeps_current_waiting_controller_and_pause(
         self,
     ) -> None:
-        current = self.original.current_entry
-        queued = self.original.queue_snapshot()
-        session = self.components.state.get_session(1)
-        old_node = self.node
-        old_node._available = False
-        with patch.object(self.components.connection, "start_lazy_connect"):
-            await asyncio.wait_for(
-                self.components.voice_lifecycle.on_node_unavailable(old_node), 5
-            )
-        self.assertIsNone(self.guild.voice_client)
-        self.assertTrue(self.components.voice_lifecycle.is_healing(1))
-        self.assertIs(self.components.voice_lifecycle.recovery_channel(1), self.channel)
-        recovery_task = self.components.voice_lifecycle._healing_tasks[1]
+        attempt = self._attempt(self.original)
+        snapshot = self.session.snapshot()
+        controller = self.components.controllers.controllers[1]
+        await self.original.pause()
+        await self._outage()
+        await self._ready()
 
-        replacement = await self._add_replacement_node()
-        await self.components.voice_lifecycle.on_node_ready(replacement)
-        await asyncio.wait_for(asyncio.shield(recovery_task), 10)
+        self.assertIs(self.session.player, self.original)
+        self.assertIs(self.original.current_attempt, attempt)
+        self.assertIs(self.components.controllers.controllers[1], controller)
+        self.assertEqual(self.session.snapshot(), snapshot)
+        self.assertTrue(self.original.paused)
+        self.assertEqual(len(self.launches), 1)
+        self.channel.connect.assert_awaited_once()
+        self.destroy.assert_not_awaited()
+        self.assertIsNone(self.session.recovery_deadline)
 
-        restored = self._current_player()
-        self.assertIsNot(restored, self.original)
-        self.assertEqual(restored.current_entry, current)
-        self.assertEqual(restored.queue_snapshot(), queued)
-        self.assertIs(self.components.state.get_session(1), session)
-        self.assertIs(self.node.get_player(1), restored)
+    async def test_new_remote_session_preserves_run_history_pause_position_and_volume(
+        self,
+    ) -> None:
+        old_attempt = self._attempt(self.original)
+        waiting = self.session.snapshot().queue
+        run = self.session.current
+        self.session.set_repeat(RepeatMode.QUEUE)
+        await self.original.pause()
+        self.original.update_state(
+            {"time": 1001, "position": 12500, "connected": True, "ping": 1}
+        )
+        await self._outage()
+        await self.original.disconnect(force=True)
+        await self._ready(new_session=True)
 
-    async def test_failed_transfer_to_ready_node_restores_session(self) -> None:
-        current = self.original.current_entry
-        queued = self.original.queue_snapshot()
-        source = self.node
-        target = await self._add_replacement_node(label="ready")
-        await self.components.voice_lifecycle.on_node_ready(target)
+        player = self._current_player()
+        self.assertIsNot(player, self.original)
+        self.assertIs(self.session.current, run)
+        self.assertIs(self._attempt(player).entry, old_attempt.entry)
+        self.assertNotEqual(self._attempt(player).event_token, old_attempt.event_token)
+        self.assertEqual(self.session.snapshot().queue, waiting)
+        self.assertEqual(self.session.snapshot().repeat_mode, RepeatMode.QUEUE)
+        self.assertEqual(self.launches[-1], ("current", 12500, True))
+        self.assertEqual(self.remote["volume"], 37)
+        await self.components.playback_events._on_track_end(
+            self._end_event(self.original, old_attempt)
+        )
+        self.assertIs(self.session.current, run)
+        await self.components.playback_events._on_track_end(
+            self._end_event(player, self._attempt(player))
+        )
+        self.assertEqual([x.title for x in self.session.tracks], ["Track current"])
+        self.assertEqual(
+            self.session.snapshot().queue, (waiting[-1], old_attempt.entry)
+        )
 
-        source._available = False
-        with patch.object(self.original, "transfer_to", side_effect=RuntimeError):
-            await asyncio.wait_for(
-                self.components.voice_lifecycle.on_node_unavailable(source), 5
-            )
+    async def test_same_remote_session_missing_player_restarts_unknown_position(
+        self,
+    ) -> None:
+        run = self.session.current
+        if (track := self.original.current) is not None:
+            track.user_data.clear()
+        await self._outage()
+        await self.original.disconnect(force=True)
+        await self._ready()
 
-        healing = self.components.voice_lifecycle._healing_tasks.get(1)
-        if healing is None:
-            self.fail("Failed transfer did not start recovery")
-        await asyncio.wait_for(asyncio.shield(healing), 10)
+        self.assertIsNot(self._current_player(), self.original)
+        self.assertIs(self.session.current, run)
+        self.assertEqual(self.launches[-1], ("current", 0, False))
+        self.assertIsNone(self.session.recovery_deadline)
 
-        restored = self._current_player()
-        self.assertIsNot(restored, self.original)
-        self.assertIs(restored.assigned_node, target)
-        self.assertEqual(restored.current_entry, current)
-        self.assertEqual(restored.queue_snapshot(), queued)
+    async def test_ready_with_disconnected_voice_does_not_clear_deadline(self) -> None:
+        await self._outage()
+        deadline = self.session.recovery_deadline
+        self.remote["state"]["connected"] = False
+        self.channel.connect.side_effect = TimeoutError
+        await self._ready()
+        self.assertEqual(self.session.recovery_deadline, deadline)
+        self.assertEqual(len(self.launches), 1)
 
-    async def test_successful_transfer_keeps_the_original_player(self) -> None:
-        current = self.original.current_entry
-        queued = self.original.queue_snapshot()
-        source = self.node
-        target = await self._add_replacement_node(label="ready")
+    async def test_idle_rebuild_does_not_start_playback(self) -> None:
+        service = self.components.service
+        await service.stop(1)
+        await self._outage()
+        await self.original.disconnect(force=True)
+        await self._ready(new_session=True)
+        self.assertEqual(len(self.launches), 1)
+        self.assertIsNone(self.session.current)
+        self.assertIsNone(self.session.recovery_deadline)
 
-        async def transfer(_target: mafic.Node[discord.Client]) -> None:
-            source.discard_player(self.original)
-            target.add_player(1, self.original)
-            self.original._node = target
-
-        source._available = False
-        with patch.object(self.original, "transfer_to", side_effect=transfer):
-            await asyncio.wait_for(
-                self.components.voice_lifecycle.on_node_unavailable(source), 5
-            )
-
-        self.assertIs(self.guild.voice_client, self.original)
-        self.assertIs(self.original.assigned_node, target)
-        self.assertEqual(self.original.current_entry, current)
-        self.assertEqual(self.original.queue_snapshot(), queued)
-        self.assertFalse(self.components.voice_lifecycle.is_healing(1))
-
-    async def test_leave_during_failed_transfer_snapshot_prevents_restore(self) -> None:
-        source = self.node
-        await self._add_replacement_node(label="ready")
-        started = asyncio.Event()
-
-        async def volume(*, guild_id: int) -> int:
-            self.assertEqual(guild_id, 1)
-            started.set()
-            await asyncio.Event().wait()
-            return 37
-
-        source._available = False
-        with (
-            patch.object(self.original, "transfer_to", side_effect=RuntimeError),
-            patch.object(self.volumes, "get_volume", side_effect=volume),
-        ):
-            unavailable = asyncio.create_task(
-                self.components.voice_lifecycle.on_node_unavailable(source)
-            )
-            await asyncio.wait_for(started.wait(), 5)
-            result = await asyncio.wait_for(
-                self.components.service.leave(self.guild), 5
-            )
-            await asyncio.wait_for(unavailable, 5)
-
-        self.assertTrue(result.is_success)
-        self.assertIsNone(self.guild.voice_client)
-        self.assertFalse(self.components.voice_lifecycle.is_healing(1))
+    async def test_recovery_keeps_queue_read_remove_and_leave_until_expiry(
+        self,
+    ) -> None:
+        await self._outage()
+        first_deadline = self.session.recovery_deadline
+        if first_deadline is None:
+            self.fail("Expected a recovery deadline")
+        await self._outage()
+        self.assertEqual(self.session.recovery_deadline, first_deadline)
+        service = self.components.service
+        denied = await service.play(self.guild, self.channel, "lookup", 42, 20)
+        self.assertEqual(denied.data, (VoiceCheckResult.RECOVERING, None))
+        queued = await service.get_queue(1)
+        self.assertEqual(queued.data, self.session.snapshot())
+        last = self.session.snapshot().queue[-1]
+        self.assertFalse(
+            (await service.remove_queued_entries(1, (last,), 7)).is_success
+        )
+        self.assertTrue(
+            (await service.remove_queued_entries(1, (last,), 42)).is_success
+        )
+        self.session.recovery_deadline = monotonic() - 1
+        await service.check_auto_leave()
         self.assertIsNone(self.components.state.get_session(1))
-
-    async def test_terminal_node_failure_finishes_waiting_recovery(self) -> None:
-        connecting, release = asyncio.Event(), asyncio.Event()
-        old = self.node
-        old._available = False
-
-        async def connect(_node: mafic.Node[discord.Client], **_kwargs: object) -> None:
-            connecting.set()
-            await release.wait()
-            raise mafic.HTTPUnauthorized("invalid credentials")
-
-        try:
-            with (
-                patch.object(config, "LAVALINK_CONNECT_RETRY_DELAY", 0.0),
-                patch.object(mafic.Node, "connect", connect),
-            ):
-                await asyncio.wait_for(
-                    self.components.voice_lifecycle.on_node_unavailable(old), 5
-                )
-                await asyncio.wait_for(connecting.wait(), 2)
-                healing = self.components.voice_lifecycle._healing_tasks[1]
-                finished = asyncio.Event()
-                healing.add_done_callback(lambda _task: finished.set())
-                release.set()
-                await asyncio.wait_for(finished.wait(), 2)
-                self.assertFalse(self.components.voice_lifecycle.is_healing(1))
-                self.assertFalse(self.components.connection.is_recovering(1))
-        finally:
-            release.set()
-            await self.components.service.leave(self.guild)
-
-    async def test_transient_node_failure_waits_and_recovers_automatically(
-        self,
-    ) -> None:
-        current = self.original.current_entry
-        queued = self.original.queue_snapshot()
-        connecting, release = asyncio.Event(), asyncio.Event()
-        attempts = 0
-        old = self.node
-        old._available = False
-
-        async def connect(node: mafic.Node[discord.Client], **_kwargs: object) -> None:
-            nonlocal attempts
-            attempts += 1
-            if attempts == 1:
-                raise aiohttp.ClientConnectionError("offline")
-            connecting.set()
-            await release.wait()
-            node._version = 4
-            node._available = True
-            self.node = node
-            await self.components.voice_lifecycle.on_node_ready(node)
-
-        with (
-            patch.object(config, "LAVALINK_CONNECT_RETRY_DELAY", 0.0),
-            patch.object(mafic.Node, "connect", connect),
-        ):
-            try:
-                await asyncio.wait_for(
-                    self.components.voice_lifecycle.on_node_unavailable(old), 5
-                )
-                await asyncio.wait_for(connecting.wait(), 2)
-                healing = self.components.voice_lifecycle._healing_tasks[1]
-                self.assertFalse(healing.done())
-                release.set()
-                await asyncio.wait_for(asyncio.shield(healing), 10)
-
-                restored = self._current_player()
-                self.assertIsNot(restored, self.original)
-                self.assertEqual(restored.current_entry, current)
-                self.assertEqual(restored.queue_snapshot(), queued)
-                self.assertGreaterEqual(attempts, 2)
-            finally:
-                release.set()
-                await self.components.service.cleanup()
-
-    async def test_leave_cancels_recovery_during_transient_connection(self) -> None:
-        connecting = asyncio.Event()
-        old = self.node
-        old._available = False
-
-        async def connect(_node: mafic.Node[discord.Client], **_kwargs: object) -> None:
-            connecting.set()
-            await asyncio.Event().wait()
-
-        with (
-            patch.object(config, "LAVALINK_CONNECT_RETRY_DELAY", 0.0),
-            patch.object(mafic.Node, "connect", connect),
-        ):
-            try:
-                await asyncio.wait_for(
-                    self.components.voice_lifecycle.on_node_unavailable(old), 5
-                )
-                await asyncio.wait_for(connecting.wait(), 2)
-                healing = self.components.voice_lifecycle._healing_tasks[1]
-                result = await asyncio.wait_for(
-                    self.components.service.leave(self.guild), 5
-                )
-                self.assertTrue(result.is_success)
-                self.assertTrue(healing.done())
-                self.assertFalse(self.components.voice_lifecycle.is_healing(1))
-            finally:
-                await self.components.service.cleanup()
-
-    async def test_shutdown_cancels_recovery_during_transient_connection(self) -> None:
-        connecting = asyncio.Event()
-        old = self.node
-        old._available = False
-
-        async def connect(_node: mafic.Node[discord.Client], **_kwargs: object) -> None:
-            connecting.set()
-            await asyncio.Event().wait()
-
-        with (
-            patch.object(config, "LAVALINK_CONNECT_RETRY_DELAY", 0.0),
-            patch.object(mafic.Node, "connect", connect),
-        ):
-            await asyncio.wait_for(
-                self.components.voice_lifecycle.on_node_unavailable(old), 5
-            )
-            await asyncio.wait_for(connecting.wait(), 2)
-            healing = self.components.voice_lifecycle._healing_tasks[1]
-            retry = self.components.connection._lazy_connect_task
-            await asyncio.wait_for(self.components.service.cleanup(), 5)
-
-        self.assertTrue(healing.done())
-        self.assertIsNotNone(retry)
-        if retry is not None:
-            self.assertTrue(retry.done())
-        self.assertIsNone(mafic.pool_for(self.bot))
-
-    async def test_leave_during_node_outage_cancels_recovery(self) -> None:
-        self.node._available = False
-        with patch.object(self.components.connection, "start_lazy_connect"):
-            await asyncio.wait_for(
-                self.components.voice_lifecycle.on_node_unavailable(self.node), 5
-            )
-        recovery_task = self.components.voice_lifecycle._healing_tasks[1]
-        result = await asyncio.wait_for(self.components.service.leave(self.guild), 5)
-        self.assertTrue(result.is_success)
-        self.assertTrue(recovery_task.done())
-        self.assertFalse(self.components.voice_lifecycle.is_healing(1))
-        self.assertIsNone(self.components.voice_lifecycle.recovery_channel(1))
-
-        replacement = await self._add_replacement_node()
-        await self.components.voice_lifecycle.on_node_ready(replacement)
-        self.assertIsNone(self.guild.voice_client)
-        self.assertIsNone(self.components.state.get_session(1))
-
-    async def test_node_recovery_during_snapshot_preserves_original_player(
-        self,
-    ) -> None:
-        started, release = asyncio.Event(), asyncio.Event()
-
-        async def volume(*, guild_id: int) -> int:
-            self.assertEqual(guild_id, 1)
-            started.set()
-            await release.wait()
-            return 37
-
-        self.node._available = False
-        with patch.object(self.volumes, "get_volume", side_effect=volume):
-            unavailable = asyncio.create_task(
-                self.components.voice_lifecycle.on_node_unavailable(self.node)
-            )
-            try:
-                await asyncio.wait_for(started.wait(), 5)
-                self.node._available = True
-            finally:
-                release.set()
-            await asyncio.wait_for(unavailable, 5)
-
-        self.assertIs(self.guild.voice_client, self.original)
-        self.assertFalse(self.original.is_stale)
-        self.assertFalse(self.components.voice_lifecycle.is_healing(1))
-
-    async def test_recovery_after_node_quiesce_failure(self) -> None:
-        current = self.original.current_entry
-        queued = self.original.queue_snapshot()
-        old_node = self.node
-        old_node._available = False
-        with (
-            patch.object(
-                mafic.Node, "quiesce", side_effect=RuntimeError("quiesce failed")
+        self.assertEqual([x.title for x in self.session.tracks], ["Track current"])
+        self.bot.dispatch.assert_any_call("music_session_end", 1, self.session, 20)
+        await service.check_auto_leave()
+        self.assertEqual(
+            len(
+                [
+                    x
+                    for x in self.bot.dispatch.call_args_list
+                    if x.args[0] == "music_session_end"
+                ]
             ),
-            patch.object(self.components.connection, "start_lazy_connect"),
-        ):
-            await asyncio.wait_for(
-                self.components.voice_lifecycle.on_node_unavailable(old_node), 5
-            )
-        recovery_task = self.components.voice_lifecycle._healing_tasks[1]
-        self.assertIs(self.guild.voice_client, self.original)
+            1,
+        )
 
-        replacement = await self._add_replacement_node()
-        await self.components.voice_lifecycle.on_node_ready(replacement)
-        await asyncio.wait_for(asyncio.shield(recovery_task), 10)
+    async def test_finished_settles_once_when_successor_launch_times_out(self) -> None:
+        attempt = self._attempt(self.original)
+        waiting = self.session.snapshot().queue
+        self.launch_error = TimeoutError()
+        event = self._end_event(self.original, attempt)
+        await self.components.playback_events._on_track_end(event)
+        await self.components.playback_events._on_track_end(event)
+        self.assertEqual([x.title for x in self.session.tracks], ["Track current"])
+        self.assertFalse(self.session.tracks[0].skipped)
+        self.assertIs(self.session.snapshot().current, waiting[0])
+        self.assertEqual(self.session.snapshot().queue, waiting[1:])
+        self.assertIs(self._attempt(self.original).entry, waiting[0])
+        self.assertIsNotNone(self.session.recovery_deadline)
+        self.assertEqual(len(self.launches), 2)
 
-        restored = self._current_player()
-        self.assertIsNot(restored, self.original)
-        self.assertEqual(restored.current_entry, current)
-        self.assertEqual(restored.queue_snapshot(), queued)
-
-    async def test_cancelled_quiesce_recovers_without_manual_replacement(self) -> None:
-        await self._assert_cleanup_failure_recovers("cancel")
-
-    async def test_failed_quiesce_recovers_without_manual_replacement(self) -> None:
-        await self._assert_cleanup_failure_recovers("quiesce")
-
-    async def test_failed_remove_recovers_without_manual_replacement(self) -> None:
-        await self._assert_cleanup_failure_recovers("remove")
-
-    async def _assert_cleanup_failure_recovers(
-        self, failure: Literal["cancel", "quiesce", "remove"]
-    ) -> None:
-        current = self.original.current_entry
-        queued = self.original.queue_snapshot()
-        old = self.node
-        old._available = False
-        connected = asyncio.Event()
-        quiesce = mafic.Node[discord.Client].quiesce
-        remove_node = mafic.NodePool[discord.Client].remove_node
-        failed_remove = False
-
-        async def fail_quiesce(node: mafic.Node[discord.Client]) -> None:
-            if node is old and failure == "cancel":
-                raise asyncio.CancelledError
-            if node is old and failure == "quiesce":
-                raise RuntimeError("quiesce failed")
-            await quiesce(node)
-
-        async def fail_remove(
-            pool: mafic.NodePool[discord.Client],
-            node: mafic.Node[discord.Client] | str,
-            *,
-            transfer_players: bool = True,
-        ) -> None:
-            nonlocal failed_remove
-            if node is old and failure == "remove" and not failed_remove:
-                failed_remove = True
-                raise RuntimeError("remove failed")
-            await remove_node(pool, node, transfer_players=transfer_players)
-
-        async def connect(node: mafic.Node[discord.Client], **_kwargs: object) -> None:
-            self.assertNotIn(old, self.components.connection.pool.managed_nodes)
-            node._version = 4
-            node._available = True
-            self.node = node
-            connected.set()
-            await self.components.voice_lifecycle.on_node_ready(node)
-
-        with (
-            patch.object(config, "LAVALINK_CONNECT_RETRY_DELAY", 0.0),
-            patch.object(mafic.Node, "quiesce", fail_quiesce),
-            patch.object(mafic.NodePool, "remove_node", fail_remove),
-            patch.object(mafic.Node, "connect", connect),
-        ):
-            if failure == "cancel":
-                with self.assertRaises(asyncio.CancelledError):
-                    await asyncio.wait_for(
-                        self.components.voice_lifecycle.on_node_unavailable(old), 5
-                    )
-            else:
-                await asyncio.wait_for(
-                    self.components.voice_lifecycle.on_node_unavailable(old), 5
-                )
-            healing = self.components.voice_lifecycle._healing_tasks[1]
-            await asyncio.wait_for(connected.wait(), 2)
-            await asyncio.wait_for(asyncio.shield(healing), 10)
-
-        restored = self._current_player()
-        self.assertIsNot(restored, self.original)
-        self.assertEqual(restored.current_entry, current)
-        self.assertEqual(restored.queue_snapshot(), queued)
-
-    async def test_snapshot_timeout_does_not_block_node_cleanup(self) -> None:
-        started, finished = asyncio.Event(), asyncio.Event()
-
-        async def volume(*, guild_id: int) -> int:
-            self.assertEqual(guild_id, 1)
-            started.set()
-            await asyncio.Event().wait()
-            return 37
-
-        self.node._available = False
-        with (
-            patch.object(self.volumes, "get_volume", side_effect=volume),
-            patch.object(self.components.connection, "start_lazy_connect"),
-            patch.object(config, "LAVALINK_CLEANUP_TIMEOUT", 0.5),
-        ):
-            unavailable = asyncio.create_task(
-                self.components.voice_lifecycle.on_node_unavailable(self.node)
-            )
-            await asyncio.wait_for(started.wait(), 5)
-            recovery_task = self.components.voice_lifecycle._healing_tasks[1]
-            recovery_task.add_done_callback(lambda _task: finished.set())
-            await asyncio.wait_for(unavailable, 5)
-            await asyncio.wait_for(finished.wait(), 5)
-
-        self.assertIsNone(self.guild.voice_client)
-        self.assertFalse(self.components.voice_lifecycle.is_healing(1))
-
-    async def test_leave_while_snapshot_is_pending_does_not_restore(self) -> None:
-        started = asyncio.Event()
-
-        async def volume(*, guild_id: int) -> int:
-            self.assertEqual(guild_id, 1)
-            started.set()
-            await asyncio.Event().wait()
-            return 37
-
-        self.node._available = False
-        with (
-            patch.object(self.volumes, "get_volume", side_effect=volume),
-            patch.object(self.components.connection, "start_lazy_connect"),
-        ):
-            unavailable = asyncio.create_task(
-                self.components.voice_lifecycle.on_node_unavailable(self.node)
-            )
-            await asyncio.wait_for(started.wait(), 5)
-            await asyncio.wait_for(self.components.service.leave(self.guild), 5)
-            await asyncio.wait_for(unavailable, 5)
-
-        self.assertIsNone(self.guild.voice_client)
-        self.assertFalse(self.components.voice_lifecycle.is_healing(1))
-        self.assertIsNone(self.components.state.get_session(1))
-
-    async def test_leave_drains_pending_restore_without_resurrecting_session(
+    async def test_refused_successor_retires_token_and_retries_same_request(
         self,
     ) -> None:
+        first = self._attempt(self.original)
+        next_entry, last = self.session.snapshot().queue
+        self.launch_error = mafic.HTTPBadRequest("launch rejected")
         self.playback_requested.clear()
         self.release_playback.clear()
-        self.original.mark_stale()
-        self.assertIsNone(self.components.connection.get_player(1))
-        self.assertIs(self.components.healer.get_recoverable_player(1), self.original)
-        healing = asyncio.create_task(self.components.service.heal(1))
-        leaving: asyncio.Task[MusicResult[None]] | None = None
+        end = self.components.playback_events._on_track_end
+        finishing = asyncio.create_task(end(self._end_event(self.original, first)))
         try:
-            await asyncio.wait_for(self.playback_requested.wait(), 5)
-            restoring = self._current_player()
-            self.assertIsNot(restoring, self.original)
-            self.assertTrue(self.components.connection.is_recovering(1))
-            leaving = asyncio.create_task(self.components.service.leave(self.guild))
-            await asyncio.wait_for(self.playback_cancelled.wait(), 5)
-            self.assertFalse(leaving.done())
-            self.release_playback.set()
-            self.assertTrue((await asyncio.wait_for(leaving, 5)).is_success)
-            with self.assertRaises(asyncio.CancelledError):
-                await healing
-            self.assertIsNone(self.guild.voice_client)
-            self.assertIsNone(self.node.get_player(1))
-            self.assertIsNone(self.components.state.get_session(1))
-            self.assertNotIn(1, self.components.controllers.controllers)
-            self.assertEqual(restoring.queue_snapshot(), ())
-            self.assertFalse(self.components.state.is_timer_active(1))
-            self.assertFalse(self.components.voice_lifecycle.is_healing(1))
-            self.assertFalse(self.components.connection.is_recovering(1))
-            self.text_channel.send.assert_awaited_once()
+            await asyncio.wait_for(self.playback_requested.wait(), 2)
+            rejected = self._attempt(self.original)
         finally:
             self.release_playback.set()
-            tasks: list[asyncio.Task[object]] = [healing]
-            if leaving is not None:
-                tasks.append(leaving)
-            for task in tasks:
-                task.cancel()
-            await asyncio.wait_for(
-                asyncio.gather(*tasks, return_exceptions=True), timeout=5
+            await finishing
+
+        self.assertIsNone(self.original.current_attempt)
+        self.assertIs(self.session.snapshot().current, next_entry)
+        self.assertEqual(self.session.snapshot().queue, (last,))
+        self.assertEqual([x.title for x in self.session.tracks], ["Track current"])
+        # A stale GET can still contain the already settled predecessor.
+        self.launch_error = None
+        await self.components.service.check_auto_leave()
+        current = self._attempt(self.original)
+        self.assertIs(current.entry, next_entry)
+        self.assertNotEqual(current.event_token, rejected.event_token)
+        self.assertIsNone(self.session.recovery_deadline)
+        await end(self._end_event(self.original, rejected))
+        self.assertIs(self.original.current_attempt, current)
+        self.assertEqual([x.title for x in self.session.tracks], ["Track current"])
+
+    async def test_unsent_launch_preserves_acceptance_and_retries_on_idle_binding(
+        self,
+    ) -> None:
+        service = self.components.service
+        self.assertTrue((await service.stop(1)).is_success)
+        self.launch_error = RequestNotSent("HTTP session closed before send")
+        result = await service.play(self.guild, self.channel, "lookup", 42, 20)
+        self.assertTrue(result.is_success)
+        data = result.data
+        if data is None or isinstance(data, tuple):
+            self.fail("Expected acceptance details")
+        self.assertTrue(data.get("launch_interrupted"))
+        self.assertIsNone(self.original.current_attempt)
+        accepted = self.session.snapshot()
+        self.assertIsNotNone(accepted.current)
+        self.assertEqual(len(accepted.queue), 2)
+        self.assertEqual(self.session.channel_usage, {20: 2})
+
+        self.launch_error = None
+        await service.check_auto_leave()
+        self.assertEqual(self.session.snapshot(), accepted)
+        self.assertIs(self._attempt(self.original).entry, accepted.current)
+        self.assertIsNone(self.session.recovery_deadline)
+
+    async def test_warm_recovery_retries_controls_without_relaunching(self) -> None:
+        run = self.session.current
+        if run is None:
+            self.fail("Expected a current run")
+        track = copy.copy(run.entry.track)
+        track.source = "youtube"
+        self.original.update_state(
+            {"time": 1001, "position": 12500, "connected": True, "ping": 1}
+        )
+        await self._outage()
+        await self.original.disconnect(force=True)
+        self.control_errors[12500, None] = mafic.HTTPBadRequest("seek rejected")
+        with patch.object(mafic.Node, "fetch_tracks", return_value=[track]):
+            await self._ready(new_session=True)
+        replacement = self._current_player()
+        attempt = self._attempt(replacement)
+        self.assertEqual(self.launches[-1], ("current", 0, True))
+        self.assertTrue(self.remote["paused"])
+        self.assertIs(self.session.current, run)
+        self.assertIsNotNone(self.session.recovery_deadline)
+
+        self.control_errors.clear()
+        self.control_errors[None, False] = mafic.HTTPBadRequest("unpause rejected")
+        await self.components.service.check_auto_leave()
+        self.assertIsNotNone(self.session.recovery_deadline)
+        self.assertEqual(self.remote["state"]["position"], 12500)
+        self.assertTrue(self.remote["paused"])
+        self.control_errors.clear()
+        with patch.object(replacement, "seek", wraps=replacement.seek) as seek:
+            await self.components.service.check_auto_leave()
+            seek.assert_not_awaited()
+        self.assertIs(replacement.current_attempt, attempt)
+        self.assertEqual(len(self.launches), 2)
+        self.assertFalse(self.remote["paused"])
+        self.assertIsNone(self.session.recovery_deadline)
+
+    async def test_finish_can_settle_before_ack_and_preserves_successor(self) -> None:
+        first = self._attempt(self.original)
+        self.playback_requested.clear()
+        self.release_playback.clear()
+        end = self.components.playback_events._on_track_end
+        starting = asyncio.create_task(end(self._end_event(self.original, first)))
+        finishing: asyncio.Task[None] | None = None
+        try:
+            await asyncio.wait_for(self.playback_requested.wait(), 2)
+            second = self._attempt(self.original)
+            done = asyncio.Event()
+
+            async def finish() -> None:
+                done.set()
+                await end(self._end_event(self.original, second))
+
+            finishing = asyncio.create_task(finish())
+            await done.wait()
+            self.assertEqual(
+                [x.title for x in self.session.tracks], ["Track current", "Track next"]
             )
+            self.assertIsNone(self.original.current_attempt)
+        finally:
+            self.release_playback.set()
+            await starting
+            if finishing is not None:
+                await finishing
+        self.assertEqual(self._attempt(self.original).entry.track.identifier, "last")
+        self.assertEqual(len(self.launches), 3)
+
+    async def test_load_failed_skips_source_even_in_repeat_track(self) -> None:
+        first = self._attempt(self.original)
+        self.session.set_repeat(RepeatMode.TRACK)
+        event = self._end_event(self.original, first, "loadFailed")
+        await self.components.playback_events._on_track_end(event)
+        self.assertEqual(self._attempt(self.original).entry.track.identifier, "next")
+        self.assertTrue(self.session.tracks[0].skipped)
+        self.bot.dispatch.assert_any_call("music_track_exception", ANY)
+
+    async def test_repeat_and_rotate_open_new_attempts_for_same_request(self) -> None:
+        self.session.set_repeat(RepeatMode.TRACK)
+        first = self._attempt(self.original)
+        await self.components.playback_events._on_track_end(
+            self._end_event(self.original, first)
+        )
+        second = self._attempt(self.original)
+        self.assertIs(first.entry, second.entry)
+        self.assertNotEqual(first.event_token, second.event_token)
+        track = self.original.current
+        if track is None:
+            self.fail("Expected track to start")
+        await self.components.playback_events._on_track_start(
+            mafic.TrackStartEvent(player=self.original, track=track)
+        )
+        await self.components.service.rotate(1)
+        self.assertEqual(self._attempt(self.original).entry.track.identifier, "next")
+        self.assertIs(self.session.snapshot().queue[-1], first.entry)
+        self.assertEqual([x.skipped for x in self.session.tracks], [False, True])
+
+    async def test_stale_skip_does_not_touch_successor(self) -> None:
+        first = self._attempt(self.original)
+        await self.components.playback_events._on_track_end(
+            self._end_event(self.original, first)
+        )
+        second = self._attempt(self.original)
+        result = await self.components.service.skip(1, expected=first)
+        self.assertTrue(result.is_success)
+        self.assertIs(self.original.current_attempt, second)
+
+    async def test_first_join_cannot_outlive_leave(self) -> None:
+        service = self.components.service
+        await service.leave(self.guild)
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def connect(**kwargs: object) -> MusicPlayer:
+            entered.set()
+            await release.wait()
+            return await self._connect_voice(**kwargs)
+
+        with patch.object(self.channel, "connect", side_effect=connect):
+            play = asyncio.create_task(
+                service.play(self.guild, self.channel, "lookup", 42, 20)
+            )
+            await asyncio.wait_for(entered.wait(), 2)
+            leave = asyncio.create_task(service.leave(self.guild))
+            try:
+                await asyncio.sleep(0)
+                self.assertIsNone(self.components.state.get_session(1))
+                self.assertFalse(leave.done())
+            finally:
+                release.set()
+                await asyncio.gather(play, leave)
+        self.assertFalse(play.result().is_success)
+        self.assertTrue(leave.result().is_success)
+        self.assertIsNone(self.guild.voice_client)
+
+    async def test_delayed_search_cannot_enqueue_in_replacement_session(self) -> None:
+        await self._assert_delayed_search_rejected("replacement")
+
+    async def test_delayed_search_cannot_enqueue_on_detached_player(self) -> None:
+        await self._assert_delayed_search_rejected("detached")
+
+    async def test_leave_closes_admission_before_controller_cleanup(self) -> None:
+        await self._assert_delayed_search_rejected("leave_pending")
+
+    async def test_play_rechecks_voice_access_at_insertion(self) -> None:
+        await self._assert_delayed_search_rejected("moved")
+
+    async def _assert_delayed_search_rejected(self, change: str) -> None:
+        service = self.components.service
+        entered, release = asyncio.Event(), asyncio.Event()
+        destroying, destroyed = asyncio.Event(), asyncio.Event()
+        close: asyncio.Task[object] | None = None
+
+        async def lookup(_query: str) -> list[mafic.Track]:
+            entered.set()
+            await release.wait()
+            return [make_track("late")]
+
+        async def destroy(*_args: object, **_kwargs: object) -> None:
+            destroying.set()
+            await destroyed.wait()
+
+        with patch.object(self.original, "fetch_tracks", side_effect=lookup):
+            task = asyncio.create_task(
+                service.play(self.guild, self.channel, "lookup", 42, 20)
+            )
+            await asyncio.wait_for(entered.wait(), 2)
+            try:
+                if change == "replacement":
+                    await service.leave(self.guild)
+                    self.assertTrue(
+                        (await service.join(self.guild, self.channel))[0].status.value
+                        == "SUCCESS"
+                    )
+                    self.assertIsNot(self._session(), self.session)
+                elif change == "detached":
+                    await self.original.disconnect(force=True)
+                elif change == "moved":
+                    self.member.voice.channel = MagicMock(id=99)
+                else:
+                    with patch.object(
+                        self.components.controllers,
+                        "destroy_for_guild",
+                        side_effect=destroy,
+                    ):
+                        close = asyncio.create_task(service.leave(self.guild))
+                        await asyncio.wait_for(destroying.wait(), 2)
+                        release.set()
+                        await task
+                release.set()
+                result = await task
+                self.assertEqual(result.reason, MusicResultReason.PLAYER_CHANGED)
+                self.assertEqual(self.session.channel_usage, {20: 1})
+                self.assertEqual(len(self.launches), 1)
+            finally:
+                release.set()
+                destroyed.set()
+                await task
+                if close is not None:
+                    await close
+
+    async def test_failed_search_does_not_mutate_current_player_or_session(
+        self,
+    ) -> None:
+        snapshot = self.session.snapshot()
+        with patch.object(self.original, "fetch_tracks", side_effect=TimeoutError):
+            result = await self.components.service.play(
+                self.guild, self.channel, "lookup", 42, 20
+            )
+        self.assertEqual(result.reason, MusicErrorCode.MUSIC_NODE_UNAVAILABLE)
+        self.assertEqual(self.session.snapshot(), snapshot)
+        self.assertEqual(self.session.channel_usage, {20: 1})
+        self.assertIs(self._current_player(), self.original)
+        self.assertIsNone(self.session.recovery_deadline)
+
+    async def test_launch_error_returns_acceptance_and_retains_requests(self) -> None:
+        service = self.components.service
+        await service.stop(1)
+        self.launch_error = TimeoutError()
+        result = await service.play(
+            self.guild, self.channel, "playlist", 42, 20, placement="next"
+        )
+        self.assertTrue(result.is_success)
+        data = result.data
+        if data is None or isinstance(data, tuple):
+            self.fail("expected acceptance details")
+        self.assertTrue(data.get("launch_interrupted"))
+        self.assertEqual(data["placement"], "next")
+        self.assertEqual(data["undo_entries"], self.session.snapshot().queue)
+        self.assertEqual(self.session.channel_usage, {20: 2})
+        self.assertIsNotNone(self.session.current)
+
+    async def test_playlist_next_keeps_its_order_and_does_not_replace_current(
+        self,
+    ) -> None:
+        service = self.components.service
+        attempt = self._attempt(self.original)
+        old_waiting = self.session.snapshot().queue
+        tracks = [make_track("front"), make_track("second")]
+        with patch.object(
+            self.original, "fetch_tracks", return_value=make_playlist("front", tracks)
+        ):
+            result = await service.play(
+                self.guild, self.channel, "lookup", 42, 20, placement="next"
+            )
+        self.assertTrue(result.is_success)
+        data = result.data
+        if data is None or isinstance(data, tuple):
+            self.fail("Expected playlist acceptance")
+        waiting = self.session.snapshot().queue
+        self.assertEqual(waiting[:2], data["undo_entries"])
+        self.assertEqual([entry.track for entry in waiting[:2]], tracks)
+        self.assertEqual(waiting[2:], old_waiting)
+        self.assertIs(self.original.current_attempt, attempt)
+
+    async def test_cancellation_after_admission_keeps_current_and_waiting(self) -> None:
+        service = self.components.service
+        await service.stop(1)
+        self.playback_requested.clear()
+        self.release_playback.clear()
+        task = asyncio.create_task(
+            service.play(self.guild, self.channel, "lookup", 42, 20)
+        )
+        try:
+            await asyncio.wait_for(self.playback_requested.wait(), 2)
+            task.cancel()
+            await asyncio.wait_for(self.playback_cancelled.wait(), 2)
+        finally:
+            self.release_playback.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        snapshot = self.session.snapshot()
+        self.assertIsNotNone(snapshot.current)
+        self.assertEqual(len(snapshot.queue), 2)
+        self.assertEqual(self.session.channel_usage, {20: 2})
+        self.assertIsNotNone(self.session.recovery_deadline)
+
+    async def test_history_does_not_change_after_terminal_leave(self) -> None:
+        first = self._attempt(self.original)
+        await self.components.service.leave(self.guild)
+        await self.components.playback_events._on_track_end(
+            self._end_event(self.original, first)
+        )
+        self.assertEqual(
+            [(t.title, t.skipped) for t in self.session.tracks],
+            [("Track current", True)],
+        )
+        self.bot.dispatch.assert_any_call("music_session_end", 1, self.session, 20)
+
+    async def test_exception_and_correlated_load_failure_notify_only_once(self) -> None:
+        first = self._attempt(self.original)
+        end = self._end_event(self.original, first, "loadFailed")
+        exception = MagicMock(
+            player=self.original,
+            track=end.track,
+            exception={"message": "source refused", "severity": "common"},
+        )
+        handler = self.components.playback_events
+        await handler._on_track_exception(exception)
+        await handler._on_track_exception(exception)
+        await handler._on_track_end(end)
+        notifications = [
+            call
+            for call in self.bot.dispatch.call_args_list
+            if call.args[0] == "music_track_exception"
+        ]
+        self.assertEqual(len(notifications), 1)
+        self.assertEqual(self._attempt(self.original).entry.track.identifier, "next")
+
+    async def test_leave_drains_recovery_join_and_prevents_reopening(self) -> None:
+        entered = asyncio.Event()
+        cancelled = asyncio.Event()
+        await self._outage()
+        await self.original.disconnect(force=True)
+
+        async def connect(**_kwargs: object) -> None:
+            entered.set()
+            try:
+                await asyncio.Future()
+            finally:
+                cancelled.set()
+
+        with patch.object(self.channel, "connect", side_effect=connect):
+            recovering = asyncio.create_task(self._ready(new_session=True))
+            await asyncio.wait_for(entered.wait(), 2)
+            try:
+                self.assertTrue(
+                    (await self.components.service.leave(self.guild)).is_success
+                )
+                self.assertTrue(cancelled.is_set())
+            finally:
+                await asyncio.gather(recovering, return_exceptions=True)
+        self.assertIsNone(self.components.state.get_session(1))
+        self.assertIsNone(self.guild.voice_client)
+
+    async def test_ready_remote_idle_waits_for_buffered_finished(self) -> None:
+        attempt = self._attempt(self.original)
+        await self._outage()
+        self.remote["track"] = None
+        await self._ready()
+
+        self.assertIsNotNone(self.session.recovery_deadline)
+        self.assertIs(self.session.player, self.original)
+        self.assertEqual(len(self.launches), 1)
+        self.destroy.assert_not_awaited()
+
+        await self.components.playback_events._on_track_end(
+            self._end_event(self.original, attempt)
+        )
+        self.assertIsNone(self.session.recovery_deadline)
+        self.assertEqual(self._attempt(self.original).entry.track.identifier, "next")
+        self.assertEqual([x.title for x in self.session.tracks], ["Track current"])
+        self.channel.connect.assert_awaited_once()
+
+    async def test_gateway_kick_during_node_outage_ends_session(self) -> None:
+        await self._outage()
+        self.original.gateway_disconnected = True
+        await self.components.voice_lifecycle._cleanup_after_disconnect(
+            1, player=self.original
+        )
+        self.assertIsNone(self.components.state.get_session(1))
+        self.bot.dispatch.assert_any_call("music_session_end", 1, self.session, 20)

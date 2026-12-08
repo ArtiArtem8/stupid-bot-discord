@@ -108,6 +108,7 @@ class TestAuthorization(unittest.IsolatedAsyncioTestCase):
             attempt=attempt,
             on_stop_callback=stopped,
             on_player_failure=AsyncMock(),
+            on_skip=AsyncMock(),
             context=PresentationContext(Language.RU, ZoneInfo("UTC")),
         )
         button = next(

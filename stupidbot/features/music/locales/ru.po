@@ -498,3 +498,7 @@ msgstr "Чтобы управлять музыкой, зайдите в голо
 msgctxt "other_channel"
 msgid "The bot is already in another voice channel. Join it there."
 msgstr "Бот уже в другом голосовом канале. Присоединитесь к нему."
+
+msgctxt "play"
+msgid "Request accepted. Playback has not been confirmed."
+msgstr "Заявка принята. Запуск воспроизведения пока не подтверждён."

@@ -14,10 +14,8 @@ class TestMusicComposition(unittest.TestCase):
         volumes = MagicMock(spec=VolumeStore)
         components = create_music_components(bot, volumes)
         self.assertIs(components.volumes, volumes)
-        self.assertIs(components.healer.volume_repo, volumes)
-        self.assertIs(
-            components.healer.volume_settings, components.service.volume_settings
-        )
+        self.assertIs(components.playback.volumes.repository, volumes)
+        self.assertIs(components.playback.volumes, components.service.volume_settings)
 
         self.assertIs(components.service.connection, components.connection)
         self.assertIs(components.service.state, components.state)
@@ -31,9 +29,7 @@ class TestMusicComposition(unittest.TestCase):
         self.assertIs(components.voice_lifecycle.connection, components.connection)
         self.assertIs(components.voice_lifecycle.state, components.state)
         self.assertIs(components.voice_lifecycle.ui, components.ui)
-        self.assertIs(components.voice_lifecycle.healer, components.healer)
-        self.assertIs(components.healer.connection, components.connection)
-        self.assertIs(components.healer.state, components.state)
-        self.assertIs(components.healer.ui, components.ui)
+        self.assertIs(components.voice_lifecycle.playback, components.playback)
+        self.assertIs(components.playback.connection, components.connection)
         self.assertIs(components.controllers.connection, components.connection)
         self.assertIs(components.ui.controller, components.controllers)

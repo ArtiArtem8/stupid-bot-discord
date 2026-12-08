@@ -31,6 +31,7 @@ from stupidbot.features.music.runtime.connection import (
     ConnectionManager,
     _AvailabilityResult,
 )
+from stupidbot.features.music.runtime.state import StateManager
 from stupidbot.features.music.runtime.voice_lifecycle import VoiceLifecycleHandlers
 
 _CreateSession = Callable[
@@ -48,6 +49,9 @@ class _FakeMusicPlayer:
     ) -> None:
         self.guild = guild
         self.assigned_node = node
+        if isinstance(node, MagicMock):
+            node.get_player.return_value = self
+            node.session_id = "test"
         self._is_stale = False
         self.connected = connected
         self.channel = MagicMock()
@@ -240,27 +244,6 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
         await self.manager.cleanup()
         self.manager.pool.close.assert_awaited_once()
 
-    async def test_recovery_rejects_join_until_cancelled_and_drained(self) -> None:
-        entered = asyncio.Event()
-        finished = asyncio.Event()
-
-        async def recover() -> None:
-            async with self.manager.recovery(123):
-                entered.set()
-                try:
-                    await asyncio.Event().wait()
-                finally:
-                    finished.set()
-
-        task = asyncio.create_task(recover())
-        await entered.wait()
-        result = await self.manager.join(MagicMock(id=123), MagicMock())
-        self.assertEqual(result, (VoiceCheckResult.RECOVERING, None))
-        await self.manager.cancel_recovery(123)
-        self.assertTrue(finished.is_set())
-        self.assertTrue(task.cancelled())
-        self.assertFalse(self.manager.is_recovering(123))
-
     async def test_readiness_can_recover_after_transient_false(self) -> None:
         player = MagicMock()
         with (
@@ -284,13 +267,15 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
 
     @patch("stupidbot.features.music.runtime.connection.mafic.NodePool")
     async def test_initialize_connects_node(self, mock_pool_class: Any) -> None:
-        mock_pool_instance = MagicMock()
+        mock_pool_instance = MagicMock(label_to_node={})
         mock_pool_instance.nodes = []
         mock_pool_instance.create_node = AsyncMock()
         mock_pool_class.return_value = mock_pool_instance
         manager = ConnectionManager(self.bot)
 
         await manager.initialize()
+        if manager._http is not None:
+            self.addAsyncCleanup(manager._http.close)
 
         mock_pool_instance.create_node.assert_awaited_once_with(
             host=config.LAVALINK_HOST,
@@ -298,7 +283,7 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
             password=config.LAVALINK_PASSWORD,
             label=config.LAVALINK_NODE_LABEL,
             secure=config.LAVALINK_SECURE,
-            http_timeout=aiohttp.ClientTimeout(total=config.LAVALINK_HTTP_TIMEOUT),
+            session=manager._http,
             player_cls=_FakeMusicPlayer,
         )
 
@@ -331,7 +316,7 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         guild_mock = MagicMock()
 
-        mock_pool = MagicMock()
+        mock_pool = MagicMock(label_to_node={})
         mock_pool.nodes = []
         mock_pool_class.return_value = mock_pool
         manager = ConnectionManager(self.bot)
@@ -366,7 +351,7 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
         guild_mock = MagicMock()
 
         node = MagicMock(label="down", available=False)
-        mock_pool = MagicMock()
+        mock_pool = MagicMock(label_to_node={})
         mock_pool.nodes = [node]
         mock_pool.label_to_node = {"down": node}
         mock_pool_class.return_value = mock_pool
@@ -581,7 +566,6 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
                 "_detach_voice_client_after_failed_connect",
                 detach_failed_connect,
             ),
-            patch.object(self.manager, "mark_node_unavailable", mark_node_unavailable),
         ):
             result = await self.manager.join(guild, channel)
 
@@ -697,39 +681,13 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(exc_info[1], error)
 
-    async def test_join_cleans_stale_player_when_node_unavailable(self) -> None:
-        guild = MagicMock()
-        player = _FakeMusicPlayer(guild)
-        guild.voice_client = player
-        self.bot.get_guild.return_value = guild
-        channel = MagicMock(spec=discord.VoiceChannel)
-        channel.connect = AsyncMock()
-        has_ready_node = MagicMock(return_value=False)
-        ensure_available = AsyncMock(return_value=False)
-        invalidate_player = AsyncMock()
-        mark_node_unavailable = AsyncMock()
-
-        with (
-            patch.object(self.manager, "has_ready_node", has_ready_node),
-            patch.object(self.manager, "ensure_available", ensure_available),
-            patch.object(self.manager, "invalidate_player", invalidate_player),
-            patch.object(self.manager, "mark_node_unavailable", mark_node_unavailable),
-        ):
-            res, old = await self.manager.join(guild, channel)
-
-        self.assertEqual(res, VoiceCheckResult.MUSIC_SERVICE_UNAVAILABLE)
-        self.assertIsNone(old)
-        invalidate_player.assert_awaited_once_with(player)
-        mark_node_unavailable.assert_not_awaited()
-        channel.connect.assert_not_called()
-
     @patch("stupidbot.features.music.runtime.connection.mafic.NodePool")
     async def test_invalidate_player_is_local_to_the_passed_player(
         self, mock_pool_class: Any
     ) -> None:
         guild = MagicMock()
         node = MagicMock(label="ready", available=True)
-        mock_pool = MagicMock()
+        mock_pool = MagicMock(label_to_node={})
         mock_pool.nodes = [node]
         mock_pool.label_to_node = {"ready": node}
         mock_pool_class.return_value = mock_pool
@@ -749,7 +707,6 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
         mark_node_unavailable = AsyncMock()
 
         with (
-            patch.object(manager, "mark_node_unavailable", mark_node_unavailable),
             patch.object(
                 manager,
                 "detach_stale_voice_client",
@@ -763,91 +720,6 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mock_pool.nodes, [node])
         self.assertIs(mock_pool.label_to_node["ready"], node)
         self.assertFalse(other_player.is_stale)
-
-    async def test_invalidate_node_and_players_marks_stale_before_node_cleanup(
-        self,
-    ) -> None:
-        guild = MagicMock()
-        node = MagicMock()
-        player: Any = _FakeMusicPlayer(guild, node)
-        other_player: Any = _FakeMusicPlayer(MagicMock(), node)
-        node.players = [other_player]
-        calls: list[str] = []
-
-        def record_node(actual_node: object) -> None:
-            self.assertIs(actual_node, node)
-            self.assertTrue(player.is_stale)
-            self.assertTrue(other_player.is_stale)
-            calls.append("node")
-
-        def record_local_cleanup(_guild: object, actual_player: object) -> None:
-            calls.append("failed" if actual_player is player else "other")
-
-        mark_node_unavailable = AsyncMock(side_effect=record_node)
-        local_cleanup = AsyncMock(side_effect=record_local_cleanup)
-        player_disconnect = AsyncMock()
-        other_disconnect = AsyncMock()
-
-        with (
-            patch.object(self.manager, "mark_node_unavailable", mark_node_unavailable),
-            patch.object(
-                self.manager,
-                "_cleanup_voice_client_locally",
-                local_cleanup,
-            ),
-            patch.object(player, "disconnect", player_disconnect, create=True),
-            patch.object(other_player, "disconnect", other_disconnect, create=True),
-        ):
-            await self.manager.invalidate_node_and_players(player)
-
-        mark_node_unavailable.assert_awaited_once_with(node)
-        self.assertEqual(
-            local_cleanup.await_args_list,
-            [call(other_player.guild, other_player), call(player.guild, player)],
-        )
-        self.assertEqual(calls, ["node", "other", "failed"])
-        player_disconnect.assert_not_awaited()
-        other_disconnect.assert_not_awaited()
-
-    async def test_invalidate_node_and_players_detaches_after_node_failure(
-        self,
-    ) -> None:
-        node = MagicMock()
-        player: Any = _FakeMusicPlayer(MagicMock(), node)
-        other_player: Any = _FakeMusicPlayer(MagicMock(), node)
-        node.players = [other_player]
-        error = RuntimeError("node cleanup failed")
-
-        async def fail_node_cleanup(_node: object) -> None:
-            self.assertTrue(player.is_stale)
-            self.assertTrue(other_player.is_stale)
-            raise error
-
-        mark_node_unavailable = AsyncMock(side_effect=fail_node_cleanup)
-        local_cleanup = AsyncMock()
-        player_disconnect = AsyncMock()
-        other_disconnect = AsyncMock()
-
-        with (
-            patch.object(self.manager, "mark_node_unavailable", mark_node_unavailable),
-            patch.object(
-                self.manager,
-                "_cleanup_voice_client_locally",
-                local_cleanup,
-            ),
-            patch.object(player, "disconnect", player_disconnect, create=True),
-            patch.object(other_player, "disconnect", other_disconnect, create=True),
-            self.assertRaises(RuntimeError) as raised,
-        ):
-            await self.manager.invalidate_node_and_players(player)
-
-        self.assertIs(raised.exception, error)
-        self.assertEqual(
-            local_cleanup.await_args_list,
-            [call(other_player.guild, other_player), call(player.guild, player)],
-        )
-        player_disconnect.assert_not_awaited()
-        other_disconnect.assert_not_awaited()
 
     async def test_join_move_transport_failure_uses_only_player_scope(
         self,
@@ -865,11 +737,6 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
             patch.object(player, "channel", old_channel, create=True),
             patch.object(player, "move_to", move_to, create=True),
             patch.object(self.manager, "is_player_usable", return_value=True),
-            patch.object(
-                self.manager,
-                "invalidate_node_and_players",
-                invalidate_node_and_players,
-            ),
             patch.object(self.manager, "invalidate_player", invalidate_player),
         ):
             result = await self.manager.join(guild, new_channel, allow_move=True)
@@ -927,11 +794,6 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
             patch.object(player, "channel", old_channel, create=True),
             patch.object(player, "move_to", move_to, create=True),
             patch.object(self.manager, "is_player_usable", return_value=True),
-            patch.object(
-                self.manager,
-                "invalidate_node_and_players",
-                invalidate_node_and_players,
-            ),
             patch.object(self.manager, "invalidate_player", invalidate_player),
         ):
             result = await self.manager.join(guild, new_channel, allow_move=True)
@@ -955,11 +817,6 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
         invalidate_player = AsyncMock()
 
         with (
-            patch.object(
-                self.manager,
-                "invalidate_node_and_players",
-                invalidate_node_and_players,
-            ),
             patch.object(self.manager, "invalidate_player", invalidate_player),
         ):
             await self.manager._handle_join_io_failure(
@@ -985,7 +842,6 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
             patch.object(player, "channel", old_channel, create=True),
             patch.object(self.manager, "is_player_usable", return_value=False),
             patch.object(self.manager, "invalidate_player", invalidate_player),
-            patch.object(self.manager, "mark_node_unavailable", mark_node_unavailable),
             self.assertLogs(
                 "stupidbot.features.music.runtime.connection",
                 level="WARNING",
@@ -1054,11 +910,6 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
             patch.object(player, "channel", channel, create=True),
             patch.object(player, "disconnect", disconnect, create=True),
             patch.object(self.manager, "is_player_usable", return_value=True),
-            patch.object(
-                self.manager,
-                "invalidate_node_and_players",
-                invalidate_node_and_players,
-            ),
             patch.object(self.manager, "invalidate_player", invalidate_player),
         ):
             await self.manager.disconnect(guild, force=True)
@@ -1243,7 +1094,7 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         guild = MagicMock(id=123)
         node = MagicMock(available=True)
-        mock_pool = MagicMock()
+        mock_pool = MagicMock(label_to_node={})
         mock_pool.nodes = [node]
         mock_pool_class.return_value = mock_pool
         manager = ConnectionManager(self.bot)
@@ -1393,7 +1244,7 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
     async def test_repeated_ensure_available_uses_retry_cooldown(
         self, mock_pool_class: Any
     ) -> None:
-        mock_pool_instance = MagicMock()
+        mock_pool_instance = MagicMock(label_to_node={})
         mock_pool_instance.nodes = []
         mock_pool_instance.create_node = AsyncMock(
             side_effect=aiohttp.ClientConnectionError("down")
@@ -1433,7 +1284,7 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
     async def test_ensure_available_retries_after_cooldown(
         self, mock_pool_class: Any
     ) -> None:
-        mock_pool_instance = MagicMock()
+        mock_pool_instance = MagicMock(label_to_node={})
         mock_pool_instance.nodes = []
         mock_pool_instance.create_node = AsyncMock(
             side_effect=aiohttp.ClientConnectionError("down")
@@ -1451,7 +1302,7 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
     async def test_initialize_raises_safe_message_after_failed_node_creation(
         self, mock_pool_class: Any
     ) -> None:
-        mock_pool_instance = MagicMock()
+        mock_pool_instance = MagicMock(label_to_node={})
         mock_pool_instance.nodes = []
         mock_pool_instance.create_node = AsyncMock(
             side_effect=aiohttp.ClientConnectionError("localhost connection failed")
@@ -1473,7 +1324,7 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
     async def test_start_lazy_connect_schedules_one_background_attempt(
         self, mock_pool_class: Any
     ) -> None:
-        mock_pool_instance = MagicMock()
+        mock_pool_instance = MagicMock(label_to_node={})
         mock_pool_instance.nodes = []
         mock_pool_instance.close = AsyncMock()
         mock_pool_class.return_value = mock_pool_instance
@@ -1518,7 +1369,7 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
     async def test_cleanup_cancels_pending_lazy_connect(
         self, mock_pool_class: Any
     ) -> None:
-        mock_pool_instance = MagicMock()
+        mock_pool_instance = MagicMock(label_to_node={})
         mock_pool_instance.nodes = []
         mock_pool_instance.close = AsyncMock()
         mock_pool_class.return_value = mock_pool_instance
@@ -1533,43 +1384,11 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(manager, "initialize", initialize):
             manager.start_lazy_connect()
-            await started.wait()
+            await asyncio.wait_for(started.wait(), 2)
             await manager.cleanup()
 
         self.assertIsNone(manager._lazy_connect_task)
         mock_pool_instance.close.assert_awaited_once()
-
-    @patch("stupidbot.features.music.runtime.connection.mafic.NodePool")
-    async def test_detach_unusable_player_finds_registered_unavailable_node(
-        self, mock_pool_class: Any
-    ) -> None:
-        guild = MagicMock(id=123)
-        node = MagicMock(label="down", available=False)
-        mock_pool_instance = MagicMock()
-        mock_pool_instance.nodes = []
-        mock_pool_instance.label_to_node = {"down": node}
-        mock_pool_class.return_value = mock_pool_instance
-        manager = ConnectionManager(self.bot)
-        player = _FakeMusicPlayer(guild, node)
-        guild.voice_client = player
-        self.bot.get_guild.return_value = guild
-        mark_node_unavailable = AsyncMock()
-        local_cleanup = AsyncMock()
-
-        with (
-            patch.object(manager, "mark_node_unavailable", mark_node_unavailable),
-            patch.object(
-                manager,
-                "_cleanup_voice_client_locally",
-                local_cleanup,
-            ),
-        ):
-            await manager._detach_unusable_player(guild, _as_music_player(player))
-
-        self.assertNotIn(node, mock_pool_instance.nodes)
-        self.assertIs(mock_pool_instance.label_to_node["down"], node)
-        mark_node_unavailable.assert_awaited_once_with(node)
-        local_cleanup.assert_awaited_once_with(guild, player)
 
     @patch("stupidbot.features.music.runtime.connection.mafic.NodePool")
     async def test_remove_or_close_removes_registered_unavailable_node(
@@ -1577,7 +1396,7 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         node = MagicMock(label="down", available=False)
         node.close = AsyncMock()
-        mock_pool_instance = MagicMock()
+        mock_pool_instance = MagicMock(label_to_node={})
         mock_pool_instance.nodes = []
         mock_pool_instance.label_to_node = {"down": node}
         mock_pool_instance.remove_node = AsyncMock()
@@ -1590,156 +1409,6 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
             node, transfer_players=False
         )
         node.close.assert_not_awaited()
-
-    @patch("stupidbot.features.music.runtime.connection.mafic.NodePool")
-    async def test_cleanup_unavailable_nodes_uses_full_label_mapping(
-        self, mock_pool_class: Any
-    ) -> None:
-        unavailable = MagicMock(label="down", available=False)
-        available = MagicMock(label="ready", available=True)
-        mock_pool_instance = MagicMock()
-        mock_pool_instance.nodes = [available]
-        mock_pool_instance.label_to_node = {
-            "down": unavailable,
-            "ready": available,
-        }
-        mock_pool_instance.remove_node = AsyncMock()
-        mock_pool_class.return_value = mock_pool_instance
-        manager = ConnectionManager(self.bot)
-
-        await manager._cleanup_unavailable_nodes()
-
-        mock_pool_instance.remove_node.assert_awaited_once_with(
-            unavailable, transfer_players=False
-        )
-
-    @patch("stupidbot.features.music.runtime.connection.mafic.NodePool")
-    async def test_mark_node_unavailable_sets_cooldown_and_removes_node(
-        self, mock_pool_class: Any
-    ) -> None:
-        node = MagicMock(label="down", available=False)
-        mock_pool_instance = MagicMock()
-        mock_pool_instance.nodes = []
-        registered_nodes = {"down": node}
-        mock_pool_instance.label_to_node = registered_nodes
-        mock_pool_instance.remove_node = AsyncMock()
-
-        def remove_node_side_effect(*_args: Any, **_kwargs: Any) -> None:
-            registered_nodes.pop("down")
-
-        mock_pool_instance.remove_node.side_effect = remove_node_side_effect
-        mock_pool_class.return_value = mock_pool_instance
-        manager = ConnectionManager(self.bot)
-        self.addAsyncCleanup(manager.stop_connecting)
-
-        await manager.mark_node_unavailable(node)
-
-        self.assertTrue(manager.is_known_unavailable())
-        self.assertGreater(manager._next_connect_retry_at, 0)
-        mock_pool_instance.remove_node.assert_awaited_once_with(
-            node, transfer_players=False
-        )
-
-    @patch("stupidbot.features.music.runtime.connection.mafic.NodePool")
-    async def test_mark_node_unavailable_closes_node_not_in_pool(
-        self, mock_pool_class: Any
-    ) -> None:
-        node = MagicMock(label="missing")
-        node.close = AsyncMock()
-        mock_pool_instance = MagicMock()
-        mock_pool_instance.nodes = []
-        mock_pool_instance.label_to_node = {}
-        mock_pool_class.return_value = mock_pool_instance
-        manager = ConnectionManager(self.bot)
-        self.addAsyncCleanup(manager.stop_connecting)
-
-        await manager.mark_node_unavailable(node)
-
-        node.close.assert_awaited_once()
-
-    async def test_node_unavailable_transfers_player_through_public_api(self) -> None:
-        old_node = MagicMock(label="old", available=False)
-        target = MagicMock(label="target", available=True)
-        guild = MagicMock(id=123)
-        player = _FakeMusicPlayer(guild, old_node)
-        guild.voice_client = player
-        self.bot.get_guild.return_value = guild
-        mock_pool = MagicMock()
-        mock_pool.nodes = [old_node, target]
-        mock_pool.label_to_node = {"old": old_node}
-
-        def remove_old_node(*_args: object, **_kwargs: object) -> None:
-            mock_pool.label_to_node.pop("old")
-
-        mock_pool.remove_node = AsyncMock(side_effect=remove_old_node)
-        self.manager.pool = mock_pool
-        old_node.players = [player]
-
-        async def transfer(actual_target: object) -> None:
-            self.assertIs(actual_target, target)
-            player.assigned_node = target
-
-        player.transfer_to = AsyncMock(side_effect=transfer)
-        self.manager._cleanup_voice_client_locally = AsyncMock()
-
-        invalidated = await self.manager.handle_node_unavailable(old_node)
-
-        self.assertEqual(invalidated, set())
-        player.transfer_to.assert_awaited_once_with(target)
-        mock_pool.remove_node.assert_awaited_once_with(old_node, transfer_players=False)
-        self.manager._cleanup_voice_client_locally.assert_not_awaited()
-        await self.manager.stop_connecting()
-
-    async def test_recovered_node_after_lock_wait_preserves_player(self) -> None:
-        node = MagicMock(label="old", available=False)
-        guild = MagicMock(id=123)
-        player = _FakeMusicPlayer(guild, node)
-        guild.voice_client = player
-        self.bot.get_guild.return_value = guild
-        mock_pool = MagicMock()
-        mock_pool.nodes = [node]
-        mock_pool.label_to_node = {}
-        mock_pool.remove_node = AsyncMock()
-        self.manager.pool = mock_pool
-        node.players = [player]
-
-        async with self.manager._init_lock:
-            handling = asyncio.create_task(self.manager.handle_node_unavailable(node))
-            await asyncio.sleep(0)
-            node.available = True
-            mock_pool.label_to_node = {"old": node}
-
-        invalidated = await handling
-
-        self.assertEqual(invalidated, set())
-        self.assertFalse(player.is_stale)
-        mock_pool.remove_node.assert_not_awaited()
-        await self.manager.stop_connecting()
-
-    async def test_replaced_node_event_still_invalidates_current_player(self) -> None:
-        old_node = MagicMock(label="old", available=False, close=AsyncMock())
-        target = MagicMock(label="ready", available=True)
-        guild = MagicMock(id=123)
-        player = _FakeMusicPlayer(guild, old_node)
-        guild.voice_client = player
-        self.bot.get_guild.return_value = guild
-        old_node.players = [player]
-        mock_pool = MagicMock()
-        mock_pool.nodes = [target]
-        mock_pool.label_to_node = {"ready": target}
-        self.manager.pool = mock_pool
-        player.transfer_to = AsyncMock(side_effect=TimeoutError)
-        player.disconnect = AsyncMock()
-        self.manager._cleanup_voice_client_locally = AsyncMock()
-
-        invalidated = await self.manager.handle_node_unavailable(old_node)
-
-        self.assertEqual(invalidated, {123})
-        self.assertTrue(player.is_stale)
-        old_node.close.assert_awaited_once()
-        self.assertIsNone(self.manager._last_connect_error)
-        self.assertEqual(self.manager._next_connect_retry_at, 0.0)
-        await self.manager.stop_connecting()
 
     async def test_failed_pool_removal_escalates_to_close(self) -> None:
         node = MagicMock(label="old", available=False, close=AsyncMock())
@@ -2084,39 +1753,6 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
         cleanup.cancel()
         await asyncio.gather(cleanup, return_exceptions=True)
 
-    async def test_failed_node_transfer_invalidates_only_affected_player(self) -> None:
-        old_node = MagicMock(label="old", available=False)
-        target = MagicMock(label="target", available=True)
-        affected_guild = MagicMock(id=123)
-        unaffected_guild = MagicMock(id=456)
-        affected = _FakeMusicPlayer(affected_guild, old_node)
-        unaffected = _FakeMusicPlayer(unaffected_guild, target)
-        affected_guild.voice_client = affected
-        unaffected_guild.voice_client = unaffected
-        guilds = {
-            123: affected_guild,
-            456: unaffected_guild,
-        }
-        self.bot.get_guild.side_effect = guilds.get
-        mock_pool = MagicMock()
-        mock_pool.nodes = [old_node, target]
-        mock_pool.label_to_node = {"old": old_node}
-        self.manager.pool = mock_pool
-        old_node.players = [affected]
-        affected.transfer_to = AsyncMock(side_effect=TimeoutError)
-        self.manager._mark_node_unavailable_locked = AsyncMock()
-        self.manager._cleanup_voice_client_locally = AsyncMock()
-
-        invalidated = await self.manager.handle_node_unavailable(old_node)
-
-        self.assertEqual(invalidated, {123})
-        self.assertTrue(affected.is_stale)
-        self.assertFalse(unaffected.is_stale)
-        self.manager._cleanup_voice_client_locally.assert_awaited_once_with(
-            affected_guild, affected
-        )
-        await self.manager.stop_connecting()
-
 
 class TestNodeLifecycleRecovery(unittest.IsolatedAsyncioTestCase):
     @override
@@ -2128,7 +1764,7 @@ class TestNodeLifecycleRecovery(unittest.IsolatedAsyncioTestCase):
         self.handlers = VoiceLifecycleHandlers(
             cast(Any, self.bot),
             self.manager,
-            MagicMock(),
+            StateManager(),
             ui,
             MagicMock(),
         )
@@ -2176,6 +1812,8 @@ class TestNodeLifecycleRecovery(unittest.IsolatedAsyncioTestCase):
         | None = None,
         delete_player: Callable[[web.Request], Awaitable[web.StreamResponse]]
         | None = None,
+        patch_player: Callable[[web.Request], Awaitable[web.StreamResponse]]
+        | None = None,
     ) -> int:
         async def version(_request: web.Request) -> web.Response:
             return web.Response(text="4.2.2")
@@ -2190,6 +1828,10 @@ class TestNodeLifecycleRecovery(unittest.IsolatedAsyncioTestCase):
         app.router.add_get("/v4/sessions/s2/players", get_players or players)
         if delete_player is not None:
             app.router.add_delete("/v4/sessions/s2/players/{guild_id}", delete_player)
+        if patch_player is not None:
+            app.router.add_patch(
+                "/v4/sessions/{session_id}/players/{guild_id}", patch_player
+            )
         self.server = TestServer(app)
         await self.server.start_server()
         port = self.server.make_url("/").port
@@ -2251,25 +1893,7 @@ class TestNodeLifecycleRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.manager.has_ready_node())
         self.assertIs(self.manager.pool.label_to_node.get("MAIN"), node)
         self.assertIsNone(self.manager._last_connect_error)
-        self.assertEqual(self.handlers._unavailable_node_labels, set())
         self.assertEqual(self.websocket_attempts, 2)
-
-    async def test_repeated_disconnect_after_recovery_still_removes_node(
-        self,
-    ) -> None:
-        port = await self._start_server()
-        async with self._lavalink_config(port):
-            await self.manager.initialize()
-            node = self.manager.pool.label_to_node["MAIN"]
-            await self._wait_for_dispatch()
-            self.assertTrue(self.connections)
-
-            self.reject_connections = True
-            await self.connections[-1].close()
-            await self._wait_until(lambda: not self.manager.pool.label_to_node)
-
-        self.assertFalse(node.available)
-        self.assertEqual(self.manager.pool.label_to_node, {})
 
     async def test_shutdown_during_connect_drains_and_closes_node(self) -> None:
         self.delay_ready = True
@@ -2290,118 +1914,6 @@ class TestNodeLifecycleRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(
             all(not node.available for node in self.manager.pool.label_to_node.values())
         )
-
-    async def test_stale_player_cleanup_allows_replacement(self) -> None:
-        port = await self._start_server(close_first=False)
-        async with self._lavalink_config(port):
-            await self.manager.initialize()
-            node = self.manager.pool.label_to_node["MAIN"]
-            self._attach_player(node)
-            node._mark_unavailable()
-
-            with patch.object(config, "LAVALINK_CLEANUP_TIMEOUT", 0.1):
-                await asyncio.wait_for(self.manager.initialize(), 2.0)
-
-            replacement = self.manager.pool.label_to_node.get("MAIN")
-            self.assertIsNotNone(replacement)
-            self.assertIsNot(replacement, node)
-            self.assertTrue(self.manager.has_ready_node())
-
-    async def test_failed_player_cleanup_does_not_block_replacement(self) -> None:
-        port = await self._start_server(close_first=False)
-        async with self._lavalink_config(port):
-            await self.manager.initialize()
-            node = self.manager.pool.label_to_node["MAIN"]
-            player = self._attach_player(node)
-            player.guild.change_voice_state = AsyncMock(
-                side_effect=RuntimeError("voice teardown failed")
-            )
-            node._mark_unavailable()
-
-            await asyncio.wait_for(self.manager.initialize(), 2.0)
-
-            replacement = self.manager.pool.label_to_node.get("MAIN")
-            self.assertIsNotNone(replacement)
-            self.assertIsNot(replacement, node)
-            self.assertTrue(self.manager.has_ready_node())
-
-    async def test_shutdown_cancels_lazy_cleanup_within_budget(self) -> None:
-        delete_started = asyncio.Event()
-        delete_release = asyncio.Event()
-
-        async def delete_player(_request: web.Request) -> web.Response:
-            delete_started.set()
-            await delete_release.wait()
-            return web.Response(status=204)
-
-        port = await self._start_server(close_first=False, delete_player=delete_player)
-        async with self._lavalink_config(port):
-            await self.manager.initialize()
-            node = self.manager.pool.label_to_node["MAIN"]
-            self._attach_player(node)
-            node._mark_unavailable()
-
-            with patch.object(config, "LAVALINK_CLEANUP_TIMEOUT", 10.0):
-                self.manager.start_lazy_connect()
-                await asyncio.wait_for(delete_started.wait(), 5.0)
-                shutdown = asyncio.create_task(self.manager.cleanup())
-                try:
-                    await asyncio.wait_for(shutdown, 5.0)
-                finally:
-                    delete_release.set()
-
-            self.assertFalse(self.manager._init_lock.locked())
-            self.assertIsNone(self.manager._lazy_connect_task)
-            self.assertFalse(self.manager.has_ready_node())
-
-    async def test_shutdown_after_cleanup_deadline_remains_bounded(self) -> None:
-        delete_started, delete_release, close_started = (
-            asyncio.Event(),
-            asyncio.Event(),
-            asyncio.Event(),
-        )
-
-        async def delete_player(_request: web.Request) -> web.Response:
-            delete_started.set()
-            await delete_release.wait()
-            return web.Response(status=204)
-
-        port = await self._start_server(close_first=False, delete_player=delete_player)
-        async with self._lavalink_config(port):
-            await self.manager.initialize()
-            node = self.manager.pool.label_to_node["MAIN"]
-            self._attach_player(node)
-            node._mark_unavailable()
-            close_node = self.manager._close_failed_node
-            deadline = asyncio.timeout(None)
-
-            async def observe_close(old_node: mafic.Node[discord.Client]) -> None:
-                close_started.set()
-                await close_node(old_node)
-
-            with (
-                patch.object(asyncio, "timeout", return_value=deadline),
-                patch.object(
-                    self.manager, "_close_failed_node", side_effect=observe_close
-                ),
-                self.assertLogs(connection_module.logger, level="WARNING") as captured,
-            ):
-                self.manager.start_lazy_connect()
-                try:
-                    await asyncio.wait_for(delete_started.wait(), 2)
-                    deadline.reschedule(asyncio.get_running_loop().time())
-                    await asyncio.wait_for(close_started.wait(), 2)
-                    await asyncio.wait_for(self.manager.cleanup(), 2)
-                finally:
-                    delete_release.set()
-
-            self.assertTrue(
-                any(
-                    "Timed out removing unavailable Lavalink node" in line
-                    for line in captured.output
-                )
-            )
-            self.assertFalse(self.manager.has_ready_node())
 
     async def test_lavalink_rest_request_obeys_configured_timeout(self) -> None:
         request_started, release = asyncio.Event(), asyncio.Event()
@@ -2427,6 +1939,102 @@ class TestNodeLifecycleRecovery(unittest.IsolatedAsyncioTestCase):
                 release.set()
                 if not request.done():
                     await request
+
+    async def test_unknown_delete_survives_local_disconnect_and_blocks_same_slot(
+        self,
+    ) -> None:
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def delete(_request: web.Request) -> web.Response:
+            entered.set()
+            await release.wait()
+            return web.Response(status=204)
+
+        port = await self._start_server(close_first=False, delete_player=delete)
+        async with self._lavalink_config(port):
+            with patch.object(config, "LAVALINK_HTTP_TIMEOUT", 0.3):
+                await self.manager.initialize()
+            node = self.manager.pool.label_to_node["MAIN"]
+            player = self._attach_player(node)
+            leaving = asyncio.create_task(player.disconnect(force=True))
+            try:
+                await asyncio.wait_for(entered.wait(), 2)
+                await asyncio.wait_for(asyncio.shield(leaving), 2)
+                # Mafic completes local teardown despite the unanswered DELETE.
+                channel = player.channel
+                self.assertIsNone(node.get_player(123))
+                self.assertTrue(self.manager.slot_uncertain(123, "s2"))
+                self.assertFalse(self.manager.slot_uncertain(456, "s2"))
+                with patch.object(
+                    self.manager, "_connect_new_player", new=AsyncMock()
+                ) as join:
+                    self.assertIsInstance(channel, discord.VoiceChannel)
+                    if not isinstance(channel, discord.VoiceChannel):
+                        self.fail("Fixture must use a voice channel")
+                    with patch.object(player.guild, "voice_client", None):
+                        result, _ = await self.manager.join(player.guild, channel)
+                    self.assertIs(result, VoiceCheckResult.RECOVERING)
+                    join.assert_not_awaited()
+            finally:
+                release.set()
+                await leaving
+
+    async def test_patch_refusal_allows_retry_and_unknown_status_blocks_it(
+        self,
+    ) -> None:
+        statuses = iter((400, 429))
+        observed: list[int] = []
+
+        async def patch_player(_request: web.Request) -> web.Response:
+            status = next(statuses, 200)
+            observed.append(status)
+            return web.Response(status=status)
+
+        port = await self._start_server(close_first=False, patch_player=patch_player)
+        async with self._lavalink_config(port):
+            await self.manager.initialize()
+            node = self.manager.pool.label_to_node["MAIN"]
+            with self.assertRaises(mafic.HTTPBadRequest):
+                await node.update(guild_id=123, volume=37)
+            self.assertFalse(self.manager.slot_uncertain(123, "s2"))
+            with self.assertRaises(mafic.HTTPException) as failure:
+                await node.update(guild_id=123, volume=40)
+            self.assertEqual(failure.exception.status, 429)
+            self.assertTrue(self.manager.slot_uncertain(123, "s2"))
+            with self.assertRaises(mafic.errors.RequestNotSent):
+                await node.update(guild_id=123, volume=50)
+            self.assertEqual(observed, [400, 429])
+
+    async def test_unknown_patch_blocks_only_its_guild_and_remote_session(self) -> None:
+        entered, release = asyncio.Event(), asyncio.Event()
+        seen: list[tuple[str, str]] = []
+
+        async def patch_player(request: web.Request) -> web.Response:
+            slot = request.match_info["session_id"], request.match_info["guild_id"]
+            seen.append(slot)
+            if slot == ("s2", "123"):
+                entered.set()
+                await release.wait()
+            return web.json_response({})
+
+        port = await self._start_server(close_first=False, patch_player=patch_player)
+        async with self._lavalink_config(port):
+            await self.manager.initialize()
+            node = self.manager.pool.label_to_node["MAIN"]
+            launch = asyncio.create_task(node.update(guild_id=123, volume=37))
+            try:
+                await asyncio.wait_for(entered.wait(), 2)
+                launch.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await launch
+                with self.assertRaises(mafic.errors.RequestNotSent):
+                    await node.update(guild_id=123, volume=40)
+                await node.update(guild_id=456, volume=40)
+                node._session_id = "fresh"
+                await node.update(guild_id=123, volume=40)
+                self.assertEqual(seen, [("s2", "123"), ("s2", "456"), ("fresh", "123")])
+            finally:
+                release.set()
 
     async def test_removal_cancels_reconnect_sync_teardown(self) -> None:
         voice_started, voice_release = asyncio.Event(), asyncio.Event()
@@ -2492,9 +2100,8 @@ class TestNodeLifecycleRecovery(unittest.IsolatedAsyncioTestCase):
             player = self._attach_player(node)
             player.guild.change_voice_state = AsyncMock(side_effect=change_voice_state)
             await self.handlers.cleanup()
-            node._mark_unavailable()
 
-            initializing = asyncio.create_task(self.manager.initialize())
+            removing = asyncio.create_task(self.manager._remove_or_close_node(node))
             try:
                 await asyncio.wait_for(voice_started.wait(), 1.0)
                 self.assertFalse(self.manager.has_ready_node())
@@ -2502,8 +2109,8 @@ class TestNodeLifecycleRecovery(unittest.IsolatedAsyncioTestCase):
             finally:
                 voice_release.set()
 
-            await asyncio.wait_for(initializing, 2.0)
-            self.assertIn("MAIN", self.manager.pool.label_to_node)
+            await asyncio.wait_for(removing, 2.0)
+            self.assertNotIn("MAIN", self.manager.pool.label_to_node)
 
     async def test_removed_node_with_hung_http_closes_without_waiting(self) -> None:
         delete_started = asyncio.Event()
@@ -2535,121 +2142,26 @@ class TestNodeLifecycleRecovery(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(delete_started.is_set())
             self.assertFalse(node.available)
 
-    async def test_cancelled_initialization_releases_lock_after_cleanup(
-        self,
-    ) -> None:
-        voice_started = asyncio.Event()
-        voice_release = asyncio.Event()
-
-        async def change_voice_state(**_kwargs: object) -> None:
-            voice_started.set()
-            await voice_release.wait()
-
+    async def test_registered_node_reconnects_without_bot_replacement(self) -> None:
         port = await self._start_server(close_first=False)
         async with self._lavalink_config(port):
             await self.manager.initialize()
             node = self.manager.pool.label_to_node["MAIN"]
-            player = self._attach_player(node)
-            player.guild.change_voice_state = AsyncMock(side_effect=change_voice_state)
-            await self.handlers.cleanup()
-            node._mark_unavailable()
-
-            initializing = asyncio.create_task(self.manager.initialize())
+            first_ws = self.connections[0]
+            self.delay_ready = True
+            self.second_connected.clear()
+            await first_ws.close()
             try:
-                await asyncio.wait_for(voice_started.wait(), 2.0)
-                initializing.cancel()
-                await asyncio.sleep(0)
-                voice_release.set()
-                with self.assertRaises(asyncio.CancelledError):
-                    await asyncio.wait_for(initializing, 2.0)
+                await asyncio.wait_for(self.second_connected.wait(), 2)
+                self.assertFalse(await self.manager.ensure_available())
+                self.assertIs(self.manager.pool.label_to_node["MAIN"], node)
+                self.assertFalse(node.available)
             finally:
-                voice_release.set()
-
-            self.assertFalse(self.manager._init_lock.locked())
-            self.assertFalse(node.available)
-            self.assertNotIn("MAIN", self.manager.pool.label_to_node)
-
-    async def test_planned_close_does_not_leave_unavailable_state(self) -> None:
-        port = await self._start_server(close_first=False)
-        async with self._lavalink_config(port):
-            await self.manager.initialize()
-            node = self.manager.pool.label_to_node["MAIN"]
-            self._attach_player(node)
-            node._mark_unavailable()
-
-            await asyncio.wait_for(self.manager.initialize(), 2.0)
-            await self._wait_for_dispatch()
-
-            self.assertTrue(self.manager.has_ready_node())
-            self.assertIsNone(self.manager._last_connect_error)
-            self.assertEqual(self.manager._next_connect_retry_at, 0.0)
-            self.assertIsNone(self.manager._lazy_connect_task)
-            self.assertIn("MAIN", self.manager.pool.label_to_node)
-
-    async def test_repeated_cancellation_keeps_cleanup_owned(self) -> None:
-        voice_started = asyncio.Event()
-        voice_release = asyncio.Event()
-        voice_finished = asyncio.Event()
-        escalation_started = asyncio.Event()
-        shutdown_started = asyncio.Event()
-        close_node = mafic.Node[discord.Client].close
-        close_pool = mafic.NodePool[discord.Client].close
-
-        async def change_voice_state(**_kwargs: object) -> None:
-            voice_started.set()
-            await voice_release.wait()
-            voice_finished.set()
-
-        async def observe_node_close(node: mafic.Node[discord.Client]) -> None:
-            escalation_started.set()
-            await close_node(node)
-
-        async def observe_pool_close(pool: mafic.NodePool[discord.Client]) -> None:
-            self.assertTrue(voice_finished.is_set(), "Pool closed during disconnect")
-            await close_pool(pool)
-
-        async def shutdown_manager() -> bool:
-            shutdown_started.set()
-            return await self.manager.cleanup()
-
-        port = await self._start_server(close_first=False)
-        async with self._lavalink_config(port):
-            await self.manager.initialize()
-            node = self.manager.pool.label_to_node["MAIN"]
-            player = self._attach_player(node)
-            player.guild.change_voice_state = AsyncMock(side_effect=change_voice_state)
-            await self.handlers.cleanup()
-            node._mark_unavailable()
-
-            with (
-                patch.object(mafic.Node, "destroy", new=AsyncMock()),
-                patch.object(mafic.Node, "close", observe_node_close),
-                patch.object(mafic.NodePool, "close", observe_pool_close),
-                patch.object(config, "LAVALINK_CLEANUP_GRACE", 10.0),
-            ):
-                async with asyncio.TaskGroup() as tasks:
-                    initializing = tasks.create_task(self.manager.initialize())
-                    try:
-                        await asyncio.wait_for(voice_started.wait(), 2.0)
-                        initializing.cancel()
-                        # Normal node close waits for voice teardown.
-                        await asyncio.wait_for(escalation_started.wait(), 2.0)
-                        initializing.cancel()
-
-                        # The cancellation wakeup precedes the shutdown task.
-                        shutdown = tasks.create_task(shutdown_manager())
-                        await asyncio.wait_for(shutdown_started.wait(), 2.0)
-                        self.assertFalse(initializing.done())
-                        self.assertFalse(shutdown.done())
-                    finally:
-                        voice_release.set()
-
-                    with self.assertRaises(asyncio.CancelledError):
-                        await asyncio.wait_for(initializing, 2.0)
-                    self.assertTrue(await asyncio.wait_for(shutdown, 2.0))
-
-            self.assertNotIn("MAIN", self.manager.pool.label_to_node)
-            self.assertIsNone(player.assigned_node)
+                self.ready_release.set()
+            await self._wait_until(lambda: node.available)
+            self.assertIs(self.manager.pool.label_to_node["MAIN"], node)
+            self.assertEqual(self.websocket_attempts, 2)
+            self.assertTrue(node.resumed)
 
     async def test_cancelled_availability_waiter_keeps_initialization(
         self,
@@ -2919,33 +2431,6 @@ class TestLavalinkBootstrap(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self) -> None:
         await self.manager.cleanup()
 
-    async def test_failed_removal_closes_node_before_connecting(self) -> None:
-        stale = MagicMock(label="stale", available=False, close=AsyncMock())
-        self.pool.label_to_node = {"stale": stale}
-
-        async def remove_node(_node: object, *, transfer_players: bool) -> None:
-            self.assertFalse(transfer_players)
-            self.pool.label_to_node.pop("stale")
-            raise RuntimeError("player cleanup failed")
-
-        async def create_node(*, player_cls: object, **_kwargs: object) -> None:
-            self.assertIs(player_cls, MusicPlayer)
-            stale.close.assert_awaited_once()
-
-        self.pool.remove_node = AsyncMock(side_effect=remove_node)
-        self.pool.create_node = AsyncMock(side_effect=create_node)
-        with self.assertLogs(connection_module.logger, level="DEBUG") as captured:
-            await self.manager.initialize()
-
-        stale.close.assert_awaited()
-        self.pool.create_node.assert_awaited_once()
-        failures = [
-            record
-            for record in captured.records
-            if record.exc_info and str(record.exc_info[1]) == "player cleanup failed"
-        ]
-        self.assertEqual(len(failures), 1)
-
     async def test_ensure_available_returns_false_for_terminal_http_errors(
         self,
     ) -> None:
@@ -3030,127 +2515,6 @@ class TestLavalinkBootstrap(unittest.IsolatedAsyncioTestCase):
                 )
                 self.pool.create_node.assert_awaited_once()
 
-    async def test_retry_wait_follows_replacement_until_ready(self) -> None:
-        first_started, second_started = asyncio.Event(), asyncio.Event()
-        release_first, release_second = asyncio.Event(), asyncio.Event()
-        ready, waiting = asyncio.Event(), asyncio.Event()
-        wait_for_ready = ready.wait
-        attempts = 0
-
-        async def check_availability() -> _AvailabilityResult:
-            nonlocal attempts
-            attempts += 1
-            if attempts == 1:
-                first_started.set()
-                await release_first.wait()
-            else:
-                second_started.set()
-                await release_second.wait()
-            return _AvailabilityResult.TERMINAL_FAILURE
-
-        async def observe_ready_wait() -> bool:
-            waiting.set()
-            return await wait_for_ready()
-
-        with (
-            patch.object(self.manager, "_check_availability", check_availability),
-            patch.object(ready, "wait", observe_ready_wait),
-        ):
-            self.manager.start_lazy_connect()
-            first = self.manager._lazy_connect_task
-            if first is None:
-                self.fail("First retry was not started")
-            first.add_done_callback(lambda _task: self.manager.start_lazy_connect())
-            waiter = asyncio.create_task(self.manager.wait_for_node_or_retry_end(ready))
-            try:
-                await asyncio.wait_for(first_started.wait(), 2)
-                await asyncio.wait_for(waiting.wait(), 2)
-                release_first.set()
-                await asyncio.wait_for(second_started.wait(), 2)
-                second = self.manager._lazy_connect_task
-                self.assertIsNot(second, first)
-                self.assertFalse(waiter.done())
-                ready.set()
-                self.assertTrue(await asyncio.wait_for(waiter, 2))
-                self.assertIsNotNone(second)
-                if second is not None:
-                    self.assertFalse(second.done())
-            finally:
-                release_first.set()
-                release_second.set()
-                waiter.cancel()
-                await asyncio.gather(waiter, return_exceptions=True)
-
-    async def test_retry_wait_accepts_ready_signalled_with_terminal_failure(
-        self,
-    ) -> None:
-        started, release, waiting = asyncio.Event(), asyncio.Event(), asyncio.Event()
-        ready = asyncio.Event()
-        wait_for_ready = ready.wait
-
-        async def check_availability() -> _AvailabilityResult:
-            started.set()
-            await release.wait()
-            return _AvailabilityResult.TERMINAL_FAILURE
-
-        async def observe_ready_wait() -> bool:
-            waiting.set()
-            return await wait_for_ready()
-
-        with (
-            patch.object(self.manager, "_check_availability", check_availability),
-            patch.object(ready, "wait", observe_ready_wait),
-        ):
-            self.manager.start_lazy_connect()
-            retry = self.manager._lazy_connect_task
-            if retry is None:
-                self.fail("Retry was not started")
-            waiter = asyncio.create_task(self.manager.wait_for_node_or_retry_end(ready))
-            try:
-                await asyncio.wait_for(started.wait(), 2)
-                await asyncio.wait_for(waiting.wait(), 2)
-                retry.add_done_callback(lambda _task: ready.set())
-                release.set()
-                self.assertTrue(await asyncio.wait_for(waiter, 2))
-            finally:
-                release.set()
-                waiter.cancel()
-                await asyncio.gather(waiter, return_exceptions=True)
-
-    async def test_cancelled_retry_waiter_does_not_cancel_shared_retry(self) -> None:
-        started, release, waiting = asyncio.Event(), asyncio.Event(), asyncio.Event()
-        ready = asyncio.Event()
-        wait_for_ready = ready.wait
-
-        async def check_availability() -> _AvailabilityResult:
-            started.set()
-            await release.wait()
-            return _AvailabilityResult.TERMINAL_FAILURE
-
-        async def observe_ready_wait() -> bool:
-            waiting.set()
-            return await wait_for_ready()
-
-        with (
-            patch.object(self.manager, "_check_availability", check_availability),
-            patch.object(ready, "wait", observe_ready_wait),
-        ):
-            self.manager.start_lazy_connect()
-            retry = self.manager._lazy_connect_task
-            if retry is None:
-                self.fail("Retry was not started")
-            waiter = asyncio.create_task(self.manager.wait_for_node_or_retry_end(ready))
-            try:
-                await asyncio.wait_for(started.wait(), 2)
-                await asyncio.wait_for(waiting.wait(), 2)
-                waiter.cancel()
-                with self.assertRaises(asyncio.CancelledError):
-                    await waiter
-                self.assertFalse(retry.done())
-            finally:
-                release.set()
-                await asyncio.wait_for(retry, 2)
-
     async def test_terminal_connect_errors_stop_bootstrap_without_retry(self) -> None:
         request_info = MagicMock(
             spec=aiohttp.RequestInfo, real_url="https://localhost:2333/v4/websocket"
@@ -3229,131 +2593,6 @@ class TestLavalinkBootstrap(unittest.IsolatedAsyncioTestCase):
         initialize.assert_awaited_once_with()
         sleep.assert_not_awaited()
         self.assertTrue(task.done())
-
-    async def test_ready_node_outage_reconnects_without_command(self) -> None:
-        original = MagicMock(label="test", available=True, players=())
-        replacement = MagicMock(label="test", available=True)
-        candidates = iter((original, replacement))
-
-        def connect(*, player_cls: object, **_kwargs: object) -> None:
-            self.assertIs(player_cls, MusicPlayer)
-            node = next(candidates)
-            self.pool.nodes = [node]
-            self.pool.label_to_node = {"test": node}
-
-        def remove_node(node: object, *, transfer_players: bool) -> None:
-            self.assertIs(node, original)
-            self.assertFalse(transfer_players)
-            self.pool.nodes = []
-            self.pool.label_to_node = {}
-
-        self.pool.create_node = AsyncMock(side_effect=connect)
-        self.pool.remove_node = AsyncMock(side_effect=remove_node)
-        with (
-            patch.object(time, "monotonic", return_value=100.0) as clock,
-            patch.object(asyncio, "sleep", new=AsyncMock()) as sleep,
-        ):
-
-            def advance_clock(delay: float) -> None:
-                self.assertFalse(self.manager._init_lock.locked())
-                clock.return_value = 100.0 + delay
-
-            sleep.side_effect = advance_clock
-            self.manager.start_lazy_connect()
-            bootstrap = self.manager._lazy_connect_task
-            if bootstrap is None:
-                self.fail("Bootstrap task was not scheduled")
-            await bootstrap
-            self.assertTrue(self.manager.has_ready_node())
-
-            original.available = False
-            await self.manager.handle_node_unavailable(original)
-            reconnecting = self.manager._lazy_connect_task
-            if reconnecting is None:
-                self.fail("Reconnect task was not scheduled")
-            self.assertIsNot(reconnecting, bootstrap)
-            await reconnecting
-
-        self.assertEqual(self.pool.create_node.await_count, 2)
-        for args in self.pool.create_node.await_args_list:
-            self.assertIs(args.kwargs["player_cls"], MusicPlayer)
-        self.pool.remove_node.assert_awaited_once_with(original, transfer_players=False)
-        sleep.assert_awaited_once_with(config.LAVALINK_CONNECT_RETRY_DELAY)
-        self.assertTrue(self.manager.has_ready_node())
-        self.assertIsNone(self.manager._last_connect_error)
-
-    async def test_duplicate_outage_events_share_one_reconnect(self) -> None:
-        node = MagicMock(label="test", available=False, players=())
-        node.close = AsyncMock()
-        sleeping, resume = asyncio.Event(), asyncio.Event()
-        initialize = AsyncMock(
-            side_effect=lambda: setattr(self.pool, "nodes", [MagicMock(available=True)])
-        )
-
-        with (
-            patch.object(time, "monotonic", return_value=100.0) as clock,
-            patch.object(self.manager, "initialize", initialize),
-            patch.object(asyncio, "sleep", new=AsyncMock()) as sleep,
-        ):
-
-            async def wait_for_retry(delay: float) -> None:
-                sleeping.set()
-                await resume.wait()
-                clock.return_value = 100.0 + delay
-
-            sleep.side_effect = wait_for_retry
-            await self.manager.handle_node_unavailable(node)
-            reconnecting = self.manager._lazy_connect_task
-            if reconnecting is None:
-                self.fail("Reconnect task was not scheduled")
-            await sleeping.wait()
-            await self.manager.handle_node_unavailable(node)
-            self.assertIs(self.manager._lazy_connect_task, reconnecting)
-            initialize.assert_not_awaited()
-            resume.set()
-            await reconnecting
-
-        initialize.assert_awaited_once_with()
-        sleep.assert_awaited_once_with(config.LAVALINK_CONNECT_RETRY_DELAY)
-        self.assertTrue(self.manager.has_ready_node())
-
-    async def test_shutdown_during_outage_cleanup_does_not_restart_connection(
-        self,
-    ) -> None:
-        node = MagicMock(label="test", available=False, players=())
-        self.pool.label_to_node = {"test": node}
-        removing, release, closing_entered = (
-            asyncio.Event(),
-            asyncio.Event(),
-            asyncio.Event(),
-        )
-        initialize = AsyncMock()
-
-        async def remove_node(_node: object, *, transfer_players: bool) -> None:
-            self.assertFalse(transfer_players)
-            removing.set()
-            await release.wait()
-            self.pool.label_to_node = {}
-
-        async def close() -> None:
-            closing_entered.set()
-            await self.manager.cleanup()
-
-        self.pool.remove_node = AsyncMock(side_effect=remove_node)
-        with patch.object(self.manager, "initialize", initialize):
-            outage = asyncio.create_task(self.manager.handle_node_unavailable(node))
-            await removing.wait()
-            closing = asyncio.create_task(close())
-            await closing_entered.wait()
-            self.assertFalse(closing.done())
-            self.pool.close.assert_not_awaited()
-            release.set()
-            await outage
-            await closing
-
-        initialize.assert_not_awaited()
-        self.assertIsNone(self.manager._lazy_connect_task)
-        self.pool.close.assert_awaited_once_with()
 
     async def test_unavailable_attempt_retries_after_remaining_cooldown(self) -> None:
         await self._assert_bootstrap_retries_after_cooldown(

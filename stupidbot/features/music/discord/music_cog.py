@@ -322,6 +322,7 @@ class MusicCog(BaseCog):
             return
 
         await self._check_command_voice(interaction)
+
         result = await self.service.play(
             guild,
             channel,
@@ -493,6 +494,13 @@ class MusicCog(BaseCog):
                 )
                 delete_after = min(delay_sec, 600)
 
+        if data.get("launch_interrupted"):
+            status = catalog("music", context.language).pgettext(
+                "play", "Request accepted. Playback has not been confirmed."
+            )
+            embed.description = (
+                f"{embed.description}\n\n{status}" if embed.description else status
+            )
         view = None
         if data["undo_entries"] and interaction.guild_id is not None:
             view = QueueUndoView(
@@ -500,6 +508,7 @@ class MusicCog(BaseCog):
                 expected_entries=data["undo_entries"],
                 requester_id=interaction.user.id,
                 remove_callback=self.service.remove_queued_entries,
+                recovery_channel=self.service.voice_lifecycle.recovery_channel,
                 timeout=delete_after,
                 context=context,
             )
@@ -814,7 +823,7 @@ class MusicCog(BaseCog):
             )
             return
 
-        if self.components.healer.get_recoverable_player(interaction.guild_id) is None:
+        if self.components.state.get_session(interaction.guild_id) is None:
             await send_warning(
                 interaction,
                 messages.catalog.pgettext("ui", "no player"),

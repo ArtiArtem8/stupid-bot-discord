@@ -65,6 +65,7 @@ class QueueUndoView(discord.ui.View):
         remove_callback: QueuedEntriesRemoveCallback,
         timeout: float,
         context: PresentationContext,
+        recovery_channel: Callable[[int], discord.abc.Connectable | None] | None = None,
     ) -> None:
         super().__init__(timeout=timeout)
         self.context = context
@@ -73,6 +74,7 @@ class QueueUndoView(discord.ui.View):
         self.expected_entries = expected_entries
         self.requester_id = requester_id
         self.remove_callback = remove_callback
+        self.recovery_channel = recovery_channel
         self.remove_button = CallbackButton[Self](
             self.remove,
             label=self.messages.catalog.pgettext("ui", "Remove"),
@@ -80,12 +82,18 @@ class QueueUndoView(discord.ui.View):
         )
         self.add_item(self.remove_button)
 
+    def _voice_channel(
+        self, interaction: Interaction
+    ) -> discord.abc.Connectable | None:
+        voice_client = interaction.guild.voice_client if interaction.guild else None
+        if voice_client is not None:
+            return voice_client.channel
+        return self.recovery_channel(self.guild_id) if self.recovery_channel else None
+
     @override
     async def interaction_check(self, interaction: Interaction) -> bool:
         await ack_component(interaction)
-        voice_client = interaction.guild.voice_client if interaction.guild else None
-        channel = voice_client.channel if voice_client is not None else None
-        if not await check_music_access(interaction, channel):
+        if not await check_music_access(interaction, self._voice_channel(interaction)):
             return False
         context = await interaction_context(interaction, private=True)
         messages = MusicMessages(catalog("music", context.language))
@@ -106,9 +114,7 @@ class QueueUndoView(discord.ui.View):
         messages = MusicMessages(catalog("music", context.language))
         if not await check_component_access(interaction):
             return
-        voice_client = interaction.guild.voice_client if interaction.guild else None
-        channel = voice_client.channel if voice_client is not None else None
-        if not await check_music_access(interaction, channel):
+        if not await check_music_access(interaction, self._voice_channel(interaction)):
             return
         message = interaction.message
         if message is None:

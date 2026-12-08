@@ -4,21 +4,26 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import AsyncGenerator, Sequence
-from functools import partial
+from collections.abc import AsyncGenerator
 
 import discord
 import mafic
 from discord.ext import commands
 
-from stupidbot import settings as config
 from stupidbot.common.asyncio import cancel_and_wait
-from stupidbot.features.music.contracts import ControllerDestroyReason, HealerProtocol
+from stupidbot.features.music.contracts import ControllerDestroyReason
 from stupidbot.features.music.discord.controller_delivery import UIOrchestrator
-from stupidbot.features.music.errors import compact_external_log_text
+from stupidbot.features.music.errors import (
+    EXPECTED_LAVALINK_IO_ERRORS,
+    compact_external_log_text,
+)
 from stupidbot.features.music.playback.player import MusicPlayer
 from stupidbot.features.music.runtime.connection import ConnectionManager
-from stupidbot.features.music.runtime.session import dispatch_music_session_end
+from stupidbot.features.music.runtime.recovery import SessionPlayback
+from stupidbot.features.music.runtime.session import (
+    MusicSession,
+    dispatch_music_session_end,
+)
 from stupidbot.features.music.runtime.state import StateManager
 
 logger = logging.getLogger(__name__)
@@ -36,22 +41,18 @@ class VoiceLifecycleHandlers:
         connection_manager: ConnectionManager,
         state_manager: StateManager,
         ui_orchestrator: UIOrchestrator,
-        healer: HealerProtocol,
+        playback: SessionPlayback,
     ) -> None:
         self.bot = bot
         self.connection = connection_manager
         self.state = state_manager
         self.ui = ui_orchestrator
-        self.healer = healer
+        self.playback = playback
         self._healing_tasks: dict[int, asyncio.Task[object]] = {}
-        self._node_recovery_players: dict[int, MusicPlayer] = {}
-        self._node_ready = asyncio.Event()
         self._leaving_guilds: dict[int, int] = {}
         self._recent_voice_transitions: dict[int, float] = {}
         self._voice_transition_validation_tasks: dict[int, asyncio.Task[None]] = {}
-        self._transition_heal_players: dict[int, MusicPlayer] = {}
         self._active_recovery_tasks: set[asyncio.Task[object]] = set()
-        self._unavailable_node_labels: set[str] = set()
         self._setup_done = False
         self._closing = False
         self._cleanup_task: asyncio.Task[None] | None = None
@@ -99,169 +100,43 @@ class VoiceLifecycleHandlers:
                 task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         self._healing_tasks.clear()
-        self._node_recovery_players.clear()
         self._active_recovery_tasks.clear()
         self._voice_transition_validation_tasks.clear()
-        self._transition_heal_players.clear()
         self._recent_voice_transitions.clear()
-        self._unavailable_node_labels.clear()
         logger.info("Voice lifecycle listeners removed and recovery tasks drained.")
 
     async def on_node_ready(self, node: mafic.Node[discord.Client]) -> None:
-        if self._closing:
+        if self._closing or not node.available or not self.connection.owns_node(node):
             return
-        self._unavailable_node_labels.discard(node.label)
-        self._node_ready.set()
-        logger.info("Lavalink node '%s' is ready", node.label)
+        for session in self.state.sessions.values():
+            if session.player is not None and (
+                session.player.assigned_node is node
+                or not self.playback.usable(session, session.player)
+            ):
+                session.suspend()
+        await self.recover_sessions()
 
     async def on_node_unavailable(self, node: mafic.Node[discord.Client]) -> None:
-        if self._closing:
+        if self._closing or node.available or not self.connection.owns_node(node):
             return
-        task = asyncio.current_task()
-        if task is None:
-            raise RuntimeError("Node recovery requires an asyncio task")
-        self._active_recovery_tasks.add(task)
-        try:
-            players = [
-                player for player in node.players if isinstance(player, MusicPlayer)
-            ]
-            affected_guild_ids = {player.guild.id for player in players}
-            if node.label not in self._unavailable_node_labels:
-                message_format = (
-                    "Lavalink node unavailable "
-                    "node=%s node_available=%s affected_guilds=%s"
-                )
-                logger.warning(
-                    message_format,
-                    node.label,
-                    node.available,
-                    sorted(affected_guild_ids),
-                )
-                self._unavailable_node_labels.add(node.label)
+        for session in self.state.sessions.values():
+            if session.player is not None and session.player.assigned_node is node:
+                session.suspend()
 
-            await self._recover_lost_node(node, players)
-        finally:
-            self._active_recovery_tasks.discard(task)
-
-    async def _recover_lost_node(
-        self, node: mafic.Node[discord.Client], players: Sequence[MusicPlayer]
-    ) -> None:
-        removed = asyncio.Event()
-        recoveries: list[tuple[asyncio.Task[object], asyncio.Event]] = []
-        if not self.connection.has_ready_node():
-            self._node_ready.clear()
-            recoveries = self._start_node_recoveries(node, players, removed)
-
-        async def capture_failed_transfers(failed: Sequence[MusicPlayer]) -> None:
-            if not failed:
-                return
-            if not self.connection.has_ready_node():
-                self._node_ready.clear()
-            started = self._start_node_recoveries(node, failed, removed)
-            await self._wait_for_node_snapshots(node, started)
-
-        try:
-            await self._wait_for_node_snapshots(node, recoveries)
-            invalidated = await self.connection.handle_node_unavailable(
-                node, before_invalidation=capture_failed_transfers
-            )
-            affected = [
-                player
-                for player in players
-                if player.guild.id in invalidated
-                or (player.is_stale and player.guild.id in self._healing_tasks)
-            ]
-            await self._cleanup_after_node_unavailable(affected)
-        finally:
-            removed.set()
-
-    async def _wait_for_node_snapshots(
-        self,
-        node: mafic.Node[discord.Client],
-        recoveries: Sequence[tuple[asyncio.Task[object], asyncio.Event]],
-    ) -> None:
-        if not recoveries:
+    async def recover_sessions(self) -> None:
+        if self._closing or not self.connection.has_ready_node():
             return
-        try:
-            async with asyncio.timeout(config.LAVALINK_CLEANUP_TIMEOUT):
-                await asyncio.gather(*(event.wait() for _, event in recoveries))
-        except TimeoutError:
-            for recovery, event in recoveries:
-                if not event.is_set():
-                    recovery.cancel()
-            logger.warning(
-                "Timed out capturing sessions for unavailable node %s", node.label
-            )
-
-    def _start_node_recoveries(
-        self,
-        node: mafic.Node[discord.Client],
-        players: Sequence[MusicPlayer],
-        removed: asyncio.Event,
-    ) -> list[tuple[asyncio.Task[object], asyncio.Event]]:
-        started: list[tuple[asyncio.Task[object], asyncio.Event]] = []
-        for player in players:
-            guild_id = player.guild.id
-            if (
-                guild_id in self._leaving_guilds
-                or guild_id in self._healing_tasks
-                or not self.connection.is_current_player(player)
+        for session in self.state.sessions.values():
+            if session.player is not None and not self.playback.usable(
+                session, session.player
             ):
-                continue
-            captured = asyncio.Event()
-            task = asyncio.create_task(
-                self._recover_node_player(player, node, captured, removed)
-            )
-            self._healing_tasks[guild_id] = task
-            self._node_recovery_players[guild_id] = player
-            self._active_recovery_tasks.add(task)
-            task.add_done_callback(self._active_recovery_tasks.discard)
-            task.add_done_callback(
-                partial(self._forget_node_recovery, guild_id, captured)
-            )
-            started.append((task, captured))
-        return started
-
-    def _forget_node_recovery(
-        self, guild_id: int, captured: asyncio.Event, task: asyncio.Task[object]
-    ) -> None:
-        captured.set()
-        if self._healing_tasks.get(guild_id) is task:
-            self._healing_tasks.pop(guild_id, None)
-            self._node_recovery_players.pop(guild_id, None)
-
-    async def _recover_node_player(
-        self,
-        player: MusicPlayer,
-        node: mafic.Node[discord.Client],
-        captured: asyncio.Event,
-        removed: asyncio.Event,
-    ) -> None:
-        guild_id = player.guild.id
-        try:
-            await self.healer.recover_node_loss(
-                player, node, captured, removed, self._node_ready
-            )
-        except Exception:
-            logger.exception("Node recovery task failed for guild %s", guild_id)
-        finally:
-            captured.set()
-
-    async def _cleanup_after_node_unavailable(
-        self,
-        players: Sequence[MusicPlayer],
-    ) -> None:
-        for player in players:
-            guild_id = player.guild.id
-            voice_client = player.guild.voice_client
-            if voice_client is not None and voice_client is not player:
-                continue
-            self.state.cancel_timer(guild_id)
-            await self.ui.controller.destroy_for_guild(
-                guild_id,
-                ControllerDestroyReason.PLAYER_ERROR,
-                expected_player=player,
-            )
+                session.suspend()
+        guilds = tuple(
+            session.guild_id
+            for session in self.state.sessions.values()
+            if session.recovery_deadline is not None
+        )
+        await asyncio.gather(*(self.heal(guild_id) for guild_id in guilds))
 
     async def _on_websocket_closed(
         self, event: mafic.WebSocketClosedEvent[MusicPlayer]
@@ -298,9 +173,6 @@ class VoiceLifecycleHandlers:
                 event.reason,
                 event.by_discord,
             )
-            if event.code == 4006:
-                # Keep the recovery policy across subsequent close/move callbacks.
-                self._transition_heal_players[guild_id] = event.player
             self._schedule_voice_transition_validation(guild_id, event.player)
             return
 
@@ -411,86 +283,46 @@ class VoiceLifecycleHandlers:
         current_task = asyncio.current_task()
         if self._voice_transition_validation_tasks.get(guild_id) is current_task:
             self._voice_transition_validation_tasks.pop(guild_id, None)
-            self._transition_heal_players.pop(guild_id, None)
             if self._recent_voice_transitions.get(guild_id) == transition_at:
                 self._recent_voice_transitions.pop(guild_id, None)
 
     async def _recover_failed_voice_transition(self, player: MusicPlayer) -> None:
-        guild_id = player.guild.id
-        if self._transition_heal_players.get(guild_id) is player:
-            await self.heal(guild_id, expected_player=player)
-            return
-        if not self._needs_healing(player):
-            return
-
-        logger.warning(
-            "Voice transition did not recover in guild %s; destroying controller.",
-            guild_id,
-        )
-        await self.ui.controller.destroy_for_guild(
-            guild_id,
-            ControllerDestroyReason.VOICE_DISCONNECT,
-            expected_player=player,
-        )
-
-        if self._needs_healing(player):
-            await self.connection.invalidate_player(
-                player,
-                context="voice_transition_validation",
-            )
-        else:
-            await self._restore_current_controller(player)
+        await self.heal(player.guild.id, expected_player=player)
 
     async def heal(
         self, guild_id: int, *, expected_player: MusicPlayer | None = None
     ) -> bool:
-        if (
-            self._closing
-            or guild_id in self._leaving_guilds
-            or self.is_healing(guild_id)
-            or not self._needs_healing(expected_player)
-        ):
+        session = self.state.get_session(guild_id)
+        if session is None or not self._may_heal(guild_id, session, expected_player):
             return False
-
+        session.suspend()
         task = asyncio.current_task()
         if task is None:
             raise RuntimeError("Healing requires an asyncio task")
         self._healing_tasks[guild_id] = task
         try:
-            await self.ui.controller.destroy_for_guild(
-                guild_id,
-                ControllerDestroyReason.PLAYER_ERROR,
-                expected_player=expected_player,
+            return await self.playback.recover(session, self.ui)
+        except EXPECTED_LAVALINK_IO_ERRORS as exc:
+            logger.warning(
+                "Recovery interrupted guild=%s error=%s", guild_id, type(exc).__name__
             )
-            if self._closing or guild_id in self._leaving_guilds:
-                return False
-            if expected_player is not None and not self._needs_healing(expected_player):
-                await self._restore_current_controller(expected_player)
-                return False
-            self.state.cancel_timer(guild_id)
-            return await self.healer.capture_and_heal(guild_id)
+            return False
+        except Exception:
+            logger.exception("Unexpected music recovery failure guild=%s", guild_id)
+            return False
         finally:
             self._healing_tasks.pop(guild_id, None)
 
-    def _needs_healing(self, player: MusicPlayer | None) -> bool:
-        """Only deferred healing requires ownership of an ongoing failure."""
-        return player is None or (
-            self.connection.is_current_player(player)
-            and not (self.connection.is_player_usable(player) and bool(player.channel))
-            and not self.connection.is_transitioning(player)
+    def _may_heal(
+        self, guild_id: int, session: MusicSession, expected_player: MusicPlayer | None
+    ) -> bool:
+        return (
+            not self._closing
+            and not self.is_leaving(guild_id)
+            and guild_id not in self._healing_tasks
+            and session.active
+            and (expected_player is None or session.player is expected_player)
         )
-
-    async def _restore_current_controller(self, player: MusicPlayer) -> None:
-        """Repair UI deleted before recovery made healing unnecessary."""
-        if (
-            self._closing
-            or player.guild.id in self._leaving_guilds
-            or not self.connection.is_current_player(player)
-        ):
-            return
-        attempt = player.current_attempt
-        if attempt is not None:
-            await self.ui.spawn_controller(player, attempt)
 
     async def cancel_heal(self, guild_id: int) -> None:
         """Drain healing, including its initial UI cleanup, before leaving."""
@@ -502,12 +334,11 @@ class VoiceLifecycleHandlers:
     async def leaving(self, guild_id: int) -> AsyncGenerator[None]:
         """Reject new healing until every overlapping leave has finished.
 
-        Close admission before cancelling accepted healing, including its UI work.
+        Close admission before the caller retires the session and drains work.
         Cancellation or failure releases only this caller's reservation.
         """
         self._leaving_guilds[guild_id] = self._leaving_guilds.get(guild_id, 0) + 1
         try:
-            await self.cancel_heal(guild_id)
             yield
         finally:
             remaining = self._leaving_guilds[guild_id] - 1
@@ -516,14 +347,19 @@ class VoiceLifecycleHandlers:
             else:
                 del self._leaving_guilds[guild_id]
 
+    def is_leaving(self, guild_id: int) -> bool:
+        """Return whether the guild's session is closing admission for departure."""
+        return guild_id in self._leaving_guilds
+
     def is_healing(self, guild_id: int) -> bool:
         """Return whether reconstructive recovery owns this guild."""
-        return guild_id in self._healing_tasks
+        session = self.state.get_session(guild_id)
+        return session is not None and session.recovery_deadline is not None
 
     def recovery_channel(self, guild_id: int) -> discord.abc.Connectable | None:
         """Return the disconnected session's channel while node recovery owns it."""
-        player = self._node_recovery_players.get(guild_id)
-        return player.channel if player is not None else None
+        session = self.state.get_session(guild_id)
+        return session.channel if session is not None else None
 
     async def _handle_bot_voice_state_update(
         self,
@@ -570,6 +406,9 @@ class VoiceLifecycleHandlers:
     ) -> None:
         guild_id = guild.id
         self._recent_voice_transitions[guild_id] = time.monotonic()
+        session = self.state.get_session(guild_id)
+        if session is not None:
+            session.channel = after
         validation_task = self._voice_transition_validation_tasks.get(guild_id)
         voice_client = guild.voice_client
         if (
@@ -601,18 +440,27 @@ class VoiceLifecycleHandlers:
         if voice_client is not None and voice_client is not player:
             return
 
-        self.state.cancel_timer(guild_id)
-        if not self.is_healing(guild_id):
-            session = self.state.end_session(guild_id)
-            dispatch_music_session_end(self.bot, guild_id, session)
-            if player is not None:
-                player.clear_queue()
+        session = self.state.get_session(guild_id)
+        if session is not None and session.recovery_deadline is not None:
+            if not self._unsolicited_departure(session, player):
+                return
 
+        self.state.cancel_timer(guild_id)
+        dispatch_music_session_end(self.bot, guild_id, self.state.end_session(guild_id))
         await self.ui.controller.destroy_for_guild(
             guild_id,
             ControllerDestroyReason.VOICE_DISCONNECT,
             expected_player=player,
         )
+
+    @staticmethod
+    def _unsolicited_departure(
+        session: MusicSession, player: MusicPlayer | None
+    ) -> bool:
+        departing = player if player is not None else session.player
+        if departing is None:
+            return False
+        return departing.gateway_disconnected or not departing.disconnect_started
 
     def _is_relevant_voice_state_update(
         self,
@@ -637,11 +485,12 @@ class VoiceLifecycleHandlers:
         guild = member.guild
         voice_client = guild.voice_client
 
-        if not voice_client or not isinstance(voice_client, MusicPlayer):
-            return
-
-        bot_channel = voice_client.channel
-        if not bot_channel:
+        bot_channel = (
+            voice_client.channel
+            if isinstance(voice_client, MusicPlayer)
+            else self.recovery_channel(guild.id)
+        )
+        if bot_channel is None:
             return
 
         if not self._is_relevant_voice_state_update(before, after, bot_channel):

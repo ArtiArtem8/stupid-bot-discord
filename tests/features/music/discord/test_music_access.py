@@ -24,7 +24,7 @@ from stupidbot.features.music.results import (
     MusicResultReason,
     MusicResultStatus,
 )
-from stupidbot.features.music.runtime.recovery import SessionHealer
+from stupidbot.features.music.runtime.state import StateManager
 from stupidbot.features.preferences.models import Preferences
 from stupidbot.i18n.discord import interaction_context
 from stupidbot.i18n.policy import Language, PresentationContext
@@ -208,20 +208,12 @@ class TestRegisteredMusicPermissions(unittest.IsolatedAsyncioTestCase):
             )
 
         self.item.response.defer.side_effect = defer
-        healer = SessionHealer(
-            self.bot,
-            MagicMock(get_player=self.get_player),
-            MagicMock(),
-            MagicMock(),
-            MagicMock(),
+        self.enterContext(
+            patch.object(self.bot, "get_guild", return_value=self.item.guild)
         )
-        for target, name, replacement in (
-            (self.cog.components, "healer", healer),
-            (self.bot, "get_guild", MagicMock(return_value=self.item.guild)),
-        ):
-            patcher = patch.object(target, name, replacement)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        self.music_state = StateManager()
+        self.music_state.get_or_create_session(42)
+        self.enterContext(patch.object(self.cog.components, "state", self.music_state))
         self.feedback_patch = patch.object(FeedbackUI, "send", new=AsyncMock())
         self.feedback = self.feedback_patch.start()
         self.addCleanup(self.feedback_patch.stop)
@@ -597,6 +589,7 @@ class TestRegisteredMusicPermissions(unittest.IsolatedAsyncioTestCase):
     async def test_registered_reconnect_without_session_reports_no_player(
         self,
     ) -> None:
+        self.music_state.end_session(42)
         self.get_player.return_value = None
         self.item.guild.voice_client = None
         self.item.user = _member(11, None, manager=True)
@@ -673,6 +666,7 @@ class TestRegisteredMusicPermissions(unittest.IsolatedAsyncioTestCase):
             attempt=self.attempt,
             on_stop_callback=None,
             on_player_failure=AsyncMock(),
+            on_skip=AsyncMock(),
         )
         self.addCleanup(view.stop)
         self.item.type = discord.InteractionType.component
@@ -701,6 +695,7 @@ class TestRegisteredMusicPermissions(unittest.IsolatedAsyncioTestCase):
             attempt=self.attempt,
             on_stop_callback=None,
             on_player_failure=AsyncMock(),
+            on_skip=AsyncMock(),
         )
         self.addCleanup(view.stop)
         self.item.type = discord.InteractionType.component

@@ -11,22 +11,19 @@ import mafic
 from discord.ext import commands
 
 from stupidbot.features.music.contracts import ControllerDestroyReason
+from stupidbot.features.music.discord.access import can_control_music
 from stupidbot.features.music.discord.controller_delivery import UIOrchestrator
 from stupidbot.features.music.errors import (
     EXPECTED_LAVALINK_IO_ERRORS,
-    NodeNotConnectedError,
     classify_music_exception,
     compact_external_log_text,
 )
 from stupidbot.features.music.playback.models import (
-    EnqueueOutcome,
     PlaybackAttempt,
-    PlayPlacement,
     QueueEntry,
     QueuePlacement,
     QueueSnapshot,
     RepeatMode,
-    Track,
     TrackRequester,
 )
 from stupidbot.features.music.playback.player import MusicPlayer
@@ -46,7 +43,11 @@ from stupidbot.features.music.results import (
 )
 from stupidbot.features.music.runtime.connection import ConnectionManager
 from stupidbot.features.music.runtime.playback_events import PlaybackEventHandlers
-from stupidbot.features.music.runtime.session import dispatch_music_session_end
+from stupidbot.features.music.runtime.recovery import SessionPlayback
+from stupidbot.features.music.runtime.session import (
+    MusicSession,
+    dispatch_music_session_end,
+)
 from stupidbot.features.music.runtime.state import EmptyTimerInfo, StateManager
 from stupidbot.features.music.runtime.voice_lifecycle import VoiceLifecycleHandlers
 from stupidbot.features.music.volume import VolumeSettings
@@ -54,12 +55,6 @@ from stupidbot.features.music.volume import VolumeSettings
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
-EXPECTED_PLAY_ERRORS = (
-    mafic.TrackLoadException,
-    mafic.PlayerNotConnected,
-    mafic.PlayerException,
-    NodeNotConnectedError,
-)
 
 
 class CoreMusicService:
@@ -72,6 +67,7 @@ class CoreMusicService:
         state_manager: StateManager,
         volume_settings: VolumeSettings,
         playback_events: PlaybackEventHandlers,
+        playback: SessionPlayback,
         voice_lifecycle: VoiceLifecycleHandlers,
         ui_orchestrator: UIOrchestrator,
     ) -> None:
@@ -81,6 +77,7 @@ class CoreMusicService:
         self.volume_settings = volume_settings
         self.volume_repo = volume_settings.repository
         self.playback_events = playback_events
+        self.playback = playback
         self.voice_lifecycle = voice_lifecycle
         self.ui = ui_orchestrator
         self._initialized = False
@@ -105,9 +102,7 @@ class CoreMusicService:
         return self.connection.get_player(guild_id)
 
     def _is_recovering(self, guild_id: int) -> bool:
-        return self.voice_lifecycle.is_healing(
-            guild_id
-        ) or self.connection.is_recovering(guild_id)
+        return self.voice_lifecycle.is_healing(guild_id)
 
     async def heal(self, guild_id: int) -> bool:
         """Attempt to heal the session for the given guild."""
@@ -117,29 +112,64 @@ class CoreMusicService:
         self, guild: discord.Guild, channel: discord.VoiceChannel | discord.StageChannel
     ) -> VoiceJoinResult:
         """Join a voice channel and apply the guild's saved volume."""
-        if self._is_recovering(guild.id):
+        if self._closing:
+            return VoiceCheckResult.MUSIC_SERVICE_UNAVAILABLE, None
+        if not self._join_allowed(guild.id):
             return VoiceCheckResult.RECOVERING, None
+        session = self.state.get_or_create_session(guild.id)
         result, old_channel = await self.connection.join(guild, channel)
+        if result.status is not MusicResultStatus.SUCCESS or session.ended:
+            return self._finish_failed_join(session, result, old_channel)
 
-        if result.status == MusicResultStatus.SUCCESS:
-            player = self.connection.get_player(
-                guild.id,
-                failure_context="successful_join_missing_player",
-            )
-            if player is None:
+        player = self.connection.get_player(guild.id, failure_context="successful_join")
+        if player is None:
+            return VoiceCheckResult.MUSIC_SERVICE_UNAVAILABLE, None
+        if session.player is not player:
+            session.bind(player)
+            if not await self._initialize_volume(session, player):
                 return VoiceCheckResult.MUSIC_SERVICE_UNAVAILABLE, None
-            try:
-                async with self.volume_settings.operation(guild.id) as vol:
-                    if self.connection.get_player(guild.id) is not player:
-                        return VoiceCheckResult.MUSIC_SERVICE_UNAVAILABLE, None
-                    await player.set_volume(vol)
-            except EXPECTED_LAVALINK_IO_ERRORS as exc:
-                await self._handle_player_io_failure(player, exc)
-                return VoiceCheckResult.MUSIC_SERVICE_UNAVAILABLE, None
-            if self.connection.get_player(guild.id) is not player:
-                return VoiceCheckResult.MUSIC_SERVICE_UNAVAILABLE, None
-
         return result, old_channel
+
+    def _join_allowed(self, guild_id: int) -> bool:
+        if self._is_recovering(guild_id) or self.voice_lifecycle.is_leaving(guild_id):
+            return False
+        session = self.state.get_session(guild_id)
+        if (
+            session
+            and session.player
+            and not self.playback.usable(session, session.player)
+        ):
+            session.suspend()
+            return False
+        return True
+
+    def _finish_failed_join(
+        self,
+        session: MusicSession,
+        result: VoiceCheckResult,
+        old_channel: discord.abc.GuildChannel | None,
+    ) -> VoiceJoinResult:
+        if session.ended:
+            return VoiceCheckResult.RECOVERING, None
+        if session.player is None:
+            self.state.end_session(session.guild_id)
+        return result, old_channel
+
+    async def _initialize_volume(
+        self, session: MusicSession, player: MusicPlayer
+    ) -> bool:
+        try:
+            async with (
+                self.volume_settings.operation(session.guild_id) as volume,
+                player.operations,
+            ):
+                if not self.playback.usable(session, player):
+                    return False
+                await player.set_volume(volume)
+        except EXPECTED_LAVALINK_IO_ERRORS as exc:
+            await self._handle_player_io_failure(player, exc)
+            return False
+        return self.playback.usable(session, player)
 
     async def leave(self, guild: discord.Guild) -> MusicResult[None]:
         """Leave the voice channel even when its Lavalink player is stale.
@@ -147,22 +177,19 @@ class CoreMusicService:
         Use ``guild.voice_client`` because ``connection.get_player()`` hides stale
         players that still need to be disconnected.
         """
-        was_recovering = self.voice_lifecycle.is_healing(guild.id)
         async with self.voice_lifecycle.leaving(guild.id):
-            await self.connection.cancel_recovery(guild.id)
+            had_session = self.state.get_session(guild.id) is not None
+            await self.end_session(guild.id)
+            self.state.cancel_timer(guild.id)
+            await self.voice_lifecycle.cancel_heal(guild.id)
+            await self.connection.drain_join(guild.id)
             raw_voice_client = guild.voice_client
 
             await self.ui.controller.destroy_for_guild(
                 guild.id, ControllerDestroyReason.VOICE_DISCONNECT
             )
-            await self.end_session(guild.id)
-            self.state.cancel_timer(guild.id)
-
-            if isinstance(raw_voice_client, MusicPlayer):
-                raw_voice_client.clear_queue()
-
             if raw_voice_client is None:
-                if not was_recovering:
+                if not had_session:
                     return MusicResult(
                         MusicResultStatus.FAILURE,
                         "Not connected",
@@ -190,33 +217,34 @@ class CoreMusicService:
         *,
         placement: QueuePlacement = "end",
     ) -> MusicResult[PlayResponseData | VoiceJoinResult]:
+        if (
+            self._closing
+            or self._is_recovering(guild.id)
+            or self.voice_lifecycle.is_leaving(guild.id)
+        ):
+            return self._connection_failure_result((VoiceCheckResult.RECOVERING, None))
+        session = self.state.get_or_create_session(guild.id)
         connection_result = await self.join(guild, voice_channel)
-        check_result, _old_channel = connection_result
-        if check_result.status is not MusicResultStatus.SUCCESS:
+        if connection_result[0].status is not MusicResultStatus.SUCCESS:
             return self._connection_failure_result(connection_result)
 
-        player = self.connection.get_player(
-            guild.id, failure_context="play_after_join_validation"
-        )
+        player = self.connection.get_player(guild.id, failure_context="play_after_join")
         if player is None:
             return MusicResult(
                 MusicResultStatus.ERROR,
-                "Плеер потерял соединение. Попробуй запустить трек ещё раз.",
+                "The player lost its connection.",
                 reason=MusicResultReason.PLAYER_LOST,
             )
-
-        self._record_interaction_if_possible(guild.id, requester_id, text_channel_id)
-        try:
-            return await self._load_and_enqueue(
-                player,
-                query,
-                requester_id,
-                text_channel_id,
-                connection_result,
-                placement=placement,
-            )
-        except EXPECTED_PLAY_ERRORS as exc:
-            return await self._handle_play_expected_failure(player, query, exc)
+        requester = TrackRequester(requester_id, text_channel_id)
+        return await self._load_and_enqueue(
+            player,
+            session,
+            voice_channel.id,
+            query,
+            requester,
+            connection_result,
+            placement=placement,
+        )
 
     def _connection_failure_result(
         self, connection_result: VoiceJoinResult
@@ -229,151 +257,131 @@ class CoreMusicService:
         )
 
     def _record_interaction_if_possible(
-        self, guild_id: int, requester_id: int | None, text_channel_id: int | None
+        self,
+        session: MusicSession,
+        requester_id: int | None,
+        text_channel_id: int | None,
     ) -> None:
-        if text_channel_id is not None and requester_id is not None:
-            self.state.get_or_create_session(guild_id).record_interaction(
-                text_channel_id, requester_id
-            )
+        if (
+            not session.ended
+            and text_channel_id is not None
+            and requester_id is not None
+        ):
+            session.record_interaction(text_channel_id, requester_id)
 
     async def _load_and_enqueue(
         self,
         player: MusicPlayer,
+        session: MusicSession,
+        channel_id: int,
         query: str,
-        requester_id: int,
-        text_channel_id: int | None,
+        requester: TrackRequester,
         connection_result: VoiceJoinResult,
         *,
         placement: QueuePlacement,
     ) -> MusicResult[PlayResponseData | VoiceJoinResult]:
-        result = await player.fetch_tracks(query)
-        if self._is_recovering(
-            player.guild.id
-        ) or not self.connection.is_current_player(player):
-            return MusicResult(
-                MusicResultStatus.FAILURE,
-                "Плеер изменился во время поиска. Попробуй запустить трек ещё раз.",
-                reason=MusicResultReason.PLAYER_CHANGED,
-            )
-        if not result:
-            query_text = compact_external_log_text(query)
+        try:
+            result = await player.fetch_tracks(query)
+        except EXPECTED_LAVALINK_IO_ERRORS as exc:
+            return self._handle_play_expected_failure(player, query, exc)
+        playlist = None
+        if isinstance(result, mafic.Playlist):
+            playlist = result
+            tracks = result.tracks
+        else:
+            tracks = (result[0],) if result else ()
+        if not tracks:
             logger.debug(
                 "Track load returned no results guild=%s query=%r",
-                player.guild.id,
-                query_text,
+                session.guild_id,
+                compact_external_log_text(query),
             )
             return MusicResult(
                 MusicResultStatus.FAILURE,
                 "Nothing found",
                 reason=MusicResultReason.NOTHING_FOUND,
             )
-        if isinstance(result, mafic.Playlist):
-            return await self._enqueue_playlist(
-                player,
-                result,
-                requester_id,
-                text_channel_id,
-                connection_result,
-                placement=placement,
-            )
-        return await self._enqueue_track(
-            player,
-            result[0],
-            requester_id,
-            text_channel_id,
-            connection_result,
-            placement=placement,
-        )
 
-    async def _enqueue_playlist(
-        self,
-        player: MusicPlayer,
-        playlist: mafic.Playlist,
-        requester_id: int,
-        text_channel_id: int | None,
-        connection_result: VoiceJoinResult,
-        *,
-        placement: QueuePlacement,
-    ) -> MusicResult[PlayResponseData | VoiceJoinResult]:
-        if not playlist.tracks:
+        permitted = self._may_admit(session, player, channel_id, requester.user_id)
+        entries = session.admit(
+            player, tracks, requester, placement, permitted=permitted
+        )
+        if not entries:
             return MusicResult(
                 MusicResultStatus.FAILURE,
-                "Nothing found",
-                reason=MusicResultReason.NOTHING_FOUND,
+                "The originating session no longer admits this request.",
+                reason=MusicResultReason.PLAYER_CHANGED,
             )
-
-        outcome = await self._enqueue_tracks_for_play(
-            player,
-            playlist.tracks,
-            requester_id,
-            text_channel_id,
-            placement=placement,
+        started, launch_interrupted = await self._launch_accepted(session, player)
+        undo_entries = session.waiting_from(entries)
+        response_placement = (
+            "now" if started is not None and started.entry in entries else placement
         )
-        undo_entries = outcome.entries if outcome.has_waiting_entries else ()
-        response_placement: PlayPlacement = (
-            "now" if outcome.started_from_enqueue else placement
-        )
-        return MusicResult(
-            MusicResultStatus.SUCCESS,
-            "Playlist added",
-            data={
-                "type": "playlist",
-                "playlist": playlist,
-                "undo_entries": undo_entries,
-                "placement": response_placement,
-                "connection": connection_result,
-            },
-            reason=MusicResultReason.PLAYLIST_ADDED,
-        )
-
-    async def _enqueue_track(
-        self,
-        player: MusicPlayer,
-        track: mafic.Track,
-        requester_id: int,
-        text_channel_id: int | None,
-        connection_result: VoiceJoinResult,
-        *,
-        placement: QueuePlacement,
-    ) -> MusicResult[PlayResponseData | VoiceJoinResult]:
-        outcome = await self._enqueue_tracks_for_play(
-            player,
-            (track,),
-            requester_id,
-            text_channel_id,
-            placement=placement,
-        )
-        undo_entries = outcome.entries if outcome.has_waiting_entries else ()
-        response_placement: PlayPlacement = (
-            "now" if outcome.started_from_enqueue else placement
-        )
+        if playlist is not None:
+            return MusicResult(
+                MusicResultStatus.SUCCESS,
+                "Playlist added",
+                data={
+                    "type": "playlist",
+                    "playlist": playlist,
+                    "undo_entries": undo_entries,
+                    "placement": response_placement,
+                    "connection": connection_result,
+                    "launch_interrupted": launch_interrupted,
+                },
+                reason=MusicResultReason.PLAYLIST_ADDED,
+            )
         return MusicResult(
             MusicResultStatus.SUCCESS,
             "Track processed",
             data={
                 "type": "track",
-                "track": track,
+                "track": tracks[0],
                 "undo_entries": undo_entries,
                 "placement": response_placement,
                 "connection": connection_result,
+                "launch_interrupted": launch_interrupted,
             },
             reason=MusicResultReason.TRACK_PROCESSED,
         )
 
-    async def _enqueue_tracks_for_play(
+    def _may_admit(
         self,
+        session: MusicSession,
         player: MusicPlayer,
-        tracks: Sequence[Track],
+        channel_id: int,
         requester_id: int,
-        text_channel_id: int | None,
-        *,
-        placement: QueuePlacement,
-    ) -> EnqueueOutcome:
-        requester = TrackRequester(requester_id, text_channel_id)
-        outcome = await player.enqueue_tracks(tracks, requester, placement=placement)
-        if not self.connection.is_current_player(player):
-            raise mafic.PlayerNotConnected
-        return outcome
+    ) -> bool:
+        channel = player.channel
+        member = player.guild.get_member(requester_id)
+        return (
+            not self._closing
+            and not self.voice_lifecycle.is_leaving(session.guild_id)
+            and self.state.get_session(session.guild_id) is session
+            and self.playback.usable(session, player)
+            and isinstance(channel, (discord.VoiceChannel, discord.StageChannel))
+            and channel.id == channel_id
+            and member is not None
+            and can_control_music(member, channel_id, action="join")
+        )
+
+    async def _launch_accepted(
+        self,
+        session: MusicSession,
+        player: MusicPlayer,
+    ) -> tuple[PlaybackAttempt | None, bool]:
+        if player.current_attempt is not None:
+            return None, False
+        try:
+            attempt = await self.playback.pump(session, player)
+            return attempt, session.recovery_deadline is not None
+        except EXPECTED_LAVALINK_IO_ERRORS as exc:
+            logger.warning(
+                "Accepted play launch interrupted guild=%s error=%s",
+                session.guild_id,
+                type(exc).__name__,
+            )
+            return None, True
 
     async def remove_queued_entries(
         self,
@@ -381,14 +389,9 @@ class CoreMusicService:
         expected: Sequence[QueueEntry],
         requester_id: int,
     ) -> MusicResult[tuple[QueueEntry, ...]]:
-        """Remove exact waiting entries from the active guild player."""
-        player = self._operation_player(guild_id, context="remove queued entries")
-        if isinstance(player, MusicResult):
-            return player
-        removed = await player.remove_queued_entries(
-            expected,
-            requester_id=requester_id,
-        )
+        """Remove requests owned by this requester, even during recovery."""
+        session = self.state.get_session(guild_id)
+        removed = session.remove_waiting(expected, requester_id) if session else ()
         if not removed:
             return MusicResult(
                 MusicResultStatus.FAILURE,
@@ -402,7 +405,7 @@ class CoreMusicService:
             reason=MusicResultReason.REMOVED_FROM_QUEUE,
         )
 
-    async def _handle_play_expected_failure(
+    def _handle_play_expected_failure(
         self, player: MusicPlayer, query: str, exc: Exception
     ) -> MusicResult[PlayResponseData | VoiceJoinResult]:
         query_text = compact_external_log_text(query)
@@ -420,8 +423,6 @@ class CoreMusicService:
                 message,
                 cause,
             )
-        elif isinstance(exc, EXPECTED_LAVALINK_IO_ERRORS):
-            await self._handle_player_io_failure(player, exc)
         else:
             logger.warning(
                 "Node unavailable during track load guild=%s query=%r error=%s",
@@ -447,15 +448,26 @@ class CoreMusicService:
         if isinstance(player, MusicResult):
             return player
 
+        session = self.state.get_session(guild_id)
+        if session is None:
+            return self._missing_player_result(guild_id)
         try:
-            await self.ui.controller.destroy_for_guild(
-                guild_id, ControllerDestroyReason.MANUAL_STOP
-            )
-            await player.stop_and_clear()
+            async with player.operations:
+                if not self.playback.usable(session, player):
+                    return self._missing_player_result(guild_id)
+                ended = session.stop(player)
+                await player.stop()
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
             return await self._handle_player_io_failure(player, exc)
+        if ended is not None:
+            await self.ui.controller.destroy_for_guild(
+                guild_id,
+                ControllerDestroyReason.MANUAL_STOP,
+                expected_attempt_id=ended.attempt_id,
+                expected_player=player,
+            )
 
-        self._record_interaction_if_possible(guild_id, requester_id, text_channel_id)
+        self._record_interaction_if_possible(session, requester_id, text_channel_id)
 
         return MusicResult(
             MusicResultStatus.SUCCESS, "Stopped", reason=MusicResultReason.STOPPED
@@ -473,8 +485,13 @@ class CoreMusicService:
         if isinstance(player, MusicResult):
             return player
 
+        session = self.state.get_session(guild_id)
+        if session is None:
+            return self._missing_player_result(guild_id)
         try:
-            skipped_attempt, started_attempt = await player.skip(expected=expected)
+            skipped_attempt, started_attempt = await self.playback.advance(
+                session, player, expected=expected
+            )
             if skipped_attempt:
                 await self.ui.controller.destroy_for_guild(
                     guild_id,
@@ -485,7 +502,7 @@ class CoreMusicService:
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
             return await self._handle_player_io_failure(player, exc)
 
-        self._record_interaction_if_possible(guild_id, requester_id, text_channel_id)
+        self._record_interaction_if_possible(session, requester_id, text_channel_id)
 
         return MusicResult(
             MusicResultStatus.SUCCESS,
@@ -502,7 +519,7 @@ class CoreMusicService:
         if isinstance(player, MusicResult):
             return player
         try:
-            await player.pause()
+            await self._set_paused(player, paused=True)
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
             return await self._handle_player_io_failure(player, exc)
         return MusicResult(
@@ -514,12 +531,18 @@ class CoreMusicService:
         if isinstance(player, MusicResult):
             return player
         try:
-            await player.resume()
+            await self._set_paused(player, paused=False)
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
             return await self._handle_player_io_failure(player, exc)
         return MusicResult(
             MusicResultStatus.SUCCESS, "Resumed", reason=MusicResultReason.RESUMED
         )
+
+    async def _set_paused(self, player: MusicPlayer, *, paused: bool) -> None:
+        async with player.operations:
+            if self.connection.get_player(player.guild.id) is not player:
+                raise mafic.PlayerNotConnected
+            await player.update(pause=paused)
 
     async def shuffle(
         self,
@@ -530,9 +553,12 @@ class CoreMusicService:
         player = self._operation_player(guild_id, context="shuffle")
         if isinstance(player, MusicResult):
             return player
-        await player.shuffle_queue()
+        session = self.state.get_session(guild_id)
+        if session is None:
+            return self._missing_player_result(guild_id)
+        session.shuffle()
 
-        self._record_interaction_if_possible(guild_id, requester_id, text_channel_id)
+        self._record_interaction_if_possible(session, requester_id, text_channel_id)
 
         return MusicResult(
             MusicResultStatus.SUCCESS, "Shuffled", reason=MusicResultReason.SHUFFLED
@@ -548,8 +574,13 @@ class CoreMusicService:
         if isinstance(player, MusicResult):
             return player
 
+        session = self.state.get_session(guild_id)
+        if session is None:
+            return self._missing_player_result(guild_id)
         try:
-            moved_attempt, started_attempt = await player.rotate_current()
+            moved_attempt, started_attempt = await self.playback.advance(
+                session, player, rotate=True
+            )
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
             return await self._handle_player_io_failure(player, exc)
 
@@ -560,7 +591,7 @@ class CoreMusicService:
                 reason=MusicResultReason.NOTHING_PLAYING,
             )
 
-        self._record_interaction_if_possible(guild_id, requester_id, text_channel_id)
+        self._record_interaction_if_possible(session, requester_id, text_channel_id)
 
         return MusicResult(
             MusicResultStatus.SUCCESS,
@@ -573,7 +604,7 @@ class CoreMusicService:
         )
 
     async def set_volume(self, guild_id: int, volume: int) -> MusicResult[int]:
-        if self._is_recovering(guild_id):
+        if self._is_recovering(guild_id) or self.voice_lifecycle.is_leaving(guild_id):
             return MusicResult(
                 MusicResultStatus.FAILURE,
                 MUSIC_RECOVERING_MESSAGE,
@@ -583,7 +614,9 @@ class CoreMusicService:
             player = self.connection.get_player(guild_id)
             if player:
                 try:
-                    await player.set_volume(current)
+                    async with player.operations:
+                        if self.connection.get_player(guild_id) is player:
+                            await player.set_volume(current)
                 except EXPECTED_LAVALINK_IO_ERRORS as exc:
                     return await self._handle_player_io_failure(player, exc)
         return MusicResult(
@@ -607,37 +640,32 @@ class CoreMusicService:
         if isinstance(player, MusicResult):
             return player
 
-        previous = player.repeat.mode
-        if mode is None:
-            player.repeat.toggle()
-        else:
-            player.repeat.mode = mode
+        session = self.state.get_session(guild_id)
+        if session is None:
+            return self._missing_player_result(guild_id)
+        updated, previous = session.set_repeat(mode)
 
-        self._record_interaction_if_possible(guild_id, requester_id, text_channel_id)
+        self._record_interaction_if_possible(session, requester_id, text_channel_id)
 
         return MusicResult(
             MusicResultStatus.SUCCESS,
             "Repeat updated",
-            data={"mode": player.repeat.mode, "previous": previous},
+            data={"mode": updated, "previous": previous},
             reason=MusicResultReason.REPEAT_UPDATED,
         )
 
     async def get_queue(self, guild_id: int) -> MusicResult[QueueSnapshot]:
-        player = self.connection.get_player(guild_id)
-        if not player:
+        session = self.state.get_session(guild_id)
+        if session is None:
             return self._missing_player_result(guild_id, context="get_queue")
-        if not player.queue and not player.current_entry:
+        snapshot = session.snapshot()
+        if not snapshot.queue and snapshot.current is None:
             return MusicResult(
                 MusicResultStatus.FAILURE,
                 "Queue empty",
                 reason=MusicResultReason.QUEUE_EMPTY,
             )
 
-        snapshot = QueueSnapshot(
-            current=player.current_entry,
-            queue=tuple(player.queue),
-            repeat_mode=player.repeat.mode,
-        )
         return MusicResult(
             MusicResultStatus.SUCCESS,
             "Retrieved",
@@ -646,20 +674,27 @@ class CoreMusicService:
         )
 
     async def get_queue_duration(self, guild_id: int) -> int:
-        player = self.connection.get_player(guild_id)
-        if not player:
+        session = self.state.get_session(guild_id)
+        if session is None:
             return 0
-        total = player.queue.duration
-        if player.current_entry:
-            position = player.position or 0
-            total += max(0, player.current_entry.track.length - position)
+        total = session.waiting_duration
+        if session.current is not None:
+            player = session.player
+            position = session.current.position or 0
+            if (
+                player
+                and player.current_attempt
+                and player.observes(player.current_attempt)
+            ):
+                position = player.position
+            total += max(0, session.current.entry.track.length - position)
         return total
 
     def _operation_player(
         self, guild_id: int, *, context: str
     ) -> MusicPlayer | MusicResult[Never]:
         """Reject mutations during recovery before looking up an active player."""
-        if self._is_recovering(guild_id):
+        if self._is_recovering(guild_id) or self.voice_lifecycle.is_leaving(guild_id):
             return MusicResult(
                 MusicResultStatus.FAILURE,
                 MUSIC_RECOVERING_MESSAGE,
@@ -689,10 +724,13 @@ class CoreMusicService:
     async def _handle_player_io_failure[T](
         self, player: MusicPlayer, exc: Exception
     ) -> MusicResult[T]:
-        await self.connection.invalidate_player(
-            player,
-            context="player_operation_io_failure",
-            error=type(exc).__name__,
+        session = self.state.get_session(player.guild.id)
+        if session is not None and session.player is player:
+            session.suspend()
+        logger.warning(
+            "Music operation interrupted guild=%s error=%s",
+            player.guild.id,
+            type(exc).__name__,
         )
         safe_error = classify_music_exception(exc)
         return MusicResult(
@@ -701,46 +739,33 @@ class CoreMusicService:
 
     async def check_auto_leave(self) -> None:
         """Check for guilds that have been empty for too long."""
-        candidates = [
-            (
-                guild_id,
-                self.state.empty_channel_timers.get(guild_id),
-                self.connection.get_player(guild_id),
-            )
-            for guild_id in self.state.check_auto_leave()
-        ]
-        for guild_id, timer, player in candidates:
-            if timer is None or player is None:
-                continue
-            try:
-                await self._leave_expired(guild_id, timer, player)
-            except Exception:
-                logger.exception("Failed to auto-leave guild %s", guild_id)
+        for guild_id, session in tuple(self.state.sessions.items()):
+            if session.recovery_expired:
+                guild = self.bot.get_guild(guild_id)
+                if guild is None:
+                    await self.end_session(guild_id)
+                else:
+                    await self.leave(guild)
+        for guild_id in self.state.check_auto_leave():
+            timer = self.state.empty_channel_timers.get(guild_id)
+            if timer is not None:
+                try:
+                    await self._leave_expired(guild_id, timer)
+                except Exception:
+                    logger.exception("Failed to auto-leave guild %s", guild_id)
+        await self.voice_lifecycle.recover_sessions()
 
-    async def _leave_expired(
-        self, guild_id: int, timer: EmptyTimerInfo, player: MusicPlayer
-    ) -> None:
-        channel = player.channel
+    async def _leave_expired(self, guild_id: int, timer: EmptyTimerInfo) -> None:
+        session = self.state.get_session(guild_id)
+        guild = self.bot.get_guild(guild_id)
+        channel = session.channel if session is not None else None
         if (
-            self.state.empty_channel_timers.get(guild_id) is not timer
-            or not self.connection.is_current_player(player)
-            or self._is_recovering(guild_id)
-            or not isinstance(channel, (discord.VoiceChannel, discord.StageChannel))
-            or self.voice_lifecycle.empty_channel_reason(channel) is None
+            guild is not None
+            and channel is not None
+            and self.state.empty_channel_timers.get(guild_id) is timer
+            and self.voice_lifecycle.empty_channel_reason(channel) is not None
         ):
-            return
-        async with self.voice_lifecycle.leaving(guild_id):
-            if not await self.connection.disconnect(player.guild, force=True):
-                return
-            if player.guild.voice_client is not None:
-                return
-            self.state.cancel_timer_if_current(guild_id, timer)
-            await self.end_session(guild_id)
-            await self.ui.controller.destroy_for_guild(
-                guild_id,
-                ControllerDestroyReason.VOICE_DISCONNECT,
-                expected_player=player,
-            )
+            await self.leave(guild)
 
     async def end_session(self, guild_id: int) -> None:
         """End the music session and dispatch the event."""
@@ -755,7 +780,7 @@ class CoreMusicService:
         await self.connection.stop_connecting()
         try:
             for guild in self.bot.guilds:
-                if guild.voice_client:
+                if guild.voice_client or self.state.get_session(guild.id):
                     await self.leave(guild)
         finally:
             pool_closed = await self.connection.cleanup()

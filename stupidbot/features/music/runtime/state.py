@@ -1,14 +1,9 @@
 from __future__ import annotations
 
-import datetime
 import logging
 import time
 from typing import TypedDict
 
-import mafic
-from discord.utils import utcnow
-
-from stupidbot.features.music.playback.models import PlaybackAttempt
 from stupidbot.features.music.runtime.session import MusicSession
 
 logger = logging.getLogger(__name__)
@@ -24,7 +19,6 @@ class StateManager:
 
     def __init__(self) -> None:
         self.sessions: dict[int, MusicSession] = {}
-        self._track_start_times_dt: dict[tuple[int, int], datetime.datetime] = {}
 
         self.empty_channel_timers: dict[int, EmptyTimerInfo] = {}
 
@@ -39,54 +33,9 @@ class StateManager:
     def end_session(self, guild_id: int) -> MusicSession | None:
         """Remove and return the session for a guild."""
         session = self.sessions.pop(guild_id, None)
-        self.clear_track_start_times(guild_id)
+        if session is not None:
+            session.retire()
         return session
-
-    def clear_track_start_times(self, guild_id: int) -> None:
-        """Remove unfinished playback start records for one guild."""
-        self._track_start_times_dt = {
-            key: value
-            for key, value in self._track_start_times_dt.items()
-            if key[0] != guild_id
-        }
-
-    def record_track_start(self, guild_id: int, attempt: PlaybackAttempt) -> None:
-        self.get_or_create_session(guild_id)
-        key = (guild_id, attempt.attempt_id)
-        if key not in self._track_start_times_dt:
-            self._track_start_times_dt[key] = utcnow()
-
-    def record_history(
-        self, guild_id: int, attempt: PlaybackAttempt, reason: mafic.EndReason
-    ) -> None:
-        session = self.sessions.get(guild_id)
-        start_time = self._track_start_times_dt.pop(
-            (guild_id, attempt.attempt_id), None
-        )
-
-        if not session or not start_time:
-            return
-
-        skipped = reason in (
-            mafic.EndReason.STOPPED,
-            mafic.EndReason.REPLACED,
-            mafic.EndReason.LOAD_FAILED,
-            mafic.EndReason.CLEANUP,
-        )
-
-        track = attempt.entry.track
-        requester_info = attempt.entry.requester
-
-        session.add_track(
-            title=track.title,
-            uri=track.uri or "",
-            requester_id=requester_info.user_id if requester_info else None,
-            channel_id=requester_info.channel_id if requester_info else None,
-            skipped=skipped,
-            start_timestamp=start_time,
-            thumbnail_url=track.artwork_url,
-        )
-        logger.debug("Recorded history: %s (Skipped: %s)", track.title, skipped)
 
     def is_timer_active(self, guild_id: int) -> bool:
         return guild_id in self.empty_channel_timers

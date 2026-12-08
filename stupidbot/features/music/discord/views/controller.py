@@ -54,6 +54,8 @@ from stupidbot.i18n.policy import PresentationContext
 
 if TYPE_CHECKING:
     from stupidbot.features.music.playback.player import MusicPlayer
+    from stupidbot.features.music.runtime.recovery import SessionPlayback
+    from stupidbot.features.music.runtime.state import StateManager
 
 logger = logging.getLogger(__name__)
 
@@ -67,9 +69,13 @@ class TrackControllerManager(ControllerManagerProtocol):
         self,
         bot: commands.Bot,
         connection_manager: ConnectionManager,
+        state: StateManager,
+        playback: SessionPlayback,
     ) -> None:
         self.bot = bot
         self.connection = connection_manager
+        self.state = state
+        self.playback = playback
         self.controllers: dict[int, TrackControllerView] = {}
         self._active_messages: dict[int, tuple[int, int]] = {}
         self._locks = defaultdict(asyncio.Lock)
@@ -190,6 +196,14 @@ class TrackControllerManager(ControllerManagerProtocol):
                 logger.debug("Manager: Aborting stale controller creation")
                 return
 
+            existing = self.controllers.get(guild_id)
+            if (
+                existing is not None
+                and existing.player is player
+                and existing.attempt is attempt
+            ):
+                return
+
             await self._cleanup_existing(
                 guild_id, ControllerDestroyReason.TRACK_CHANGED
             )
@@ -208,7 +222,8 @@ class TrackControllerManager(ControllerManagerProtocol):
                 guild_id=guild_id,
                 attempt=attempt,
                 on_stop_callback=on_view_stop_callback,
-                on_player_failure=self.connection.invalidate_player,
+                on_player_failure=self._suspend_player,
+                on_skip=self._skip_attempt,
             )
 
             try:
@@ -233,6 +248,20 @@ class TrackControllerManager(ControllerManagerProtocol):
             except Exception:
                 logger.exception("Failed to send controller")
                 view.stop()
+
+    async def _suspend_player(self, player: MusicPlayer) -> None:
+        session = self.state.get_session(player.guild.id)
+        if session is not None and session.player is player:
+            session.suspend()
+
+    async def _skip_attempt(
+        self, player: MusicPlayer, expected: PlaybackAttempt
+    ) -> bool:
+        session = self.state.get_session(player.guild.id)
+        if session is None:
+            return False
+        ended, _ = await self.playback.advance(session, player, expected=expected)
+        return ended is expected
 
     def _owns_attempt(self, player: MusicPlayer, attempt: PlaybackAttempt) -> bool:
         return (
@@ -337,7 +366,7 @@ def handle_view_errors(func: ButtonCallback) -> ButtonCallback:
     """Handle response failures and close controls when playback becomes unusable.
 
     A failed acknowledgement or Discord response leaves playback alone. Player
-    I/O errors invalidate the player; unexpected failures stop the view and are logged.
+    I/O errors suspend the session; unexpected failures stop the view and are logged.
     """
     func_name = callable_name(func)
 
@@ -376,6 +405,7 @@ class TrackControllerView(ui.View):
         on_stop_callback: Callable[[Self, ControllerDestroyReason], Awaitable[None]]
         | None,
         on_player_failure: Callable[[MusicPlayer], Awaitable[None]],
+        on_skip: Callable[[MusicPlayer, PlaybackAttempt], Awaitable[bool]],
     ) -> None:
         super().__init__(timeout=None)
         self.context = context
@@ -386,6 +416,7 @@ class TrackControllerView(ui.View):
         self.attempt = attempt
         self.on_stop_callback = on_stop_callback
         self.on_player_failure = on_player_failure
+        self.on_skip = on_skip
 
         self.message: discord.Message | None = None
         self._task: asyncio.Task[None] | None = None
@@ -541,7 +572,7 @@ class TrackControllerView(ui.View):
         try:
             await self.on_player_failure(self.player)
         except Exception:
-            logger.exception("Failed to invalidate controller player")
+            logger.exception("Failed to suspend the controller's session")
         await self._request_stop(ControllerDestroyReason.PLAYER_ERROR)
         await send_warning(
             interaction,
@@ -719,10 +750,10 @@ class TrackControllerView(ui.View):
         expected = await self._prepare_action(interaction, action="skip")
         if expected is None:
             return
-        ended, _started = await self.player.skip(expected=expected)
+        skipped = await self.on_skip(self.player, expected)
         reason = (
             ControllerDestroyReason.SKIP
-            if ended is expected
+            if skipped
             else ControllerDestroyReason.STALE_VIEW
         )
         await self._request_stop(reason)
