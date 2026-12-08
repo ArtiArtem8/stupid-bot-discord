@@ -764,18 +764,7 @@ class MusicCog(BaseCog):
     )
     @app_commands.guild_only()
     async def pause(self, interaction: Interaction) -> None:
-        context = await interaction_context(interaction, private=False)
-        messages = MusicMessages(catalog("music", context.language))
-        guild = await self._require_guild(interaction)
-        await self._check_command_voice(interaction)
-        res = await self.service.pause(guild.id)
-        if res.is_success:
-            await send_info(
-                interaction,
-                messages.catalog.pgettext("ui", "Playback paused"),
-            )
-        else:
-            await self._send_no_player_or_unavailable(interaction, res)
+        await self._change_pause_state(interaction, paused=True)
 
     @app_commands.command(
         name="resume",
@@ -783,18 +772,26 @@ class MusicCog(BaseCog):
     )
     @app_commands.guild_only()
     async def resume(self, interaction: Interaction) -> None:
+        await self._change_pause_state(interaction, paused=False)
+
+    async def _change_pause_state(
+        self, interaction: Interaction, *, paused: bool
+    ) -> None:
         context = await interaction_context(interaction, private=False)
         messages = MusicMessages(catalog("music", context.language))
         guild = await self._require_guild(interaction)
         await self._check_command_voice(interaction)
-        res = await self.service.resume(guild.id)
-        if res.is_success:
-            await send_info(
-                interaction,
-                messages.catalog.pgettext("ui", "Playback resumed"),
-            )
-        else:
-            await self._send_no_player_or_unavailable(interaction, res)
+        change = self.service.pause if paused else self.service.resume
+        result = await change(guild.id)
+        if not result.is_success:
+            await self._send_no_player_or_unavailable(interaction, result)
+            return
+        message = (
+            messages.catalog.pgettext("ui", "Playback paused")
+            if paused
+            else messages.catalog.pgettext("ui", "Playback resumed")
+        )
+        await send_info(interaction, message)
 
     @app_commands.command(
         name="reconnect",

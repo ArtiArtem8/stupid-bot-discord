@@ -24,6 +24,7 @@ from stupidbot.features.voice.discord.view import (
     ProfileDetail,
     ProfileSlice,
     VoiceProfileView,
+    send_profile_busy,
 )
 from stupidbot.features.voice.profile.asset_cache import ProfileAssetCache
 from stupidbot.features.voice.profile.build import build_profile, companion_colors
@@ -166,15 +167,7 @@ class VoiceProfileCog(GenericBaseCog["StupidBot"]):
         try:
             delivered = await view.open(interaction)
         except RenderBusyError:
-            feedback_context = await interaction_context(interaction, private=True)
-            await FeedbackUI.send(
-                interaction,
-                feedback_type=FeedbackType.INFO,
-                description=catalog("voice", feedback_context.language).pgettext(
-                    "busy", "Cards are busy right now. Please try again later."
-                ),
-                ephemeral=True,
-            )
+            await send_profile_busy(interaction)
         finally:
             if not delivered:
                 view.stop()

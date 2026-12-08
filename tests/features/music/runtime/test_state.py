@@ -1,9 +1,10 @@
 """Tests for music state manager sessions and timers."""
 
-import time
 import unittest
 from typing import override
+from unittest.mock import patch
 
+from stupidbot.features.music.runtime import state as state_module
 from stupidbot.features.music.runtime.state import StateManager
 
 
@@ -33,18 +34,15 @@ class TestStateManager(unittest.TestCase):
     def test_timers(self) -> None:
         self.manager.start_timer(123, "empty")
         self.assertTrue(self.manager.is_timer_active(123))
-        self.assertIn(123, self.manager.empty_channel_timers)
 
         self.manager.cancel_timer(123)
         self.assertFalse(self.manager.is_timer_active(123))
 
     def test_get_expired_timers(self) -> None:
-        self.manager.start_timer(123, "test")
-        self.manager.empty_channel_timers[123]["timestamp"] = time.monotonic() - 100
-
-        expired = self.manager.get_expired_timers(timeout_duration=50)
+        with patch.object(state_module, "monotonic", side_effect=[100, 200, 200]):
+            self.manager.start_timer(123, "test")
+            expired = self.manager.get_expired_timers(timeout_duration=50)
+            not_expired = self.manager.get_expired_timers(timeout_duration=200)
         self.assertEqual(len(expired), 1)
-        self.assertEqual(expired[0][0], 123)
-
-        not_expired = self.manager.get_expired_timers(timeout_duration=200)
+        self.assertEqual(expired[0].guild_id, 123)
         self.assertEqual(len(not_expired), 0)

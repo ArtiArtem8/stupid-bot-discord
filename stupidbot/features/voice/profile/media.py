@@ -252,34 +252,33 @@ class ProfileMediaRenderer:
         self, detail: ActivityDetail, identity: DetailIdentity
     ) -> ProfileMedia:
         """Render one static activity PNG through the shared worker."""
-        if self.details is None:
-            raise RuntimeError("Detail renderer is unavailable")
-        renderer = self.details
-        return await self._run(
-            lambda: ProfileMedia(renderer.render_activity(detail, identity), "png")
+        return await self._render_detail(
+            lambda renderer: renderer.render_activity(detail, identity)
         )
 
     async def render_people(
         self, detail: PeoplePresentation, identity: DetailIdentity
     ) -> ProfileMedia:
         """Render one static people PNG through the shared worker."""
-        if self.details is None:
-            raise RuntimeError("Detail renderer is unavailable")
-        renderer = self.details
-        return await self._run(
-            lambda: ProfileMedia(renderer.render_people(detail, identity), "png")
+        return await self._render_detail(
+            lambda renderer: renderer.render_people(detail, identity)
         )
 
     async def render_xp(
         self, detail: XpDetail, identity: DetailIdentity
     ) -> ProfileMedia:
         """Render one static XP PNG, without invoking the WebP encoder."""
-        if self.details is None:
-            raise RuntimeError("Detail renderer is unavailable")
-        renderer = self.details
-        return await self._run(
-            lambda: ProfileMedia(renderer.render_xp(detail, identity), "png")
+        return await self._render_detail(
+            lambda renderer: renderer.render_xp(detail, identity)
         )
+
+    async def _render_detail(
+        self, draw: Callable[[DetailCardRenderer], bytes]
+    ) -> ProfileMedia:
+        renderer = self.details
+        if renderer is None:
+            raise RuntimeError("Detail renderer is unavailable")
+        return await self._run(lambda: ProfileMedia(draw(renderer), "png"))
 
     async def _run(self, render: Callable[[], ProfileMedia]) -> ProfileMedia:
         if self._closed:

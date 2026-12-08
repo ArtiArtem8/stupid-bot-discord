@@ -43,6 +43,19 @@ from stupidbot.i18n.discord import interaction_context
 logger = logging.getLogger(__name__)
 
 
+async def send_profile_busy(interaction: discord.Interaction) -> None:
+    """Tell the requester privately that profile preparation cannot admit work."""
+    context = await interaction_context(interaction, private=True)
+    await FeedbackUI.send(
+        interaction,
+        feedback_type=FeedbackType.INFO,
+        description=catalog("voice", context.language).pgettext(
+            "busy", "Cards are busy right now. Please try again later."
+        ),
+        ephemeral=True,
+    )
+
+
 class ProfileDetail(StrEnum):
     """The three independently revealable cards, in user-selected order."""
 
@@ -215,15 +228,7 @@ class VoiceProfileView(discord.ui.View):
                 if detail not in self.revealed_order:
                     await self._show(interaction, detail)
         except RenderBusyError:
-            context = await interaction_context(interaction, private=True)
-            await FeedbackUI.send(
-                interaction,
-                feedback_type=FeedbackType.INFO,
-                description=catalog("voice", context.language).pgettext(
-                    "busy", "Cards are busy right now. Please try again later."
-                ),
-                ephemeral=True,
-            )
+            await send_profile_busy(interaction)
         except Exception:
             # This UI boundary owns retry feedback; no names or statistics in logs.
             logger.warning("Voice profile %s failed", action.value)

@@ -100,16 +100,20 @@ class StupidBot(commands.Bot):
         self.voice_analytics = VoiceAnalytics(VoiceRepository(self._database))
         self._voice_journal: VoiceJournal | None = None
         self._shutdown_task: asyncio.Task[None] | None = None
+        self._background_loops = (
+            self.update_activity_task,
+            self.autosave_task,
+            self.health_task,
+        )
         self._last_activity: str | None = None
         self._health_failures = (0, 0, 0, 0)
 
     def health_snapshot(self) -> HealthSnapshot:
         """Read local status even when database admission or external services fail."""
         components = component_health(self.cogs)
-        loops = (self.update_activity_task, self.autosave_task, self.health_task)
         tasks = [
             TaskHealth(loop.coro.__name__, loop.is_running(), loop.failed())
-            for loop in loops
+            for loop in self._background_loops
         ]
         for component in components.values():
             tasks.extend(component.tasks)
@@ -208,7 +212,7 @@ class StupidBot(commands.Bot):
 
     async def _stop_background_loops(self) -> None:
         pending: list[tuple[str, asyncio.Task[None]]] = []
-        for loop in (self.update_activity_task, self.autosave_task, self.health_task):
+        for loop in self._background_loops:
             task = loop.get_task()
             loop.cancel()
             if task is not None:
@@ -231,9 +235,8 @@ class StupidBot(commands.Bot):
         commands = await self.tree.sync()
         logger.info("Application commands synced")
         logger.debug("Synced commands: %s", commands)
-        self.update_activity_task.start()
-        self.autosave_task.start()
-        self.health_task.start()
+        for loop in self._background_loops:
+            loop.start()
         self.cog_loader.start_watcher()
 
     async def on_ready(self) -> None:

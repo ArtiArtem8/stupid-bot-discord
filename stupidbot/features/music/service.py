@@ -50,7 +50,7 @@ from stupidbot.features.music.runtime.session import (
     MusicSession,
     dispatch_music_session_end,
 )
-from stupidbot.features.music.runtime.state import EmptyTimerInfo, StateManager
+from stupidbot.features.music.runtime.state import EmptyChannelTimer, StateManager
 from stupidbot.features.music.runtime.voice_lifecycle import VoiceLifecycleHandlers
 from stupidbot.features.music.volume import VolumeSettings
 
@@ -518,34 +518,29 @@ class CoreMusicService:
         )
 
     async def pause(self, guild_id: int) -> MusicResult[None]:
-        player = self._operation_player(guild_id, context="pause")
-        if isinstance(player, MusicResult):
-            return player
-        try:
-            await self._set_paused(player, paused=True)
-        except EXPECTED_LAVALINK_IO_ERRORS as exc:
-            return self._handle_player_io_failure(player, exc)
-        return MusicResult(
-            MusicResultStatus.SUCCESS, "Paused", reason=MusicResultReason.PAUSED
-        )
+        return await self._set_paused(guild_id, paused=True)
 
     async def resume(self, guild_id: int) -> MusicResult[None]:
-        player = self._operation_player(guild_id, context="resume")
+        return await self._set_paused(guild_id, paused=False)
+
+    async def _set_paused(self, guild_id: int, *, paused: bool) -> MusicResult[None]:
+        player = self._operation_player(
+            guild_id, context="pause" if paused else "resume"
+        )
         if isinstance(player, MusicResult):
             return player
         try:
-            await self._set_paused(player, paused=False)
+            async with player.operations:
+                if self.connection.get_player(player.guild.id) is not player:
+                    raise mafic.PlayerNotConnected
+                await player.update(pause=paused)
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
             return self._handle_player_io_failure(player, exc)
         return MusicResult(
-            MusicResultStatus.SUCCESS, "Resumed", reason=MusicResultReason.RESUMED
+            MusicResultStatus.SUCCESS,
+            "Paused" if paused else "Resumed",
+            reason=MusicResultReason.PAUSED if paused else MusicResultReason.RESUMED,
         )
-
-    async def _set_paused(self, player: MusicPlayer, *, paused: bool) -> None:
-        async with player.operations:
-            if self.connection.get_player(player.guild.id) is not player:
-                raise mafic.PlayerNotConnected
-            await player.update(pause=paused)
 
     async def shuffle(
         self,
@@ -752,13 +747,11 @@ class CoreMusicService:
                     logger.exception(
                         "Failed to expire music recovery guild=%s", guild_id
                     )
-        for guild_id, timer in self.state.get_expired_timers(
-            settings.MUSIC_AUTO_LEAVE_TIMEOUT
-        ):
+        for timer in self.state.get_expired_timers(settings.MUSIC_AUTO_LEAVE_TIMEOUT):
             try:
-                await self._leave_expired(guild_id, timer)
+                await self._leave_expired(timer)
             except Exception:
-                logger.exception("Failed to auto-leave guild %s", guild_id)
+                logger.exception("Failed to auto-leave guild %s", timer.guild_id)
         await self.voice_lifecycle.recover_sessions()
 
     async def _expire_recovery(self, guild_id: int) -> None:
@@ -768,18 +761,20 @@ class CoreMusicService:
         else:
             await self.leave(guild)
 
-    async def _leave_expired(self, guild_id: int, timer: EmptyTimerInfo) -> None:
-        session = self.state.get_session(guild_id)
-        guild = self.bot.get_guild(guild_id)
+    async def _leave_expired(self, timer: EmptyChannelTimer) -> None:
+        session = self.state.get_session(timer.guild_id)
+        guild = self.bot.get_guild(timer.guild_id)
         channel = session.channel if session is not None else None
         if (
             guild is not None
             and channel is not None
-            and self.state.empty_channel_timers.get(guild_id) is timer
+            and self.state.is_current_timer(timer)
             and self.voice_lifecycle.empty_channel_reason(channel) is not None
         ):
             logger.info(
-                "Auto-leave timer expired for guild %s (%s)", guild_id, timer["reason"]
+                "Auto-leave timer expired for guild %s (%s)",
+                timer.guild_id,
+                timer.reason,
             )
             await self.leave(guild)
 

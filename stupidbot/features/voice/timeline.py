@@ -315,7 +315,7 @@ class _GuildReplay:
             # Checkpoints advance clock/gap detection but cannot change occupants.
             self._emit(self.emitted_through, moment)
             self.emitted_through = moment
-        boundary = self._boundary_gap(record, wall)
+        boundary = self._boundary_gap(record)
         if boundary is not None:
             self.disconnect_monotonic = None
             self.pending.append(boundary)
@@ -325,9 +325,8 @@ class _GuildReplay:
         self.cursor = moment
         return True
 
-    def _boundary_gap(
-        self, record: VoiceJournalRecord, wall: datetime
-    ) -> ObservationGap | None:
+    def _boundary_gap(self, record: VoiceJournalRecord) -> ObservationGap | None:
+        wall = record.observed_at
         previous = self.previous
         if previous is None:
             self.boot_started_at = wall
@@ -337,29 +336,19 @@ class _GuildReplay:
         previous_wall = previous.observed_at
         if record.boot_id != previous.boot_id:
             self.boot_started_at = wall
-            return ObservationGap(
-                min(previous_wall, wall),
-                None,
-                GapReason.PROCESS_RESTART,
-                self.guild_id,
-                False,
-            )
-        if _is_epoch_opening(record):
+            reason = GapReason.PROCESS_RESTART
+        elif _is_epoch_opening(record):
             # A second opening cannot confirm continuity under the same boot ID.
-            return ObservationGap(
-                min(previous_wall, wall), None, GapReason.UNKNOWN, self.guild_id, False
-            )
-        if has_clock_discontinuity(
+            reason = GapReason.UNKNOWN
+        elif has_clock_discontinuity(
             previous_wall, wall, record.monotonic - previous.monotonic
         ):
-            return ObservationGap(
-                min(previous_wall, wall),
-                None,
-                GapReason.CLOCK_DISCONTINUITY,
-                self.guild_id,
-                False,
-            )
-        return None
+            reason = GapReason.CLOCK_DISCONTINUITY
+        else:
+            return None
+        return ObservationGap(
+            min(previous_wall, wall), None, reason, self.guild_id, known_bounds=False
+        )
 
     def _apply_fact(self, record: VoiceJournalRecord, moment: datetime) -> None:
         fact = record.fact

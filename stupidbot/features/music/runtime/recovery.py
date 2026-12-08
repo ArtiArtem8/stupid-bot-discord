@@ -18,8 +18,7 @@ from stupidbot.features.music.discord.controller_delivery import UIOrchestrator
 from stupidbot.features.music.errors import (
     EXPECTED_LAVALINK_IO_ERRORS,
     NodeNotConnectedError,
-    launch_refused,
-    track_launch_refused,
+    launch_refusal_scope,
 )
 from stupidbot.features.music.playback.models import (
     PLAYBACK_USER_DATA_KEY,
@@ -215,10 +214,12 @@ class SessionPlayback:
             session.discard_unlaunched(player, attempt)
             raise
         except mafic.HTTPException as exc:
-            if launch_refused(exc):
+            scope = launch_refusal_scope(exc)
+            if scope is not None:
                 session.discard_unlaunched(
-                    player, attempt, track_refused=track_launch_refused(exc)
+                    player, attempt, track_refused=scope == "track"
                 )
+                # The refusal can still have changed voice, pause or volume.
                 await self._stop_untracked_audio(session, player)
             raise
 

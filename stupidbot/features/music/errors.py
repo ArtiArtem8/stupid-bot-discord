@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 import aiohttp
 import mafic
@@ -38,23 +39,13 @@ EXPECTED_LAVALINK_IO_ERRORS = (
 )
 
 
-_TRACK_LAUNCH_REFUSALS = frozenset({400, 422})
-_CONFIRMED_LAUNCH_REFUSALS = _TRACK_LAUNCH_REFUSALS | {401, 403, 405}
-
-
-def launch_refused(exc: mafic.HTTPException) -> bool:
-    """Identify HTTP refusals that confirm Lavalink did not accept the launch."""
-    # A refused launch can still have changed voice, pause or volume.
-    return exc.status in _CONFIRMED_LAUNCH_REFUSALS
-
-
-def track_launch_refused(exc: mafic.HTTPException) -> bool:
-    """Identify a refusal attributable to this track rather than the node.
-
-    Authorization and method failures can affect every launch on the node.
-    They release the wire token but must not consume the waiting queue.
-    """
-    return exc.status in _TRACK_LAUNCH_REFUSALS
+def launch_refusal_scope(exc: mafic.HTTPException) -> Literal["track", "node"] | None:
+    """Classify confirmed launch refusals by what can be retried independently."""
+    if exc.status in (400, 422):
+        return "track"
+    if exc.status in (401, 403, 405):
+        return "node"
+    return None
 
 
 def compact_external_log_text(

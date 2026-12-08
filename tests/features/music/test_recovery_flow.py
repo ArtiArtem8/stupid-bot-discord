@@ -33,6 +33,7 @@ from stupidbot.features.music.results import (
     VoiceCheckResult,
 )
 from stupidbot.features.music.runtime import recovery as recovery_module
+from stupidbot.features.music.runtime import state as state_module
 from stupidbot.features.music.runtime.session import MusicRun, MusicSession
 from tests.features.music.fixtures import make_playlist, make_track
 from tests.storage.fixtures import temporary_database
@@ -267,6 +268,19 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
             self.node._session_id = "replacement"
         self.node._available = True
         await self.components.voice_lifecycle.on_node_ready(self.node)
+
+    async def test_pause_and_resume_report_the_state_applied_to_playback(self) -> None:
+        service = self.components.service
+
+        paused = await service.pause(1)
+        self.assertTrue(paused.is_success)
+        self.assertIs(paused.reason, MusicResultReason.PAUSED)
+        self.assertTrue(self.remote["paused"])
+
+        resumed = await service.resume(1)
+        self.assertTrue(resumed.is_success)
+        self.assertIs(resumed.reason, MusicResultReason.RESUMED)
+        self.assertFalse(self.remote["paused"])
 
     async def test_resumed_player_keeps_current_waiting_controller_and_pause(
         self,
@@ -669,8 +683,8 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         for guild_id in guilds:
             session = state.get_or_create_session(guild_id)
             session.channel = MagicMock(spec=discord.VoiceChannel, members=[])
-            state.start_timer(guild_id, "empty")
-            state.empty_channel_timers[guild_id]["timestamp"] = expired_at
+            with patch.object(state_module, "monotonic", return_value=expired_at):
+                state.start_timer(guild_id, "empty")
 
         leaving, release = asyncio.Event(), asyncio.Event()
         original_leave = service.leave

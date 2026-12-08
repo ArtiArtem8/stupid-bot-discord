@@ -5,7 +5,6 @@ import contextlib
 import logging
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
 from enum import Enum, auto
 from functools import partial
 from typing import TypeGuard
@@ -143,38 +142,6 @@ def _is_retryable_connect_error(exc: Exception) -> bool:
     )
 
 
-@dataclass(frozen=True, slots=True)
-class _PlayerStatus:
-    is_music_player: bool
-    player_stale: bool | None
-    guild_present: bool
-    is_current_voice_client: bool
-    player_connected: bool | None
-    node_assigned: bool
-    node_label: str | None
-    node_in_pool: bool
-    node_available: bool | None
-
-    @property
-    def is_current(self) -> bool:
-        return (
-            self.is_music_player
-            and self.player_stale is False
-            and self.guild_present
-            and self.is_current_voice_client
-        )
-
-    @property
-    def is_usable(self) -> bool:
-        return (
-            self.is_current
-            and self.player_connected is True
-            and self.node_assigned
-            and self.node_in_pool
-            and self.node_available is True
-        )
-
-
 class ConnectionManager:
     """Own Lavalink nodes and guild voice connections."""
 
@@ -303,51 +270,21 @@ class ConnectionManager:
 
     def is_current_player(self, player: object) -> TypeGuard[MusicPlayer]:
         """Return whether this is the current non-stale guild voice client."""
-        return self._player_status(player).is_current
+        if not isinstance(player, MusicPlayer) or player.is_stale is not False:
+            return False
+        guild = self.bot.get_guild(player.guild.id)
+        return guild is not None and guild.voice_client is player
 
-    def is_player_usable(self, player: object) -> bool:
+    def is_player_usable(self, player: object) -> TypeGuard[MusicPlayer]:
         """Return whether a current, connected player uses an available node."""
-        return self._player_status(player).is_usable
-
-    def _player_status(
-        self,
-        player: object,
-        *,
-        guild_id: int | None = None,
-    ) -> _PlayerStatus:
-        if not isinstance(player, MusicPlayer):
-            guild = self.bot.get_guild(guild_id) if guild_id is not None else None
-            return _PlayerStatus(
-                is_music_player=False,
-                player_stale=None,
-                guild_present=guild is not None,
-                is_current_voice_client=(
-                    player is not None
-                    and guild is not None
-                    and guild.voice_client is player
-                ),
-                player_connected=None,
-                node_assigned=False,
-                node_label=None,
-                node_in_pool=False,
-                node_available=None,
-            )
-
-        guild_id = player.guild.id
-        guild = self.bot.get_guild(guild_id)
+        if not self.is_current_player(player) or player.connected is not True:
+            return False
         node = player.assigned_node
-        return _PlayerStatus(
-            is_music_player=True,
-            player_stale=player.is_stale,
-            guild_present=guild is not None,
-            is_current_voice_client=(
-                guild is not None and guild.voice_client is player
-            ),
-            player_connected=player.connected,
-            node_assigned=(node is not None and node.get_player(guild_id) is player),
-            node_label=node.label if node is not None else None,
-            node_in_pool=node is not None and node in self.pool.nodes,
-            node_available=node.available if node is not None else None,
+        return (
+            node is not None
+            and node.get_player(player.guild.id) is player
+            and node in self.pool.nodes
+            and node.available is True
         )
 
     def _log_player_state(
@@ -358,9 +295,16 @@ class ConnectionManager:
         summary: str,
         context: str,
         error: str | None = None,
-        status: _PlayerStatus | None = None,
     ) -> None:
-        status = status or self._player_status(player, guild_id=guild_id)
+        if isinstance(player, MusicPlayer):
+            player_guild_id = player.guild.id
+            stale = player.is_stale
+            connected = player.connected
+            node = player.assigned_node
+        else:
+            player_guild_id = guild_id
+            stale = connected = node = None
+        guild = self.bot.get_guild(player_guild_id)
         message_format = (
             "%s guild=%s context=%s error=%s player_type=%s player_stale=%s "
             "guild_present=%s is_current_voice_client=%s player_connected=%s "
@@ -373,14 +317,14 @@ class ConnectionManager:
             context,
             error,
             type(player).__name__ if player is not None else None,
-            status.player_stale,
-            status.guild_present,
-            status.is_current_voice_client,
-            status.player_connected,
-            status.node_assigned,
-            status.node_label,
-            status.node_in_pool,
-            status.node_available,
+            stale,
+            guild is not None,
+            player is not None and guild is not None and guild.voice_client is player,
+            connected,
+            node is not None and node.get_player(player_guild_id) is player,
+            node.label if node is not None else None,
+            node is not None and node in self.pool.nodes,
+            node.available if node is not None else None,
         )
 
     async def invalidate_player(
@@ -664,18 +608,14 @@ class ConnectionManager:
         """Return the guild's current usable music player, or None."""
         guild = self.bot.get_guild(guild_id)
         voice_client = guild.voice_client if guild is not None else None
-        if isinstance(voice_client, MusicPlayer) and self.is_player_usable(
-            voice_client
-        ):
+        if self.is_player_usable(voice_client):
             return voice_client
         if failure_context is not None:
-            status = self._player_status(voice_client, guild_id=guild_id)
             self._log_player_state(
                 voice_client,
                 guild_id=guild_id,
                 summary="Player unusable",
                 context=failure_context,
-                status=status,
             )
         return None
 
@@ -724,13 +664,11 @@ class ConnectionManager:
     ) -> VoiceJoinResult:
         player = await channel.connect(cls=music_player_factory, timeout=8.0)
         if not self.is_player_usable(player):
-            status = self._player_status(player)
             self._log_player_state(
                 player,
                 guild_id=player.guild.id,
                 summary="Player unusable",
                 context="fresh_connect_validation",
-                status=status,
             )
             await self.invalidate_player(player)
             return VoiceCheckResult.MUSIC_SERVICE_UNAVAILABLE, None
@@ -800,13 +738,11 @@ class ConnectionManager:
     async def _detach_unusable_player(
         self, guild: discord.Guild, player: MusicPlayer
     ) -> None:
-        status = self._player_status(player)
         self._log_player_state(
             player,
             guild_id=guild.id,
             summary="Player unusable",
             context="existing_voice_client_validation",
-            status=status,
         )
         await self.invalidate_player(player)
         logger.debug(
@@ -835,13 +771,11 @@ class ConnectionManager:
     ) -> VoiceJoinResult:
         old_channel = player.channel
         if not self.is_player_usable(player):
-            status = self._player_status(player)
             self._log_player_state(
                 player,
                 guild_id=player.guild.id,
                 summary="Player unusable",
                 context="pre_move_validation",
-                status=status,
             )
             await self.invalidate_player(player)
             return VoiceCheckResult.MUSIC_SERVICE_UNAVAILABLE, None
@@ -855,13 +789,11 @@ class ConnectionManager:
             )
             return VoiceCheckResult.MUSIC_SERVICE_UNAVAILABLE, None
         if not ready:
-            status = self._player_status(player)
             self._log_player_state(
                 player,
                 guild_id=player.guild.id,
                 summary="Player unusable",
                 context="post_move_validation",
-                status=status,
             )
             await self.invalidate_player(player)
             return VoiceCheckResult.MUSIC_SERVICE_UNAVAILABLE, None

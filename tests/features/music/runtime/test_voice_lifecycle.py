@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import discord
 
 from stupidbot.features.music.playback.player import MusicPlayer
+from stupidbot.features.music.runtime import state as state_module
 from stupidbot.features.music.runtime import voice_lifecycle as lifecycle_module
 from stupidbot.features.music.runtime.session import MusicSession
 from stupidbot.features.music.runtime.state import StateManager
@@ -405,14 +406,18 @@ class TestBotVoiceMoveTimers(unittest.IsolatedAsyncioTestCase):
         for occupancy, reason in (("empty", "empty"), ("deafened", "all_deafened")):
             with self.subTest(occupancy=occupancy):
                 self.state.cancel_timer(self.guild.id)
-                await self._move(
-                    self._channel(1, occupancy="active"),
-                    self._channel(2, occupancy=occupancy),
-                )
+                with patch.object(state_module, "monotonic", return_value=100):
+                    await self._move(
+                        self._channel(1, occupancy="active"),
+                        self._channel(2, occupancy=occupancy),
+                    )
 
                 self.assertTrue(self.state.is_timer_active(self.guild.id))
+                with patch.object(state_module, "monotonic", return_value=101):
+                    expired = self.state.get_expired_timers(timeout_duration=0)
                 self.assertEqual(
-                    self.state.empty_channel_timers[self.guild.id]["reason"], reason
+                    [(timer.guild_id, timer.reason) for timer in expired],
+                    [(self.guild.id, reason)],
                 )
 
     async def test_move_between_active_channels_keeps_timer_absent(self) -> None:
