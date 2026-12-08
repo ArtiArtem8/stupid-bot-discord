@@ -60,10 +60,15 @@ path before its next start.
 An older backup may need migration. Work on a new copy using the procedure below,
 rather than altering the only backup.
 
-### Upgrade the schema
+### Update an existing installation
 
 Stop the bot, make a backup with the installed version, then select the target code
-and run `uv sync --locked --no-dev`. Prepare a separate database with that code:
+and run `uv sync --locked --no-dev`. Run the target version's `check` on the backup.
+If the backup already passes, the schema needs no migration. Use the existing
+database for the update and retain the backup separately.
+
+If the backup has an older schema revision, prepare a separate database before
+switching the service:
 
 ```sh
 uv run --locked --no-dev python -m stupidbot.storage --database data/app-backup.sqlite backup data/app-upgraded.sqlite
