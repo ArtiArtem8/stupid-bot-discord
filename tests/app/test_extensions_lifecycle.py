@@ -1,6 +1,7 @@
 """Tests for cog-owned background work and resource shutdown."""
 
 import asyncio
+import sys
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -235,7 +236,10 @@ class TestCogShutdown(unittest.IsolatedAsyncioTestCase):
             "stupidbot.features.voice.discord.collector_cog",
         }
         extensions = tuple(name for name in EXTENSIONS if name in selected)
+        # Extension loading replaces sys.modules entries and unloading removes
+        # them; restore the mapping so other tests keep their module refs.
         with (
+            patch.dict(sys.modules),
             patch.object(cog_loader, "EXTENSIONS", extensions),
             patch.object(config, "VOICE_PROBE_ENABLED", True),
             patch.object(
