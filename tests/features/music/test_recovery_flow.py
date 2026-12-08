@@ -7,7 +7,7 @@ import unittest
 from collections.abc import Mapping
 from time import monotonic
 from typing import Literal, override
-from unittest.mock import ANY, AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, call, patch
 
 import discord
 import mafic
@@ -18,6 +18,7 @@ from mafic.typings import JSONValue, TrackWithInfo
 from mafic.typings import Player as PlayerPayload
 from mafic.typings.incoming import TrackEndEvent as TrackEndPayload
 
+from stupidbot import settings
 from stupidbot.features.music.composition import create_music_components
 from stupidbot.features.music.playback.models import (
     PLAYBACK_USER_DATA_KEY,
@@ -653,6 +654,48 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(state.get_session(3))
         self.assertIsNone(self.session.recovery_deadline)
         self.assertIs(self._current_player(), self.original)
+
+    async def test_auto_leave_handles_restarted_timer_after_another_leave_fails(
+        self,
+    ) -> None:
+        service = self.components.service
+        state = self.components.state
+        guilds = {
+            guild_id: MagicMock(spec=discord.Guild, id=guild_id, voice_client=None)
+            for guild_id in (2, 3)
+        }
+        self.bot.get_guild.side_effect = {1: self.guild, **guilds}.get
+        expired_at = monotonic() - settings.MUSIC_AUTO_LEAVE_TIMEOUT - 1
+        for guild_id in guilds:
+            session = state.get_or_create_session(guild_id)
+            session.channel = MagicMock(spec=discord.VoiceChannel, members=[])
+            state.start_timer(guild_id, "empty")
+            state.empty_channel_timers[guild_id]["timestamp"] = expired_at
+
+        leaving, release = asyncio.Event(), asyncio.Event()
+        original_leave = service.leave
+
+        async def leave(guild: discord.Guild) -> None:
+            if guild.id == 2:
+                leaving.set()
+                await release.wait()
+                raise RuntimeError("One guild's leave failed")
+            await original_leave(guild)
+
+        with (
+            patch.object(service, "leave", side_effect=leave) as leave_call,
+            self.assertLogs("stupidbot.features.music.service", level="ERROR"),
+        ):
+            async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+                tasks.create_task(service.check_auto_leave())
+                await leaving.wait()
+                state.cancel_timer(3)
+                state.start_timer(3, "empty")
+                release.set()
+
+        self.assertEqual(leave_call.await_args_list, [call(guilds[2]), call(guilds[3])])
+        self.assertFalse(state.is_timer_active(3))
+        self.assertIsNone(state.get_session(3))
 
     async def _prepare_warm_outage(self) -> tuple[MusicRun, mafic.Track]:
         run = self.session.current

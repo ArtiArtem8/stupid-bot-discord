@@ -263,14 +263,15 @@ class MusicSession:
         """Settle an exact run once, before any successor launch."""
         if self.match_attempt(player, attempt.event_token) is not attempt:
             return
-        if reason is mafic.EndReason.FINISHED:
-            self.started(attempt)
-        self._settle(skipped=reason is not mafic.EndReason.FINISHED)
-        if reason is mafic.EndReason.FINISHED:
-            if self._repeat is RepeatMode.TRACK:
-                self._waiting.prepend(attempt.entry)
-            elif self._repeat is RepeatMode.QUEUE:
-                self._waiting.append(attempt.entry)
+        if reason is not mafic.EndReason.FINISHED:
+            self._settle(skipped=True)
+            return
+        self.started(attempt)
+        self._settle(skipped=False)
+        if self._repeat is RepeatMode.TRACK:
+            self._waiting.prepend(attempt.entry)
+        elif self._repeat is RepeatMode.QUEUE:
+            self._waiting.append(attempt.entry)
 
     def interrupt(
         self, player: MusicPlayer, *, rotate: bool = False

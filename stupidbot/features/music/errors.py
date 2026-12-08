@@ -38,8 +38,8 @@ EXPECTED_LAVALINK_IO_ERRORS = (
 )
 
 
-_CONFIRMED_LAUNCH_REFUSALS = frozenset({400, 401, 403, 405, 422})
 _TRACK_LAUNCH_REFUSALS = frozenset({400, 422})
+_CONFIRMED_LAUNCH_REFUSALS = _TRACK_LAUNCH_REFUSALS | {401, 403, 405}
 
 
 def launch_refused(exc: mafic.HTTPException) -> bool:

@@ -211,16 +211,10 @@ class ConnectionManager:
         player: MusicPlayer,
         *,
         timeout: float = 5.0,
-        expected_node: mafic.Node[discord.Client] | None = None,
     ) -> bool:
         """Wait within the remaining transition budget for transport readiness."""
         deadline = time.monotonic() + timeout
         while self.is_current_player(player):
-            if expected_node is not None and (
-                self.get_player_node(player) is not expected_node
-                or not self.is_transitioning(player)
-            ):
-                return False
             if self.is_player_usable(player) and bool(player.channel):
                 return True
             remaining = deadline - time.monotonic()
@@ -341,7 +335,7 @@ class ConnectionManager:
 
         guild_id = player.guild.id
         guild = self.bot.get_guild(guild_id)
-        node = self.get_player_node(player)
+        node = player.assigned_node
         return _PlayerStatus(
             is_music_player=True,
             player_stale=player.is_stale,
@@ -388,10 +382,6 @@ class ConnectionManager:
             status.node_in_pool,
             status.node_available,
         )
-
-    def get_player_node(self, player: MusicPlayer) -> mafic.Node[discord.Client] | None:
-        """Return the player's assigned node without selecting a fallback."""
-        return player.assigned_node
 
     async def invalidate_player(
         self,

@@ -67,7 +67,6 @@ class TestCoreMusicServiceAvailability(unittest.IsolatedAsyncioTestCase):
         self.connection.get_player = MagicMock(return_value=None)
         self.connection.is_known_unavailable = MagicMock(return_value=True)
         self.connection.is_player_usable = MagicMock(return_value=True)
-        self.connection.get_player_node = MagicMock(return_value=None)
         self.connection.detach_stale_voice_client = AsyncMock()
         self.connection.invalidate_player = AsyncMock()
         self.state = MagicMock()

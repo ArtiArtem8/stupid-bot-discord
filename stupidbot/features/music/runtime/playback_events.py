@@ -24,7 +24,6 @@ from stupidbot.features.music.playback.models import (
     PlaybackAttempt,
 )
 from stupidbot.features.music.playback.player import MusicPlayer
-from stupidbot.features.music.runtime.connection import ConnectionManager
 from stupidbot.features.music.runtime.recovery import SessionPlayback
 from stupidbot.features.music.runtime.session import MusicSession
 from stupidbot.features.music.runtime.state import StateManager
@@ -40,13 +39,11 @@ class PlaybackEventHandlers:
     def __init__(
         self,
         bot: commands.Bot,
-        connection_manager: ConnectionManager,
         state_manager: StateManager,
         ui_orchestrator: UIOrchestrator,
         playback: SessionPlayback,
     ) -> None:
         self.bot = bot
-        self.connection = connection_manager
         self.state = state_manager
         self.ui = ui_orchestrator
         self.playback = playback

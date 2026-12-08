@@ -23,7 +23,7 @@ class TestMusicComposition(unittest.TestCase):
         self.assertIs(components.service.ui, components.ui)
         self.assertIs(components.service.playback_events, components.playback_events)
         self.assertIs(components.service.voice_lifecycle, components.voice_lifecycle)
-        self.assertIs(components.playback_events.connection, components.connection)
+        self.assertIs(components.playback_events.playback, components.playback)
         self.assertIs(components.playback_events.state, components.state)
         self.assertIs(components.playback_events.ui, components.ui)
         self.assertIs(components.voice_lifecycle.connection, components.connection)
