@@ -57,6 +57,9 @@ class StupidBot(commands.Bot):
     Startup requires a prepared database. Cogs stop before the final uptime save,
     then database shutdown drains admitted transactions. Run migrations through
     the maintenance CLI. Do not use managers after close.
+
+    A confirmed uptime baseline owns the final checkpoint even when a later
+    startup stage failed; local preparation gates producers, not that save.
     """
 
     def __init__(
@@ -211,7 +214,11 @@ class StupidBot(commands.Bot):
                 await self._close_storage()
 
     async def _close_storage(self) -> None:
-        """Drain voice, save final uptime and close the database despite failures."""
+        """Drain voice, save the final uptime and close the database despite failures.
+
+        A confirmed uptime baseline alone makes the final checkpoint eligible, so
+        a failed or cancelled Voice stage never discards the elapsed period.
+        """
         try:
             try:
                 if self._voice_journal is not None:
@@ -221,9 +228,11 @@ class StupidBot(commands.Bot):
                     await self.voice_analytics.close()
                 finally:
                     async with self._prepare_lock:
-                        if self._prepared:
+                        if self.uptime_manager.restored:
                             uptime = await self.uptime_manager.save_state(final=True)
                             logger.info("Final saved uptime: %.0f seconds", uptime)
+                        else:
+                            logger.info("Final uptime skipped: no confirmed baseline")
         finally:
             await self._database.close()
 

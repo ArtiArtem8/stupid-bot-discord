@@ -17,6 +17,7 @@ from stupidbot.features.member_roles.member_roles_cog import ServerMonitorCog
 from stupidbot.features.member_roles.restoration import ServerMonitoringManager
 from stupidbot.features.music.discord.music_cog import MusicCog
 from stupidbot.features.preferences.repository import PreferencesRepository
+from stupidbot.features.voice.discord.collector_cog import VoiceCollectorCog
 from stupidbot.features.voice.discord.profile_cog import VoiceProfileCog
 from stupidbot.features.wolfram.client import WolframClient, WolframResult
 from stupidbot.features.wolfram.wolfram_cog import WolframCog
@@ -219,6 +220,57 @@ class TestCogShutdown(unittest.IsolatedAsyncioTestCase):
             cleanup.assert_awaited_once()
         self.assertTrue(cog.components.connection._closing)
         self.assertTrue(cog.components.controllers._closing)
+
+    async def test_shutdown_stops_music_before_voice_drain_and_final_uptime(
+        self,
+    ) -> None:
+        path, _ = await temporary_database(self)
+        bot = StupidBot(database_path=path)
+        self.addAsyncCleanup(bot.close)
+        await bot.restore_state()
+        music = MusicCog(bot, bot.volume_repository)
+        collector = VoiceCollectorCog(bot, journal=bot.create_voice_journal())
+        events: list[str] = []
+        cleanup_playback = music.components.playback_events.cleanup
+        close_journal = collector.journal.close
+        save_uptime = bot.uptime_manager.save_state
+        close_database = bot._database.close
+
+        async def stop_music() -> None:
+            await cleanup_playback()
+            events.append("music")
+
+        async def drain_voice() -> None:
+            events.append("voice")
+            await close_journal()
+
+        async def save_final(*, final: bool = False) -> float:
+            seconds = await save_uptime(final=final)
+            events.append("uptime")
+            return seconds
+
+        async def close_storage() -> None:
+            events.append("database")
+            await close_database()
+
+        nodes: dict[str, mafic.Node[commands.Bot]] = {}
+        with (
+            patch.object(mafic.NodePool, "_nodes", nodes),
+            patch.object(
+                bot, "wait_until_ready", new=AsyncMock(side_effect=asyncio.Event().wait)
+            ),
+            patch.object(music.components.playback_events, "cleanup", new=stop_music),
+            patch.object(collector.journal, "close", new=drain_voice),
+            patch.object(bot.uptime_manager, "save_state", side_effect=save_final),
+            patch.object(bot._database, "close", new=close_storage),
+        ):
+            await bot.add_cog(music)
+            await bot.add_cog(collector)
+            await bot.close()
+        # Storage re-joins the collector's closed journal, so its marker repeats.
+        self.assertEqual(
+            list(dict.fromkeys(events)), ["music", "voice", "uptime", "database"]
+        )
 
     async def _assert_shutdown_drains(
         self,

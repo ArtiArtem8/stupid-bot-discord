@@ -133,6 +133,70 @@ class TestUptimeShutdown(unittest.IsolatedAsyncioTestCase):
                     origin, "shutdown" if failing_step == "voice" else "startup"
                 )
 
+    async def test_failed_voice_startup_keeps_the_confirmed_uptime_baseline(
+        self,
+    ) -> None:
+        path, reader = await temporary_database(self)
+        bot = StupidBot(database_path=path, cog_loader=MagicMock(spec=CogLoader))
+
+        async def fail() -> None:
+            raise RuntimeError("voice restore failed")
+
+        with patch.object(bot.voice_analytics, "start", new=fail):
+            with self.assertRaisesRegex(RuntimeError, "voice restore failed"):
+                await bot.restore_state()
+        self.assertEqual(bot.voice_analytics.status, "unavailable")
+        self.assertTrue(bot.uptime_manager.restored)
+        await bot.close()
+        async with reader.transaction() as connection:
+            origin = await connection.scalar(select(runtime_checkpoint.c.origin))
+        self.assertEqual(origin, "shutdown")
+
+    async def test_cancelled_voice_startup_keeps_the_confirmed_uptime_baseline(
+        self,
+    ) -> None:
+        path, reader = await temporary_database(self)
+        bot = StupidBot(database_path=path, cog_loader=MagicMock(spec=CogLoader))
+        entered = asyncio.Event()
+
+        async def blocked() -> None:
+            entered.set()
+            await asyncio.Event().wait()
+
+        with patch.object(bot.voice_analytics, "start", new=blocked):
+            restoring = asyncio.create_task(bot.restore_state())
+            await asyncio.wait_for(entered.wait(), 2)
+            restoring.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await restoring
+        self.assertTrue(bot.uptime_manager.restored)
+        await bot.close()
+        async with reader.transaction() as connection:
+            origin = await connection.scalar(select(runtime_checkpoint.c.origin))
+        self.assertEqual(origin, "shutdown")
+
+    async def test_startup_failure_before_the_uptime_commit_skips_the_final_save(
+        self,
+    ) -> None:
+        path, reader = await temporary_database(self)
+        bot = StupidBot(database_path=path, cog_loader=MagicMock(spec=CogLoader))
+
+        async def fail() -> None:
+            raise RuntimeError("birthday recovery failed")
+
+        with patch.object(bot.birthday_repository, "recover_deliveries", new=fail):
+            with self.assertRaisesRegex(RuntimeError, "birthday recovery failed"):
+                await bot.restore_state()
+        self.assertFalse(bot.uptime_manager.restored)
+        save = AsyncMock()
+        with patch.object(bot.uptime_manager, "save_state", new=save):
+            await bot.close()
+        save.assert_not_awaited()
+        async with reader.transaction() as connection:
+            self.assertIsNone(
+                await connection.scalar(select(runtime_checkpoint.c.origin))
+            )
+
     async def test_close_waits_for_admitted_operation_and_saves_final_checkpoint(
         self,
     ) -> None:

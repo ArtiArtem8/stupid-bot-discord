@@ -13,7 +13,8 @@ class UptimeManager:
 
     The repository archives periods on reset. Saves serialize with restoration
     so an older sampled checkpoint cannot overwrite a newer one. Persistence
-    failures propagate; shutdown must save before closing the database.
+    failures propagate; shutdown must save before closing the database, and
+    only a confirmed baseline makes that final save eligible.
     """
 
     def __init__(self, repository: UptimeRepository) -> None:
@@ -24,6 +25,15 @@ class UptimeManager:
         self._restored_us = 0
         self._monotonic_origin_ns = 0
         self._lock = asyncio.Lock()
+
+    @property
+    def restored(self) -> bool:
+        """Return whether this process holds a confirmed durable baseline.
+
+        A later startup stage may still fail; the baseline alone decides whether
+        shutdown owns a final checkpoint.
+        """
+        return self._checkpoint is not None
 
     @property
     def checkpoint_microseconds(self) -> int | None:
