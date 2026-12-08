@@ -5,7 +5,7 @@ import datetime as wall_clock
 from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime, tzinfo
-from typing import Self, override
+from typing import Self, cast, override
 from unittest.mock import patch
 
 
@@ -33,7 +33,7 @@ def simulated_time() -> Generator[LoopClock]:
         @classmethod
         @override
         def now(cls, tz: tzinfo | None = None) -> Self:
-            return cls.fromtimestamp(wall_start + clock.elapsed, tz)
+            return cast(Self, cls.fromtimestamp(wall_start + clock.elapsed, tz))
 
     with (
         patch.object(wall_clock, "datetime", Clock),
