@@ -33,9 +33,10 @@ from stupidbot.features.voice.facts import (
     VoiceObservation,
     VoiceSnapshot,
     VoiceStateSnapshot,
+    has_clock_discontinuity,
     require_aware,
 )
-from stupidbot.features.voice.journal import Submission, VoiceJournal
+from stupidbot.features.voice.journal import VoiceJournal
 
 if TYPE_CHECKING:
     from stupidbot.app.bot import StupidBot
@@ -249,17 +250,10 @@ class VoiceCollectorCog(commands.Cog):
         if self._last_tick is not None:
             previous_at, previous_monotonic = self._last_tick
             elapsed = monotonic - previous_monotonic
-            wall = (moment - previous_at).total_seconds()
-            if (
-                elapsed
-                > max(
-                    config.VOICE_PROBE_MONOTONIC_JUMP_SECONDS,
-                    config.VOICE_PROBE_HEARTBEAT_SECONDS * 2,
-                )
-                or elapsed < 0
-                or wall < 0
-                or abs(wall - elapsed) > 5
-            ):
+            if elapsed > max(
+                config.VOICE_PROBE_MONOTONIC_JUMP_SECONDS,
+                config.VOICE_PROBE_HEARTBEAT_SECONDS * 2,
+            ) or has_clock_discontinuity(previous_at, moment, elapsed):
                 self._record(
                     ObservationGap(
                         min(previous_at, moment),
@@ -309,12 +303,12 @@ class VoiceCollectorCog(commands.Cog):
         guild_id: int | None = None,
         *,
         sample: tuple[datetime, float] | None = None,
-    ) -> Submission:
+    ) -> None:
         moment, monotonic = (
             sample if sample is not None else (self._now(), self._monotonic())
         )
         self._sequence += 1
-        return self.journal.submit(
+        self.journal.submit(
             VoiceJournalRecord(
                 self._sequence,
                 self._boot_id,

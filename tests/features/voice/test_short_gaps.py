@@ -132,6 +132,10 @@ class TestShortGaps(unittest.TestCase):
                 record(90, VoiceLifecycle(), guild=None, boot="two", sequence=1),
                 replace(anchor, boot_id="two"),
             ),
+            "restart without an opening record": (
+                opening,
+                replace(anchor, boot_id="two"),
+            ),
             "known writer loss": (opening, writer_loss, replace(anchor, sequence=13)),
             "replayed update": (
                 opening,

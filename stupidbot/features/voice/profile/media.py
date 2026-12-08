@@ -27,7 +27,6 @@ from stupidbot.features.voice.profile.rendering.design import profile_labels
 from stupidbot.features.voice.profile.rendering.detail_renderer import (
     DetailCardRenderer,
 )
-from stupidbot.features.voice.profile.rendering.raster import NativeRasterizer
 from stupidbot.features.voice.profile.rendering.svg_renderer import (
     CardIdentity,
     PreparedCard,
@@ -149,7 +148,6 @@ class ProfileMediaRenderer:
     def __init__(self, *, svg: SvgProfileRenderer | None = None) -> None:
         self.svg = svg
         self.details: DetailCardRenderer | None = None
-        self._raster: NativeRasterizer | None = None
         self._lane = asyncio.Lock()
         self._tasks: set[asyncio.Task[ProfileMedia]] = set()
         self._cache = _MediaCache()
@@ -227,8 +225,7 @@ class ProfileMediaRenderer:
         if self._closed:
             raise RuntimeError("Profile renderer is closed")
         if self.svg is None:
-            self._raster = NativeRasterizer()
-            self.svg = SvgProfileRenderer(raster=self._raster)
+            self.svg = SvgProfileRenderer()
         try:
             self.svg.raster.start()
             self.details = DetailCardRenderer(self.svg.raster, reuse=self._detail_png)
@@ -236,8 +233,6 @@ class ProfileMediaRenderer:
             return self._revision
         except Exception:
             self.svg.close()
-            if self._raster is not None:
-                self._raster.close()
             raise
 
     async def astart(self) -> str:
@@ -322,8 +317,6 @@ class ProfileMediaRenderer:
         self._cache.clear()
         if self.svg is not None:
             await asyncio.to_thread(self.svg.close)
-        if self._raster is not None:
-            await asyncio.to_thread(self._raster.close)
 
 
 def _image_digest(data: bytes | None) -> bytes | None:
