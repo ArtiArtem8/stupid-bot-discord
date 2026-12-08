@@ -66,6 +66,7 @@ class MusicRun:
     started_at: datetime | None = None
     position: int | None = None
     paused: bool = False
+    launch_refusals: int = 0
 
     def capture_playback(self, player: MusicPlayer) -> None:
         """Remember same-attempt playback for reconstruction after detaching."""
@@ -230,15 +231,20 @@ class MusicSession:
         attempt = player.current_attempt
         return attempt if attempt is not None and attempt.event_token == token else None
 
-    def discard_unlaunched(self, player: MusicPlayer, attempt: PlaybackAttempt) -> None:
+    def discard_unlaunched(
+        self, player: MusicPlayer, attempt: PlaybackAttempt, *, refused: bool = False
+    ) -> None:
         """Retire a refused wire token while keeping its logical run for recovery."""
         if self.player is player and player.current_attempt is attempt:
             player.current_attempt = None
             player.warm_start = None
+            if refused and self.current is not None:
+                self.current.launch_refusals += 1
 
     def started(self, attempt: PlaybackAttempt) -> None:
         run = self.current
         if run is not None and self.player and self.player.current_attempt is attempt:
+            run.launch_refusals = 0
             if run.started_at is None:
                 run.started_at = utcnow()
 

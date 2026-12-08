@@ -25,6 +25,7 @@ from stupidbot.features.music.playback.player import MusicPlayer, music_player_f
 from stupidbot.features.music.results import (
     MUSIC_SERVICE_UNAVAILABLE_MESSAGE,
     VoiceCheckResult,
+    VoiceJoinResult,
 )
 from stupidbot.features.music.runtime import connection as connection_module
 from stupidbot.features.music.runtime.connection import (
@@ -1940,17 +1941,24 @@ class TestNodeLifecycleRecovery(unittest.IsolatedAsyncioTestCase):
                 if not request.done():
                     await request
 
-    async def test_unknown_delete_survives_local_disconnect_and_blocks_same_slot(
-        self,
-    ) -> None:
+    async def test_unknown_delete_allows_same_slot_after_local_disconnect(self) -> None:
         entered, release = asyncio.Event(), asyncio.Event()
+        seen: list[tuple[str, str]] = []
 
         async def delete(_request: web.Request) -> web.Response:
             entered.set()
             await release.wait()
             return web.Response(status=204)
 
-        port = await self._start_server(close_first=False, delete_player=delete)
+        async def update(request: web.Request) -> web.Response:
+            seen.append(
+                (request.match_info["session_id"], request.match_info["guild_id"])
+            )
+            return web.json_response({})
+
+        port = await self._start_server(
+            close_first=False, delete_player=delete, patch_player=update
+        )
         async with self._lavalink_config(port):
             with patch.object(config, "LAVALINK_HTTP_TIMEOUT", 0.3):
                 await self.manager.initialize()
@@ -1959,82 +1967,29 @@ class TestNodeLifecycleRecovery(unittest.IsolatedAsyncioTestCase):
             leaving = asyncio.create_task(player.disconnect(force=True))
             try:
                 await asyncio.wait_for(entered.wait(), 2)
+                await node.update(guild_id=456, volume=40)
                 await asyncio.wait_for(asyncio.shield(leaving), 2)
-                # Mafic completes local teardown despite the unanswered DELETE.
-                channel = player.channel
                 self.assertIsNone(node.get_player(123))
-                self.assertTrue(self.manager.slot_uncertain(123, "s2"))
-                self.assertFalse(self.manager.slot_uncertain(456, "s2"))
-                with patch.object(
-                    self.manager, "_connect_new_player", new=AsyncMock()
-                ) as join:
-                    self.assertIsInstance(channel, discord.VoiceChannel)
-                    if not isinstance(channel, discord.VoiceChannel):
-                        self.fail("Fixture must use a voice channel")
-                    with patch.object(player.guild, "voice_client", None):
-                        result, _ = await self.manager.join(player.guild, channel)
-                    self.assertIs(result, VoiceCheckResult.RECOVERING)
-                    join.assert_not_awaited()
+                channel = player.channel
+                if not isinstance(channel, discord.VoiceChannel):
+                    self.fail("Fixture must use a voice channel")
+
+                async def connect(_channel: discord.VoiceChannel) -> VoiceJoinResult:
+                    await node.update(guild_id=123, volume=50)
+                    return VoiceCheckResult.SUCCESS, None
+
+                with (
+                    patch.object(
+                        self.manager, "_connect_new_player", side_effect=connect
+                    ),
+                    patch.object(player.guild, "voice_client", None),
+                ):
+                    result, _ = await self.manager.join(player.guild, channel)
+                self.assertIs(result, VoiceCheckResult.SUCCESS)
+                self.assertEqual(seen, [("s2", "456"), ("s2", "123")])
             finally:
                 release.set()
                 await leaving
-
-    async def test_patch_refusal_allows_retry_and_unknown_status_blocks_it(
-        self,
-    ) -> None:
-        statuses = iter((400, 429))
-        observed: list[int] = []
-
-        async def patch_player(_request: web.Request) -> web.Response:
-            status = next(statuses, 200)
-            observed.append(status)
-            return web.Response(status=status)
-
-        port = await self._start_server(close_first=False, patch_player=patch_player)
-        async with self._lavalink_config(port):
-            await self.manager.initialize()
-            node = self.manager.pool.label_to_node["MAIN"]
-            with self.assertRaises(mafic.HTTPBadRequest):
-                await node.update(guild_id=123, volume=37)
-            self.assertFalse(self.manager.slot_uncertain(123, "s2"))
-            with self.assertRaises(mafic.HTTPException) as failure:
-                await node.update(guild_id=123, volume=40)
-            self.assertEqual(failure.exception.status, 429)
-            self.assertTrue(self.manager.slot_uncertain(123, "s2"))
-            with self.assertRaises(mafic.errors.RequestNotSent):
-                await node.update(guild_id=123, volume=50)
-            self.assertEqual(observed, [400, 429])
-
-    async def test_unknown_patch_blocks_only_its_guild_and_remote_session(self) -> None:
-        entered, release = asyncio.Event(), asyncio.Event()
-        seen: list[tuple[str, str]] = []
-
-        async def patch_player(request: web.Request) -> web.Response:
-            slot = request.match_info["session_id"], request.match_info["guild_id"]
-            seen.append(slot)
-            if slot == ("s2", "123"):
-                entered.set()
-                await release.wait()
-            return web.json_response({})
-
-        port = await self._start_server(close_first=False, patch_player=patch_player)
-        async with self._lavalink_config(port):
-            await self.manager.initialize()
-            node = self.manager.pool.label_to_node["MAIN"]
-            launch = asyncio.create_task(node.update(guild_id=123, volume=37))
-            try:
-                await asyncio.wait_for(entered.wait(), 2)
-                launch.cancel()
-                with self.assertRaises(asyncio.CancelledError):
-                    await launch
-                with self.assertRaises(mafic.errors.RequestNotSent):
-                    await node.update(guild_id=123, volume=40)
-                await node.update(guild_id=456, volume=40)
-                node._session_id = "fresh"
-                await node.update(guild_id=123, volume=40)
-                self.assertEqual(seen, [("s2", "123"), ("s2", "456"), ("fresh", "123")])
-            finally:
-                release.set()
 
     async def test_removal_cancels_reconnect_sync_teardown(self) -> None:
         voice_started, voice_release = asyncio.Event(), asyncio.Event()

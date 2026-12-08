@@ -8,7 +8,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
 from functools import partial
-from types import SimpleNamespace
 from typing import TypeGuard
 from weakref import WeakSet
 
@@ -17,12 +16,10 @@ import discord
 import mafic
 from discord.ext import commands
 from discord.utils import maybe_coroutine
-from mafic.errors import RequestNotSent
 
 from stupidbot import settings as config
 from stupidbot.features.music.errors import (
     EXPECTED_LAVALINK_IO_ERRORS,
-    PLAYER_WRITE_REFUSALS,
     NodeNotConnectedError,
 )
 from stupidbot.features.music.playback.player import MusicPlayer, music_player_factory
@@ -191,86 +188,12 @@ class ConnectionManager:
         self._join_locks: dict[int, asyncio.Lock] = {}
         self._voice_transitions: dict[int, tuple[MusicPlayer, object]] = {}
         self._http: aiohttp.ClientSession | None = None
-        self._pending_writes: dict[tuple[str, int], int] = {}
-        self._uncertain_slots: set[tuple[str, int]] = set()
         self._closing = False
         self._connection_drain_task: asyncio.Task[None] | None = None
 
     def _open_http(self) -> aiohttp.ClientSession:
-        # Mafic owns teardown but deliberately absorbs uncertain DELETE results.
-        # Observe wire outcomes through the supplied aiohttp session.
-        trace = aiohttp.TraceConfig()
-        trace.on_request_start.append(self._write_started)
-        trace.on_request_end.append(self._write_response)
-        trace.on_request_exception.append(self._write_failed)
         return aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=config.LAVALINK_HTTP_TIMEOUT),
-            trace_configs=[trace],
-        )
-
-    async def _write_started(
-        self,
-        _http: aiohttp.ClientSession,
-        context: SimpleNamespace,
-        request: aiohttp.TraceRequestStartParams,
-    ) -> None:
-        parts = request.url.parts
-        if request.method not in ("PATCH", "DELETE") or parts[-4:-3] != ("sessions",):
-            return
-        if parts[-2] != "players" or not parts[-1].isdigit():
-            return
-        slot = (parts[-3], int(parts[-1]))
-        if request.method == "PATCH" and slot in self._uncertain_slots:
-            raise RequestNotSent("Unresolved write to this Lavalink player slot")
-        self._pending_writes[slot] = self._pending_writes.get(slot, 0) + 1
-        context.music_slot = slot
-
-    async def _write_response(
-        self,
-        _http: aiohttp.ClientSession,
-        context: SimpleNamespace,
-        request: aiohttp.TraceRequestEndParams,
-    ) -> None:
-        status = request.response.status
-        self._finish_write(
-            context,
-            uncertain=not (200 <= status < 300 or status in PLAYER_WRITE_REFUSALS),
-        )
-
-    async def _write_failed(
-        self,
-        _http: aiohttp.ClientSession,
-        context: SimpleNamespace,
-        _request: aiohttp.TraceRequestExceptionParams,
-    ) -> None:
-        self._finish_write(context, uncertain=True)
-
-    def _finish_write(self, context: SimpleNamespace, *, uncertain: bool) -> None:
-        slot: tuple[str, int] | None = getattr(context, "music_slot", None)
-        if slot is None:
-            return
-        if uncertain:
-            self._uncertain_slots.add(slot)
-        remaining = self._pending_writes[slot] - 1
-        if remaining:
-            self._pending_writes[slot] = remaining
-        else:
-            del self._pending_writes[slot]
-
-    def slot_uncertain(self, guild_id: int, session_id: str | None) -> bool:
-        return (
-            session_id is not None and (session_id, guild_id) in self._uncertain_slots
-        )
-
-    def waiting_on_slot(self, guild_id: int) -> bool:
-        """Check registered ready slots before reusing a guild's remote player."""
-        return any(self._slot_busy(guild_id, node) for node in self.pool.nodes)
-
-    def _slot_busy(self, guild_id: int, node: mafic.Node[discord.Client]) -> bool:
-        session_id = node.session_id
-        return session_id is not None and (
-            self.slot_uncertain(guild_id, session_id)
-            or (session_id, guild_id) in self._pending_writes
         )
 
     async def drain_join(self, guild_id: int) -> None:
@@ -427,11 +350,7 @@ class ConnectionManager:
                 guild is not None and guild.voice_client is player
             ),
             player_connected=player.connected,
-            node_assigned=(
-                node is not None
-                and node.get_player(guild_id) is player
-                and not self.slot_uncertain(guild_id, node.session_id)
-            ),
+            node_assigned=(node is not None and node.get_player(guild_id) is player),
             node_label=node.label if node is not None else None,
             node_in_pool=node is not None and node in self.pool.nodes,
             node_available=node.available if node is not None else None,
@@ -847,8 +766,6 @@ class ConnectionManager:
                     self._last_connect_error,
                 )
                 return VoiceCheckResult.MUSIC_SERVICE_UNAVAILABLE, None
-            if self.waiting_on_slot(guild.id):
-                return VoiceCheckResult.RECOVERING, None
             return await self._connect_new_player(channel)
 
         except TimeoutError:
@@ -879,8 +796,6 @@ class ConnectionManager:
             if not self.has_ready_node():
                 return VoiceCheckResult.MUSIC_SERVICE_UNAVAILABLE, None
             await self._detach_unusable_player(guild, voice_client)
-            if self.waiting_on_slot(guild.id):
-                return VoiceCheckResult.RECOVERING, None
             voice_client = guild.voice_client
             if voice_client or not await self.ensure_available():
                 return VoiceCheckResult.MUSIC_SERVICE_UNAVAILABLE, None

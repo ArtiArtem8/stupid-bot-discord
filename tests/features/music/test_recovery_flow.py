@@ -12,6 +12,7 @@ from unittest.mock import ANY, AsyncMock, MagicMock, patch
 import discord
 import mafic
 from discord.ext import commands
+from discord.utils import MISSING
 from mafic.errors import RequestNotSent
 from mafic.typings import JSONValue, TrackWithInfo
 from mafic.typings import Player as PlayerPayload
@@ -167,7 +168,7 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
     async def _update_player(
         self,
         *,
-        track: object = None,
+        track: object = MISSING,
         user_data: Mapping[str, JSONValue] | None = None,
         volume: int | None = None,
         position: int | None = None,
@@ -175,19 +176,11 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         **_kwargs: object,
     ) -> PlayerPayload:
         if isinstance(track, mafic.Track):
-            self.launches.append((track.identifier, position, pause))
-            self.playback_requested.set()
-            try:
-                await self.release_playback.wait()
-            except asyncio.CancelledError:
-                self.playback_cancelled.set()
-                await self.release_playback.wait()
-                raise
-            if self.launch_error is not None:
-                raise self.launch_error
-            self.remote["track"] = track_payload(track, user_data or {})
+            await self._receive_launch(track, user_data, position, pause)
         elif (error := self.control_errors.get((position, pause))) is not None:
             raise error
+        elif track is None:
+            self.remote["track"] = None
         if volume is not None:
             self.remote["volume"] = volume
         if position is not None:
@@ -195,6 +188,25 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         if pause is not None:
             self.remote["paused"] = pause
         return copy.deepcopy(self.remote)
+
+    async def _receive_launch(
+        self,
+        track: mafic.Track,
+        user_data: Mapping[str, JSONValue] | None,
+        position: int | None,
+        pause: bool | None,
+    ) -> None:
+        self.launches.append((track.identifier, position, pause))
+        self.playback_requested.set()
+        try:
+            await self.release_playback.wait()
+        except asyncio.CancelledError:
+            self.playback_cancelled.set()
+            await self.release_playback.wait()
+            raise
+        if self.launch_error is not None:
+            raise self.launch_error
+        self.remote["track"] = track_payload(track, user_data or {})
 
     def _current_player(self) -> MusicPlayer:
         player = self.components.connection.get_player(1)
@@ -444,6 +456,135 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.session.snapshot(), accepted)
         self.assertIs(self._attempt(self.original).entry, accepted.current)
         self.assertIsNone(self.session.recovery_deadline)
+
+    async def test_failed_stop_retires_controls_and_recovery_stops_old_audio(
+        self,
+    ) -> None:
+        service = self.components.service
+        attempt = self._attempt(self.original)
+        self.control_errors[None, None] = TimeoutError()
+        self.assertFalse((await service.stop(1)).is_success)
+
+        self.assertNotIn(1, self.components.controllers.controllers)
+        self.assertIsNone(self.session.snapshot().current)
+        self.assertEqual(self.session.snapshot().queue, ())
+        self.assertFalse(await self.original.seek_attempt(attempt, 1000))
+        self.assertIsNotNone(self.remote["track"])
+
+        self.control_errors.clear()
+        await service.check_auto_leave()
+        self.assertIsNone(self.remote["track"])
+        self.assertIsNone(self.session.recovery_deadline)
+        self.assertEqual(len(self.launches), 1)
+
+    async def test_successor_controls_open_while_old_message_deletion_waits(
+        self,
+    ) -> None:
+        entered, release = asyncio.Event(), asyncio.Event()
+        controllers = self.components.controllers
+
+        async def delete(_channel_id: int, _message_id: int) -> None:
+            entered.set()
+            await release.wait()
+
+        with patch.object(controllers, "_safe_delete_message", side_effect=delete):
+            skipping = asyncio.create_task(self.components.service.skip(1))
+            try:
+                await asyncio.wait_for(entered.wait(), 2)
+                successor = self._attempt(self.original)
+                await asyncio.wait_for(
+                    self.components.playback_events._on_track_start(
+                        MagicMock(player=self.original, track=self.original.current)
+                    ),
+                    2,
+                )
+                self.assertIs(controllers.controllers[1].attempt, successor)
+            finally:
+                release.set()
+                result = await skipping
+        self.assertTrue(result.is_success)
+        self.assertIs(controllers.controllers[1].attempt, successor)
+
+    async def test_skip_refusal_retires_old_controls_and_retries_current(self) -> None:
+        service = self.components.service
+        attempt = self._attempt(self.original)
+        next_entry, last = self.session.snapshot().queue
+        self.launch_error = mafic.HTTPBadRequest("launch rejected")
+        self.assertFalse((await service.skip(1, expected=attempt)).is_success)
+
+        self.assertNotIn(1, self.components.controllers.controllers)
+        self.assertIsNone(self.remote["track"])
+        self.assertIs(self.session.snapshot().current, next_entry)
+        self.assertEqual(self.session.snapshot().queue, (last,))
+        self.assertEqual([item.skipped for item in self.session.tracks], [True])
+
+        self.launch_error = None
+        await service.check_auto_leave()
+        self.assertIs(self._attempt(self.original).entry, next_entry)
+        self.assertIsNone(self.session.recovery_deadline)
+
+    async def test_rotate_timeout_rebuilds_without_undoing_rotation(self) -> None:
+        service = self.components.service
+        old = self._attempt(self.original)
+        next_entry, last = self.session.snapshot().queue
+        self.launch_error = TimeoutError()
+        self.assertFalse((await service.rotate(1)).is_success)
+        self.assertNotIn(1, self.components.controllers.controllers)
+        snapshot = self.session.snapshot()
+        self.assertIs(snapshot.current, next_entry)
+        self.assertEqual(snapshot.queue, (last, old.entry))
+
+        self.launch_error = None
+        await service.check_auto_leave()
+        player = self._current_player()
+        self.assertIsNot(player, self.original)
+        self.assertIs(self._attempt(player).entry, next_entry)
+        self.assertEqual(self.session.snapshot(), snapshot)
+        self.assertIsNone(self.session.recovery_deadline)
+
+    async def test_repeated_launch_refusal_keeps_queue_until_expiry(self) -> None:
+        service = self.components.service
+        self.launch_error = mafic.HTTPBadRequest("invalid launch")
+        self.assertFalse((await service.skip(1)).is_success)
+        snapshot = self.session.snapshot()
+        await service.check_auto_leave()
+        await service.check_auto_leave()
+        self.assertEqual(len(self.launches), 3)
+        self.assertEqual(self.session.snapshot(), snapshot)
+
+        self.session.recovery_deadline = monotonic() - 1
+        await service.check_auto_leave()
+        self.launch_error = None
+        self.assertTrue(
+            (await service.play(self.guild, self.channel, "lookup", 42, 20)).is_success
+        )
+        self.assertIsNot(self._session(), self.session)
+
+    async def test_failed_expiry_allows_other_expiry_and_recovery(self) -> None:
+        service = self.components.service
+        state = self.components.state
+        failed = state.get_or_create_session(2)
+        expired = state.get_or_create_session(3)
+        for session in (failed, expired):
+            session.recovery_deadline = monotonic() - 1
+        await self._outage()
+        self.node._available = True
+        self.bot.get_guild.side_effect = {1: self.guild}.get
+
+        original_end = service.end_session
+
+        async def end(guild_id: int) -> None:
+            if guild_id == 2:
+                raise RuntimeError("One guild's cleanup failed")
+            await original_end(guild_id)
+
+        with patch.object(service, "end_session", side_effect=end):
+            await service.check_auto_leave()
+
+        self.assertIs(state.get_session(2), failed)
+        self.assertIsNone(state.get_session(3))
+        self.assertIsNone(self.session.recovery_deadline)
+        self.assertIs(self._current_player(), self.original)
 
     async def test_warm_recovery_retries_controls_without_relaunching(self) -> None:
         run = self.session.current
@@ -777,24 +918,49 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.components.state.get_session(1))
         self.assertIsNone(self.guild.voice_client)
 
-    async def test_ready_remote_idle_waits_for_buffered_finished(self) -> None:
+    async def test_ready_rebuilds_mismatched_run_and_ignores_late_end(self) -> None:
         attempt = self._attempt(self.original)
+        snapshot = self.session.snapshot()
         await self._outage()
         self.remote["track"] = None
         await self._ready()
 
-        self.assertIsNotNone(self.session.recovery_deadline)
-        self.assertIs(self.session.player, self.original)
-        self.assertEqual(len(self.launches), 1)
-        self.destroy.assert_not_awaited()
+        player = self._current_player()
+        self.assertIsNot(player, self.original)
+        self.assertIsNone(self.session.recovery_deadline)
+        self.assertEqual(self.session.snapshot(), snapshot)
+        replacement = self._attempt(player)
+        self.assertNotEqual(replacement.event_token, attempt.event_token)
 
         await self.components.playback_events._on_track_end(
             self._end_event(self.original, attempt)
         )
+        self.assertIs(player.current_attempt, replacement)
+        self.assertEqual(self.session.snapshot(), snapshot)
+        self.assertEqual(self.session.tracks, [])
+        self.assertEqual(self.channel.connect.await_count, 2)
+
+    async def test_voice_close_4006_recovers_missing_player(self) -> None:
+        snapshot = self.session.snapshot()
+        with patch.object(
+            mafic.Node, "fetch_player", side_effect=mafic.HTTPNotFound("missing")
+        ):
+            await self.components.voice_lifecycle._on_websocket_closed(
+                mafic.WebSocketClosedEvent(
+                    player=self.original,
+                    payload={
+                        "op": "event",
+                        "type": "WebSocketClosedEvent",
+                        "guildId": "1",
+                        "code": 4006,
+                        "reason": "Session no longer valid",
+                        "byRemote": True,
+                    },
+                )
+            )
+        self.assertIsNot(self._current_player(), self.original)
+        self.assertEqual(self.session.snapshot(), snapshot)
         self.assertIsNone(self.session.recovery_deadline)
-        self.assertEqual(self._attempt(self.original).entry.track.identifier, "next")
-        self.assertEqual([x.title for x in self.session.tracks], ["Track current"])
-        self.channel.connect.assert_awaited_once()
 
     async def test_gateway_kick_during_node_outage_ends_session(self) -> None:
         await self._outage()

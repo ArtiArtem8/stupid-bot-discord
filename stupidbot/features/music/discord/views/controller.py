@@ -260,7 +260,7 @@ class TrackControllerManager(ControllerManagerProtocol):
         session = self.state.get_session(player.guild.id)
         if session is None:
             return False
-        ended, _ = await self.playback.advance(session, player, expected=expected)
+        ended, _ = await self.playback.advance(session, player, self, expected=expected)
         return ended is expected
 
     def _owns_attempt(self, player: MusicPlayer, attempt: PlaybackAttempt) -> bool:
@@ -324,36 +324,45 @@ class TrackControllerManager(ControllerManagerProtocol):
                 )
                 return
 
-            await self._cleanup_existing(guild_id, reason)
+            message_info = await self._close_existing(guild_id, reason)
+        if message_info is not None:
+            await self._delete_controller_message(*message_info)
 
     async def _cleanup_existing(
         self, guild_id: int, reason: ControllerDestroyReason
     ) -> None:
-        """Clean up controller resources while the guild lock is held."""
+        message_info = await self._close_existing(guild_id, reason)
+        if message_info is not None:
+            await self._delete_controller_message(*message_info)
+
+    async def _close_existing(
+        self, guild_id: int, reason: ControllerDestroyReason
+    ) -> tuple[int, int] | None:
         logger.debug(
             "Manager: Destroying controller for guild %s (reason=%s)",
             guild_id,
             reason.value,
         )
         controller = self.controllers.pop(guild_id, None)
+        message_info = self._active_messages.pop(guild_id, None)
         if controller:
             try:
                 await controller.close()
             except Exception:
                 logger.exception("Error stopping controller")
+        return message_info
 
-        message_info = self._active_messages.pop(guild_id, None)
-        if message_info:
-            logger.debug("Manager: Cleaning up message for guild %s", guild_id)
-            chan_id, msg_id = message_info
-            try:
-                await self._safe_delete_message(chan_id, msg_id)
-            except Exception:
-                logger.exception(
-                    "Failed to delete controller message %s in channel %s",
-                    msg_id,
-                    chan_id,
-                )
+    async def _delete_controller_message(
+        self, channel_id: int, message_id: int
+    ) -> None:
+        try:
+            await self._safe_delete_message(channel_id, message_id)
+        except Exception:
+            logger.exception(
+                "Failed to delete controller message %s in channel %s",
+                message_id,
+                channel_id,
+            )
 
 
 type ButtonCallback = Callable[

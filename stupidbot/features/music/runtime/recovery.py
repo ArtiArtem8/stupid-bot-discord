@@ -7,14 +7,18 @@ import logging
 
 import mafic
 from discord.ext import commands
+from mafic.errors import RequestNotSent
 from mafic.typings import Player as PlayerPayload
 
-from stupidbot.features.music.contracts import ControllerDestroyReason
+from stupidbot.features.music.contracts import (
+    ControllerDestroyReason,
+    ControllerManagerProtocol,
+)
 from stupidbot.features.music.discord.controller_delivery import UIOrchestrator
 from stupidbot.features.music.errors import (
     EXPECTED_LAVALINK_IO_ERRORS,
     NodeNotConnectedError,
-    launch_did_not_apply,
+    launch_refused,
 )
 from stupidbot.features.music.playback.models import (
     PLAYBACK_USER_DATA_KEY,
@@ -29,6 +33,7 @@ from stupidbot.features.music.volume import VolumeSettings
 logger = logging.getLogger(__name__)
 
 RESTORE_SEEK_THRESHOLD_MS = 3_000
+MAX_LAUNCH_REFUSALS = 2
 
 
 class SessionPlayback:
@@ -58,25 +63,48 @@ class SessionPlayback:
         self,
         session: MusicSession,
         player: MusicPlayer,
+        controller: ControllerManagerProtocol,
         *,
         expected: PlaybackAttempt | None = None,
         rotate: bool = False,
     ) -> tuple[PlaybackAttempt | None, PlaybackAttempt | None]:
-        async with player.operations:
-            if (
-                not self.usable(session, player)
-                or session.recovery_deadline is not None
-            ):
-                return None, None
-            if expected is not None and expected is not player.current_attempt:
-                return None, None
-            ended = session.interrupt(player, rotate=rotate)
-            if ended is None:
-                return None, None
+        ended = None
+        try:
+            async with player.operations:
+                if (
+                    not self.usable(session, player)
+                    or session.recovery_deadline is not None
+                ):
+                    return None, None
+                if expected is not None and expected is not player.current_attempt:
+                    return None, None
+                ended = session.interrupt(player, rotate=rotate)
+                if ended is None:
+                    return None, None
+                return ended, await self._replace_interrupted(session, player)
+        finally:
+            if ended is not None:
+                await controller.destroy_for_guild(
+                    session.guild_id,
+                    ControllerDestroyReason.TRACK_CHANGED
+                    if rotate
+                    else ControllerDestroyReason.SKIP,
+                    expected_attempt_id=ended.attempt_id,
+                    expected_player=player,
+                )
+
+    async def _replace_interrupted(
+        self, session: MusicSession, player: MusicPlayer
+    ) -> PlaybackAttempt | None:
+        try:
             started = await self.launch_next(session, player)
-            if started is None:
+            if started is None and self.usable(session, player):
                 await player.stop()
-            return ended, started
+        except (Exception, asyncio.CancelledError):
+            if session.player is player:
+                session.suspend()
+            raise
+        return started
 
     async def pump(
         self, session: MusicSession, player: MusicPlayer
@@ -158,16 +186,51 @@ class SessionPlayback:
         # YouTube MWEB can fail to start at a nonzero offset.
         if warm:
             player.warm_start = attempt, position
-        try:
-            await player.launch(
-                attempt, track, position=0 if warm else position, paused=warm or paused
-            )
-        except Exception as exc:
-            if launch_did_not_apply(exc):
-                session.discard_unlaunched(player, attempt)
-            raise
+        await self._send_launch(
+            session,
+            player,
+            attempt,
+            track,
+            position=0 if warm else position,
+            paused=warm or paused,
+        )
         if warm and player.current_attempt is attempt and player.observes(attempt):
             await self._finish_warm_start(session, player)
+
+    async def _send_launch(
+        self,
+        session: MusicSession,
+        player: MusicPlayer,
+        attempt: PlaybackAttempt,
+        track: mafic.Track,
+        *,
+        position: int,
+        paused: bool,
+    ) -> None:
+        try:
+            await player.launch(attempt, track, position=position, paused=paused)
+        except (RequestNotSent, mafic.PlayerNotConnected, mafic.HTTPNotFound):
+            session.discard_unlaunched(player, attempt)
+            raise
+        except mafic.HTTPException as exc:
+            if launch_refused(exc):
+                session.discard_unlaunched(player, attempt, refused=True)
+                await self._stop_untracked_audio(session, player)
+            raise
+
+    async def _stop_untracked_audio(
+        self, session: MusicSession, player: MusicPlayer
+    ) -> None:
+        if player.current is None or not self.usable(session, player):
+            return
+        try:
+            await player.stop()
+        except EXPECTED_LAVALINK_IO_ERRORS as exc:
+            logger.warning(
+                "Could not stop predecessor guild=%s error=%s",
+                session.guild_id,
+                type(exc).__name__,
+            )
 
     @staticmethod
     def _launch_position(track: mafic.Track, run: MusicRun | None) -> int:
@@ -200,15 +263,16 @@ class SessionPlayback:
             player.warm_start = None
 
     def can_recover(self, session: MusicSession) -> bool:
+        run = session.current
         return (
             session.active
             and self.connection.has_ready_node()
-            and not self.connection.waiting_on_slot(session.guild_id)
+            and (run is None or run.launch_refusals < MAX_LAUNCH_REFUSALS)
         )
 
     async def recover(self, session: MusicSession, ui: UIOrchestrator) -> bool:
         """Preserve a usable resume or rebuild only after control is available."""
-        if not session.active or not self.connection.has_ready_node():
+        if not self.can_recover(session):
             return False
         if (player := session.player) is not None:
             async with player.operations:
@@ -227,15 +291,18 @@ class SessionPlayback:
                 if resumed and player.current_attempt is not None:
                     await ui.spawn_controller(player, player.current_attempt)
                 return resumed
-            await ui.controller.destroy_for_guild(
-                session.guild_id,
-                ControllerDestroyReason.PLAYER_ERROR,
-                expected_player=player,
-            )
+            try:
+                return await self._rebuild(session, ui)
+            finally:
+                await ui.controller.destroy_for_guild(
+                    session.guild_id,
+                    ControllerDestroyReason.PLAYER_ERROR,
+                    expected_player=player,
+                )
         return await self._rebuild(session, ui)
 
     async def _retain_binding(self, session: MusicSession, player: MusicPlayer) -> bool:
-        """Keep a usable or still unresolved binding. Reopen after matching evidence."""
+        """Keep the binding when the current player and attempt still match."""
         node = player.assigned_node
         if node is None or not self._owns_binding(session, player):
             return False
@@ -244,16 +311,14 @@ class SessionPlayback:
             remote = await node.fetch_player(session.guild_id)
         except mafic.HTTPNotFound:
             return False
-        if not self._owns_binding(session, player) or not remote["state"]["connected"]:
+        if (
+            player.assigned_node is not node
+            or not self.usable(session, player)
+            or not remote["state"]["connected"]
+        ):
             return False
-        if not self.usable(session, player):
-            # The remote voice is connected. Keep this binding while Mafic
-            # catches up to that state locally.
-            return True
         if not self._matches_resume(session, player, attempt, remote):
-            # Buffered FINISHED can arrive after READY and this observation.
-            # Keep its exact correlation until the outcome is known or expires.
-            return True
+            return False
         await self._finish_warm_start(session, player)
         await self.launch_next(session, player)
         if not self.usable(session, player):
@@ -284,7 +349,7 @@ class SessionPlayback:
         token = track.get("userData", {}).get(PLAYBACK_USER_DATA_KEY) if track else None
         current = player.current_attempt
         if current is not None:
-            return token == current.event_token
+            return token == current.event_token and player.observes(current)
         # A refused launch can leave its predecessor in the remote snapshot.
         # The logical run has no wire attempt to wait for.
         if session.current is not None or track is None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Sequence
 from typing import Never, TypeVar
@@ -451,23 +452,33 @@ class CoreMusicService:
         session = self.state.get_session(guild_id)
         if session is None:
             return self._missing_player_result(guild_id)
+        ended = None
         try:
             async with player.operations:
-                if not self.playback.usable(session, player):
+                if (
+                    not self.playback.usable(session, player)
+                    or session.recovery_deadline is not None
+                ):
                     return self._missing_player_result(guild_id)
                 ended = session.stop(player)
-                await player.stop()
-        except EXPECTED_LAVALINK_IO_ERRORS as exc:
-            return await self._handle_player_io_failure(player, exc)
-        if ended is not None:
-            await self.ui.controller.destroy_for_guild(
-                guild_id,
-                ControllerDestroyReason.MANUAL_STOP,
-                expected_attempt_id=ended.attempt_id,
-                expected_player=player,
-            )
-
-        self._record_interaction_if_possible(session, requester_id, text_channel_id)
+                self._record_interaction_if_possible(
+                    session, requester_id, text_channel_id
+                )
+                try:
+                    await player.stop()
+                except EXPECTED_LAVALINK_IO_ERRORS as exc:
+                    return await self._handle_player_io_failure(player, exc)
+                except asyncio.CancelledError:
+                    session.suspend()
+                    raise
+        finally:
+            if ended is not None:
+                await self.ui.controller.destroy_for_guild(
+                    guild_id,
+                    ControllerDestroyReason.MANUAL_STOP,
+                    expected_attempt_id=ended.attempt_id,
+                    expected_player=player,
+                )
 
         return MusicResult(
             MusicResultStatus.SUCCESS, "Stopped", reason=MusicResultReason.STOPPED
@@ -490,15 +501,8 @@ class CoreMusicService:
             return self._missing_player_result(guild_id)
         try:
             skipped_attempt, started_attempt = await self.playback.advance(
-                session, player, expected=expected
+                session, player, self.ui.controller, expected=expected
             )
-            if skipped_attempt:
-                await self.ui.controller.destroy_for_guild(
-                    guild_id,
-                    ControllerDestroyReason.SKIP,
-                    expected_attempt_id=skipped_attempt.attempt_id,
-                    expected_player=player,
-                )
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
             return await self._handle_player_io_failure(player, exc)
 
@@ -579,7 +583,7 @@ class CoreMusicService:
             return self._missing_player_result(guild_id)
         try:
             moved_attempt, started_attempt = await self.playback.advance(
-                session, player, rotate=True
+                session, player, self.ui.controller, rotate=True
             )
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
             return await self._handle_player_io_failure(player, exc)
@@ -740,12 +744,15 @@ class CoreMusicService:
     async def check_auto_leave(self) -> None:
         """Check for guilds that have been empty for too long."""
         for guild_id, session in tuple(self.state.sessions.items()):
+            if self.state.get_session(guild_id) is not session:
+                continue
             if session.recovery_expired:
-                guild = self.bot.get_guild(guild_id)
-                if guild is None:
-                    await self.end_session(guild_id)
-                else:
-                    await self.leave(guild)
+                try:
+                    await self._expire_recovery(guild_id)
+                except Exception:
+                    logger.exception(
+                        "Failed to expire music recovery guild=%s", guild_id
+                    )
         for guild_id in self.state.check_auto_leave():
             timer = self.state.empty_channel_timers.get(guild_id)
             if timer is not None:
@@ -754,6 +761,13 @@ class CoreMusicService:
                 except Exception:
                     logger.exception("Failed to auto-leave guild %s", guild_id)
         await self.voice_lifecycle.recover_sessions()
+
+    async def _expire_recovery(self, guild_id: int) -> None:
+        guild = self.bot.get_guild(guild_id)
+        if guild is None:
+            await self.end_session(guild_id)
+        else:
+            await self.leave(guild)
 
     async def _leave_expired(self, guild_id: int, timer: EmptyTimerInfo) -> None:
         session = self.state.get_session(guild_id)

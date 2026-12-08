@@ -239,16 +239,12 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
         stale_view = MagicMock()
         current_view = MagicMock()
         manager.controllers[1] = current_view
-        cleanup_existing = AsyncMock()
+        await manager.destroy_for_guild(
+            1,
+            ControllerDestroyReason.STALE_VIEW,
+            requesting_view=stale_view,
+        )
 
-        with patch.object(manager, "_cleanup_existing", cleanup_existing):
-            await manager.destroy_for_guild(
-                1,
-                ControllerDestroyReason.STALE_VIEW,
-                requesting_view=stale_view,
-            )
-
-        cleanup_existing.assert_not_awaited()
         self.assertIs(manager.controllers[1], current_view)
 
     async def test_old_track_destroy_does_not_remove_new_controller(self) -> None:
@@ -257,16 +253,12 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
         )
         current_view = MagicMock(attempt_id=2)
         manager.controllers[1] = current_view
-        cleanup_existing = AsyncMock()
+        await manager.destroy_for_guild(
+            1,
+            ControllerDestroyReason.TRACK_END,
+            expected_attempt_id=1,
+        )
 
-        with patch.object(manager, "_cleanup_existing", cleanup_existing):
-            await manager.destroy_for_guild(
-                1,
-                ControllerDestroyReason.TRACK_END,
-                expected_attempt_id=1,
-            )
-
-        cleanup_existing.assert_not_awaited()
         self.assertIs(manager.controllers[1], current_view)
 
     async def test_create_for_user_replaces_existing_controller_and_message(

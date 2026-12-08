@@ -22,9 +22,6 @@ PLAYER_LIFECYCLE_ERRORS = (
     mafic.PlayerNotConnected,
 )
 
-# The accepted Mafic fork treats only these HTTP statuses as proven refusals.
-PLAYER_WRITE_REFUSALS = frozenset({400, 401, 403, 404, 405, 422})
-
 
 class NodeNotConnectedError(RuntimeError):
     """Raised when Lavalink node is not connected."""
@@ -41,11 +38,16 @@ EXPECTED_LAVALINK_IO_ERRORS = (
 )
 
 
-def launch_did_not_apply(exc: Exception) -> bool:
-    """Identify a local rejection or a confirmed refusal of the launch PATCH."""
-    if isinstance(exc, (RequestNotSent, mafic.PlayerNotConnected)):
-        return True
-    return isinstance(exc, mafic.HTTPException) and exc.status in PLAYER_WRITE_REFUSALS
+def launch_refused(exc: mafic.HTTPException) -> bool:
+    """Identify HTTP launch refusals that can recur with the same request."""
+    # A refused track launch can still have changed voice, pause or volume.
+    return exc.status in {
+        400,
+        401,
+        403,
+        405,
+        422,
+    }
 
 
 def compact_external_log_text(
