@@ -221,7 +221,8 @@ class VoiceMessages:
         self, card: Literal["profile", "activity", "people", "xp"]
     ) -> dict[str, str]:
         """Bind translated labels to existing SVG identifiers."""
+        context = card + ".label"
         return {
-            identifier: self.catalog.pgettext(f"{card}.label", source)
+            identifier: self.catalog.pgettext(context, source)
             for identifier, source in STATIC_LABELS[card].items()
         }
