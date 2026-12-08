@@ -7,7 +7,7 @@ import unittest
 from collections.abc import Mapping
 from time import monotonic
 from typing import Literal, override
-from unittest.mock import ANY, AsyncMock, MagicMock, call, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import discord
 import mafic
@@ -655,7 +655,7 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.session.recovery_deadline)
         self.assertIs(self._current_player(), self.original)
 
-    async def test_auto_leave_handles_restarted_timer_after_another_leave_fails(
+    async def test_auto_leave_preserves_restarted_timer_after_another_leave_fails(
         self,
     ) -> None:
         service = self.components.service
@@ -693,9 +693,9 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
                 state.start_timer(3, "empty")
                 release.set()
 
-        self.assertEqual(leave_call.await_args_list, [call(guilds[2]), call(guilds[3])])
-        self.assertFalse(state.is_timer_active(3))
-        self.assertIsNone(state.get_session(3))
+        leave_call.assert_awaited_once_with(guilds[2])
+        self.assertTrue(state.is_timer_active(3))
+        self.assertIsNotNone(state.get_session(3))
 
     async def _prepare_warm_outage(self) -> tuple[MusicRun, mafic.Track]:
         run = self.session.current

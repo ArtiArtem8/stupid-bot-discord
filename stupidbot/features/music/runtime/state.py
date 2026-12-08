@@ -1,12 +1,9 @@
 from __future__ import annotations
 
-import logging
 import time
 from typing import TypedDict
 
 from stupidbot.features.music.runtime.session import MusicSession
-
-logger = logging.getLogger(__name__)
 
 
 class EmptyTimerInfo(TypedDict):
@@ -52,23 +49,11 @@ class StateManager:
 
     def get_expired_timers(
         self, timeout_duration: float
-    ) -> list[tuple[int, str | None]]:
-        """Return expired guilds and reasons after a timeout measured in seconds."""
-        expired: list[tuple[int, str | None]] = []
+    ) -> list[tuple[int, EmptyTimerInfo]]:
+        """Return the timers that exceeded the timeout in seconds."""
         current_time = time.monotonic()
-        for guild_id, info in self.empty_channel_timers.items():
-            if current_time - info["timestamp"] > timeout_duration:
-                expired.append((guild_id, info["reason"]))
-        return expired
-
-    def check_auto_leave(self) -> list[int]:
-        """Check for guilds that have been empty for too long."""
-        from stupidbot import settings as config
-
-        expired_timers = self.get_expired_timers(config.MUSIC_AUTO_LEAVE_TIMEOUT)
-        expired_guild_ids = [guild_id for guild_id, _ in expired_timers]
-
-        for guild_id, reason in expired_timers:
-            logger.info("Auto-leave timer expired for guild %s (%s)", guild_id, reason)
-
-        return expired_guild_ids
+        return [
+            (guild_id, timer)
+            for guild_id, timer in self.empty_channel_timers.items()
+            if current_time - timer["timestamp"] > timeout_duration
+        ]

@@ -11,6 +11,7 @@ import discord
 import mafic
 from discord.ext import commands
 
+from stupidbot import settings
 from stupidbot.features.music.contracts import ControllerDestroyReason
 from stupidbot.features.music.discord.access import can_control_music
 from stupidbot.features.music.discord.controller_delivery import UIOrchestrator
@@ -49,7 +50,7 @@ from stupidbot.features.music.runtime.session import (
     MusicSession,
     dispatch_music_session_end,
 )
-from stupidbot.features.music.runtime.state import StateManager
+from stupidbot.features.music.runtime.state import EmptyTimerInfo, StateManager
 from stupidbot.features.music.runtime.voice_lifecycle import VoiceLifecycleHandlers
 from stupidbot.features.music.volume import VolumeSettings
 
@@ -751,9 +752,11 @@ class CoreMusicService:
                     logger.exception(
                         "Failed to expire music recovery guild=%s", guild_id
                     )
-        for guild_id in self.state.check_auto_leave():
+        for guild_id, timer in self.state.get_expired_timers(
+            settings.MUSIC_AUTO_LEAVE_TIMEOUT
+        ):
             try:
-                await self._leave_expired(guild_id)
+                await self._leave_expired(guild_id, timer)
             except Exception:
                 logger.exception("Failed to auto-leave guild %s", guild_id)
         await self.voice_lifecycle.recover_sessions()
@@ -765,16 +768,19 @@ class CoreMusicService:
         else:
             await self.leave(guild)
 
-    async def _leave_expired(self, guild_id: int) -> None:
+    async def _leave_expired(self, guild_id: int, timer: EmptyTimerInfo) -> None:
         session = self.state.get_session(guild_id)
         guild = self.bot.get_guild(guild_id)
         channel = session.channel if session is not None else None
         if (
             guild is not None
             and channel is not None
-            and self.state.is_timer_active(guild_id)
+            and self.state.empty_channel_timers.get(guild_id) is timer
             and self.voice_lifecycle.empty_channel_reason(channel) is not None
         ):
+            logger.info(
+                "Auto-leave timer expired for guild %s (%s)", guild_id, timer["reason"]
+            )
             await self.leave(guild)
 
     async def end_session(self, guild_id: int) -> None:
