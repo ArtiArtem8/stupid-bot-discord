@@ -370,7 +370,15 @@ class MusicCog(BaseCog):
         data = result.data
         if isinstance(data, tuple):
             check, from_channel = data
-            await self._handle_join_for_play(interaction, check, channel, from_channel)
+            if check.status is not MusicResultStatus.SUCCESS:
+                await self._send_join_feedback(
+                    interaction,
+                    result=check,
+                    channel=channel,
+                    from_channel=from_channel,
+                    delete_after=60,
+                    ephemeral=False,
+                )
             return None
         if result.status is MusicResultStatus.ERROR:
             await send_error(interaction, messages.failure(result.reason))
@@ -388,25 +396,6 @@ class MusicCog(BaseCog):
             )
             return None
         return data
-
-    async def _handle_join_for_play(
-        self,
-        interaction: Interaction,
-        result: VoiceCheckResult,
-        channel: discord.abc.GuildChannel,
-        from_channel: discord.abc.GuildChannel | None,
-    ) -> bool:
-        if result.status is MusicResultStatus.SUCCESS:
-            return True
-        await self._send_join_feedback(
-            interaction,
-            result=result,
-            channel=channel,
-            from_channel=from_channel,
-            delete_after=60,
-            ephemeral=False,
-        )
-        return False
 
     async def _send_join_feedback(
         self,

@@ -93,20 +93,18 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
             on_skip=AsyncMock(),
             context=PresentationContext(Language.RU, ZoneInfo("UTC")),
         )
-        message = MagicMock()
+        message = MagicMock(id=12, channel=MagicMock(id=10))
         message.edit = AsyncMock(
             side_effect=discord.NotFound(MagicMock(status=404), "deleted")
         )
         view.message = message
         manager.controllers[1] = view
-        manager._active_messages[1] = (10, 12)
 
         with patch.object(manager, "_safe_delete_message", new=AsyncMock()) as delete:
             await asyncio.wait_for(manager.refresh_for_attempt(player, attempt), 1)
 
         self.assertTrue(view.is_finished())
         self.assertEqual(manager.controllers, {})
-        self.assertEqual(manager._active_messages, {})
         delete.assert_awaited_once_with(10, 12)
 
     async def test_cleanup_stops_and_drains_active_controller(self) -> None:
@@ -122,7 +120,7 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
                 cancelling.set()
                 await release.wait()
 
-        message = MagicMock(delete=AsyncMock())
+        message = MagicMock(id=12, channel=MagicMock(id=10), delete=AsyncMock())
         bot = MagicMock()
         bot.get_channel.return_value.get_partial_message.return_value = message
         manager = TrackControllerManager(bot, MagicMock(), MagicMock(), MagicMock())
@@ -139,8 +137,8 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
         with patch.object(view, "_loop", side_effect=update):
             view.start_updater()
             await entered.wait()
+            view.message = message
             manager.controllers[1] = view
-            manager._active_messages[1] = (10, 12)
             cleanup = asyncio.create_task(manager.cleanup())
             await cancelling.wait()
             self.assertTrue(view.is_finished())
@@ -148,7 +146,6 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
             release.set()
             await cleanup
         self.assertEqual(manager.controllers, {})
-        self.assertEqual(manager._active_messages, {})
         message.delete.assert_awaited_once_with()
 
     async def test_cleanup_during_send_prevents_late_controller_registration(
@@ -193,7 +190,6 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
                 guild_id=1, user_id=2, channel=channel, player=player, attempt=attempt
             )
         self.assertEqual(manager.controllers, {})
-        self.assertEqual(manager._active_messages, {})
         self.assertEqual(manager._message_delete_tasks, {})
         view.stop.assert_called_once()
         view.start_updater.assert_not_called()
@@ -270,8 +266,8 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
             MagicMock(), connection, MagicMock(), MagicMock()
         )
         old_view = MagicMock(spec=TrackControllerView, player=MagicMock())
+        old_view.message = MagicMock(id=20, channel=MagicMock(id=10))
         manager.controllers[1] = old_view
-        manager._active_messages[1] = (10, 20)
 
         attempt = PlaybackAttempt(2, make_entry("new-track"))
         new_player = MagicMock(current_attempt=attempt)
@@ -300,7 +296,7 @@ class TestTrackControllerManager(unittest.IsolatedAsyncioTestCase):
         old_view.close.assert_awaited_once()
         safe_delete_message.assert_awaited_once_with(10, 20)
         self.assertEqual(manager.controllers, {1: new_view})
-        self.assertEqual(manager._active_messages, {1: (10, 21)})
+        self.assertIs(new_view.message, message)
         self.assertEqual(
             view_cls.call_args.kwargs["on_player_failure"],
             manager._suspend_player,
@@ -313,7 +309,8 @@ class TestControllerMessageCleanup(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         self.message = MagicMock(id=20)
         self.message.delete = AsyncMock()
-        self.channel = MagicMock(spec=discord.TextChannel)
+        self.channel = MagicMock(spec=discord.TextChannel, id=10)
+        self.message.channel = self.channel
         self.channel.get_partial_message.return_value = self.message
         self.bot = MagicMock()
         self.bot.get_channel.return_value = self.channel
@@ -322,8 +319,8 @@ class TestControllerMessageCleanup(unittest.IsolatedAsyncioTestCase):
             self.bot, MagicMock(), MagicMock(), MagicMock()
         )
         self.old_view = MagicMock(spec=TrackControllerView, attempt_id=1)
+        self.old_view.message = self.message
         self.manager.controllers[1] = self.old_view
-        self.manager._active_messages[1] = (10, 20)
 
     @override
     async def asyncTearDown(self) -> None:
@@ -335,7 +332,6 @@ class TestControllerMessageCleanup(unittest.IsolatedAsyncioTestCase):
         self.old_view.close.assert_awaited_once_with()
         self.message.delete.assert_awaited_once_with()
         self.assertEqual(self.manager.controllers, {})
-        self.assertEqual(self.manager._active_messages, {})
         self.assertEqual(self.manager._message_delete_tasks, {})
 
     async def test_cleanup_delete_failure_does_not_start_retry(self) -> None:
@@ -352,7 +348,7 @@ class TestControllerMessageCleanup(unittest.IsolatedAsyncioTestCase):
 
         self.message.delete.assert_awaited_once_with()
         self.assertEqual(self.manager._message_delete_tasks, {})
-        self.assertEqual(self.manager._active_messages, {})
+        self.assertEqual(self.manager.controllers, {})
 
     async def test_missing_message_finishes_without_retry(self) -> None:
         self.message.delete.side_effect = discord.NotFound(
@@ -519,12 +515,12 @@ class TestControllerMessageCleanup(unittest.IsolatedAsyncioTestCase):
                     1, ControllerDestroyReason.TRACK_END, expected_attempt_id=1
                 )
                 self.assertIs(self.manager.controllers[1], new_view)
-                self.assertEqual(self.manager._active_messages[1], (10, 21))
+                self.assertIs(new_view.message, new_message)
                 resume.set()
                 await task
 
         self.assertIs(self.manager.controllers[1], new_view)
-        self.assertEqual(self.manager._active_messages[1], (10, 21))
+        self.assertIs(new_view.message, new_message)
         self.assertEqual(
             self.channel.get_partial_message.call_args_list, [call(20)] * 2
         )

@@ -77,7 +77,6 @@ class TrackControllerManager(ControllerManagerProtocol):
         self.state = state
         self.playback = playback
         self.controllers: dict[int, TrackControllerView] = {}
-        self._active_messages: dict[int, tuple[int, int]] = {}
         self._locks = defaultdict(asyncio.Lock)
         self._message_delete_tasks: dict[tuple[int, int], asyncio.Task[None]] = {}
         self._closing = False
@@ -173,7 +172,7 @@ class TrackControllerManager(ControllerManagerProtocol):
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        for guild_id in self.controllers.keys() | self._active_messages.keys():
+        for guild_id in tuple(self.controllers):
             await self.destroy_for_guild(
                 guild_id, ControllerDestroyReason.VOICE_DISCONNECT
             )
@@ -204,9 +203,11 @@ class TrackControllerManager(ControllerManagerProtocol):
             ):
                 return
 
-            await self._cleanup_existing(
+            message_info = await self._close_existing(
                 guild_id, ControllerDestroyReason.TRACK_CHANGED
             )
+            if message_info is not None:
+                await self._delete_controller_message(*message_info)
             if not self._owns_attempt(player, attempt):
                 return
 
@@ -238,7 +239,6 @@ class TrackControllerManager(ControllerManagerProtocol):
 
                 view.message = msg
                 self.controllers[guild_id] = view
-                self._active_messages[guild_id] = (msg.channel.id, msg.id)
 
                 view.start_updater()
                 logger.debug(
@@ -328,13 +328,6 @@ class TrackControllerManager(ControllerManagerProtocol):
         if message_info is not None:
             await self._delete_controller_message(*message_info)
 
-    async def _cleanup_existing(
-        self, guild_id: int, reason: ControllerDestroyReason
-    ) -> None:
-        message_info = await self._close_existing(guild_id, reason)
-        if message_info is not None:
-            await self._delete_controller_message(*message_info)
-
     async def _close_existing(
         self, guild_id: int, reason: ControllerDestroyReason
     ) -> tuple[int, int] | None:
@@ -344,12 +337,14 @@ class TrackControllerManager(ControllerManagerProtocol):
             reason.value,
         )
         controller = self.controllers.pop(guild_id, None)
-        message_info = self._active_messages.pop(guild_id, None)
-        if controller:
-            try:
-                await controller.close()
-            except Exception:
-                logger.exception("Error stopping controller")
+        if controller is None:
+            return None
+        message = controller.message
+        message_info = (message.channel.id, message.id) if message is not None else None
+        try:
+            await controller.close()
+        except Exception:
+            logger.exception("Error stopping controller")
         return message_info
 
     async def _delete_controller_message(

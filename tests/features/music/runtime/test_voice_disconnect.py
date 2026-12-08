@@ -62,7 +62,7 @@ class TestVoiceDisconnect(unittest.IsolatedAsyncioTestCase):
             self.bot, self.connection, self.state, self.ui, MagicMock()
         )
         self.playback = PlaybackEventHandlers(
-            self.bot, self.connection, self.state, self.ui, MagicMock()
+            self.bot, self.state, self.ui, MagicMock()
         )
         self.addAsyncCleanup(self.controllers.cleanup)
 

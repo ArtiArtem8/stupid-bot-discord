@@ -126,16 +126,14 @@ class VoiceLifecycleHandlers:
     async def recover_sessions(self) -> None:
         if self._closing or not self.connection.has_ready_node():
             return
+        guilds: list[int] = []
         for session in self.state.sessions.values():
             if session.player is not None and not self.playback.usable(
                 session, session.player
             ):
                 session.suspend()
-        guilds = tuple(
-            session.guild_id
-            for session in self.state.sessions.values()
-            if session.recovery_deadline is not None
-        )
+            if session.recovery_deadline is not None:
+                guilds.append(session.guild_id)
         await asyncio.gather(*(self.heal(guild_id) for guild_id in guilds))
 
     async def _on_websocket_closed(
@@ -260,7 +258,7 @@ class VoiceLifecycleHandlers:
             ):
                 return
 
-            await self._recover_failed_voice_transition(event_player)
+            await self.heal(event_player.guild.id, expected_player=event_player)
 
         except asyncio.CancelledError:
             logger.debug(
@@ -285,9 +283,6 @@ class VoiceLifecycleHandlers:
             self._voice_transition_validation_tasks.pop(guild_id, None)
             if self._recent_voice_transitions.get(guild_id) == transition_at:
                 self._recent_voice_transitions.pop(guild_id, None)
-
-    async def _recover_failed_voice_transition(self, player: MusicPlayer) -> None:
-        await self.heal(player.guild.id, expected_player=player)
 
     async def heal(
         self, guild_id: int, *, expected_player: MusicPlayer | None = None

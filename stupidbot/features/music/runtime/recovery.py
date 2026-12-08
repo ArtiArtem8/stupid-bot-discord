@@ -132,7 +132,7 @@ class SessionPlayback:
         if player.current_attempt is not None:
             return None
         run = session.current
-        track = await self._track_to_launch(session, player, run)
+        track = await self._refresh_recovery_track(session, player, run)
         if not self.usable(session, player):
             if session.player is player:
                 session.suspend()
@@ -155,17 +155,11 @@ class SessionPlayback:
             raise NodeNotConnectedError("Lavalink did not confirm the launch")
         return attempt
 
-    async def _track_to_launch(
-        self,
-        session: MusicSession,
-        player: MusicPlayer,
-        run: MusicRun | None,
+    async def _refresh_recovery_track(
+        self, session: MusicSession, player: MusicPlayer, run: MusicRun | None
     ) -> mafic.Track | None:
         if run is None or not self.usable(session, player):
             return None
-        return await self._refresh_track(player, run)
-
-    async def _refresh_track(self, player: MusicPlayer, run: MusicRun) -> mafic.Track:
         track = run.entry.track
         if not track.uri:
             return track

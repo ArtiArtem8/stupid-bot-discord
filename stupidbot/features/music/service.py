@@ -49,7 +49,7 @@ from stupidbot.features.music.runtime.session import (
     MusicSession,
     dispatch_music_session_end,
 )
-from stupidbot.features.music.runtime.state import EmptyTimerInfo, StateManager
+from stupidbot.features.music.runtime.state import StateManager
 from stupidbot.features.music.runtime.voice_lifecycle import VoiceLifecycleHandlers
 from stupidbot.features.music.volume import VolumeSettings
 
@@ -102,8 +102,10 @@ class CoreMusicService:
         """Get the music player for a guild."""
         return self.connection.get_player(guild_id)
 
-    def _is_recovering(self, guild_id: int) -> bool:
-        return self.voice_lifecycle.is_healing(guild_id)
+    def _voice_transition_in_progress(self, guild_id: int) -> bool:
+        return self.voice_lifecycle.is_healing(
+            guild_id
+        ) or self.voice_lifecycle.is_leaving(guild_id)
 
     async def heal(self, guild_id: int) -> bool:
         """Attempt to heal the session for the given guild."""
@@ -132,7 +134,7 @@ class CoreMusicService:
         return result, old_channel
 
     def _join_allowed(self, guild_id: int) -> bool:
-        if self._is_recovering(guild_id) or self.voice_lifecycle.is_leaving(guild_id):
+        if self._voice_transition_in_progress(guild_id):
             return False
         session = self.state.get_session(guild_id)
         if (
@@ -168,7 +170,7 @@ class CoreMusicService:
                     return False
                 await player.set_volume(volume)
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
-            await self._handle_player_io_failure(player, exc)
+            self._handle_player_io_failure(player, exc)
             return False
         return self.playback.usable(session, player)
 
@@ -218,11 +220,7 @@ class CoreMusicService:
         *,
         placement: QueuePlacement = "end",
     ) -> MusicResult[PlayResponseData | VoiceJoinResult]:
-        if (
-            self._closing
-            or self._is_recovering(guild.id)
-            or self.voice_lifecycle.is_leaving(guild.id)
-        ):
+        if self._closing or self._voice_transition_in_progress(guild.id):
             return self._connection_failure_result((VoiceCheckResult.RECOVERING, None))
         session = self.state.get_or_create_session(guild.id)
         connection_result = await self.join(guild, voice_channel)
@@ -467,7 +465,7 @@ class CoreMusicService:
                 try:
                     await player.stop()
                 except EXPECTED_LAVALINK_IO_ERRORS as exc:
-                    return await self._handle_player_io_failure(player, exc)
+                    return self._handle_player_io_failure(player, exc)
                 except asyncio.CancelledError:
                     session.suspend()
                     raise
@@ -504,7 +502,7 @@ class CoreMusicService:
                 session, player, self.ui.controller, expected=expected
             )
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
-            return await self._handle_player_io_failure(player, exc)
+            return self._handle_player_io_failure(player, exc)
 
         self._record_interaction_if_possible(session, requester_id, text_channel_id)
 
@@ -525,7 +523,7 @@ class CoreMusicService:
         try:
             await self._set_paused(player, paused=True)
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
-            return await self._handle_player_io_failure(player, exc)
+            return self._handle_player_io_failure(player, exc)
         return MusicResult(
             MusicResultStatus.SUCCESS, "Paused", reason=MusicResultReason.PAUSED
         )
@@ -537,7 +535,7 @@ class CoreMusicService:
         try:
             await self._set_paused(player, paused=False)
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
-            return await self._handle_player_io_failure(player, exc)
+            return self._handle_player_io_failure(player, exc)
         return MusicResult(
             MusicResultStatus.SUCCESS, "Resumed", reason=MusicResultReason.RESUMED
         )
@@ -586,7 +584,7 @@ class CoreMusicService:
                 session, player, self.ui.controller, rotate=True
             )
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
-            return await self._handle_player_io_failure(player, exc)
+            return self._handle_player_io_failure(player, exc)
 
         if not moved_attempt:
             return MusicResult(
@@ -608,7 +606,7 @@ class CoreMusicService:
         )
 
     async def set_volume(self, guild_id: int, volume: int) -> MusicResult[int]:
-        if self._is_recovering(guild_id) or self.voice_lifecycle.is_leaving(guild_id):
+        if self._voice_transition_in_progress(guild_id):
             return MusicResult(
                 MusicResultStatus.FAILURE,
                 MUSIC_RECOVERING_MESSAGE,
@@ -622,7 +620,7 @@ class CoreMusicService:
                         if self.connection.get_player(guild_id) is player:
                             await player.set_volume(current)
                 except EXPECTED_LAVALINK_IO_ERRORS as exc:
-                    return await self._handle_player_io_failure(player, exc)
+                    return self._handle_player_io_failure(player, exc)
         return MusicResult(
             MusicResultStatus.SUCCESS,
             "Volume set",
@@ -698,7 +696,7 @@ class CoreMusicService:
         self, guild_id: int, *, context: str
     ) -> MusicPlayer | MusicResult[Never]:
         """Reject mutations during recovery before looking up an active player."""
-        if self._is_recovering(guild_id) or self.voice_lifecycle.is_leaving(guild_id):
+        if self._voice_transition_in_progress(guild_id):
             return MusicResult(
                 MusicResultStatus.FAILURE,
                 MUSIC_RECOVERING_MESSAGE,
@@ -725,7 +723,7 @@ class CoreMusicService:
             )
         return player_fail_result(guild_id, context=context)
 
-    async def _handle_player_io_failure[T](
+    def _handle_player_io_failure[T](
         self, player: MusicPlayer, exc: Exception
     ) -> MusicResult[T]:
         session = self.state.get_session(player.guild.id)
@@ -754,12 +752,10 @@ class CoreMusicService:
                         "Failed to expire music recovery guild=%s", guild_id
                     )
         for guild_id in self.state.check_auto_leave():
-            timer = self.state.empty_channel_timers.get(guild_id)
-            if timer is not None:
-                try:
-                    await self._leave_expired(guild_id, timer)
-                except Exception:
-                    logger.exception("Failed to auto-leave guild %s", guild_id)
+            try:
+                await self._leave_expired(guild_id)
+            except Exception:
+                logger.exception("Failed to auto-leave guild %s", guild_id)
         await self.voice_lifecycle.recover_sessions()
 
     async def _expire_recovery(self, guild_id: int) -> None:
@@ -769,14 +765,14 @@ class CoreMusicService:
         else:
             await self.leave(guild)
 
-    async def _leave_expired(self, guild_id: int, timer: EmptyTimerInfo) -> None:
+    async def _leave_expired(self, guild_id: int) -> None:
         session = self.state.get_session(guild_id)
         guild = self.bot.get_guild(guild_id)
         channel = session.channel if session is not None else None
         if (
             guild is not None
             and channel is not None
-            and self.state.empty_channel_timers.get(guild_id) is timer
+            and self.state.is_timer_active(guild_id)
             and self.voice_lifecycle.empty_channel_reason(channel) is not None
         ):
             await self.leave(guild)

@@ -38,13 +38,7 @@ def create_music_components(bot: commands.Bot, volumes: VolumeStore) -> MusicCom
     controllers = TrackControllerManager(bot, connection, state, playback)
     ui = UIOrchestrator(bot, controllers, state)
     voice_lifecycle = VoiceLifecycleHandlers(bot, connection, state, ui, playback)
-    playback_events = PlaybackEventHandlers(
-        bot,
-        connection,
-        state,
-        ui,
-        playback,
-    )
+    playback_events = PlaybackEventHandlers(bot, state, ui, playback)
     service = CoreMusicService(
         bot,
         connection,
