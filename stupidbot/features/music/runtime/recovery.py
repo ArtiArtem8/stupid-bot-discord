@@ -34,6 +34,13 @@ logger = logging.getLogger(__name__)
 
 RESTORE_SEEK_THRESHOLD_MS = 3_000
 MAX_LAUNCH_REFUSALS = 2
+# The YouTube client can ignore a seek that arrives before its first client is
+# ready. A paused launch plus this delay restores the position without muting.
+WARM_START_DELAY_SECONDS = 1.5
+# Mafic sends the voice leave only after the Lavalink DELETE, and Discord's
+# gateway update is not awaited. Joining at once can time out while the old
+# voice state is still settling, so a rebuild leaves a short window first.
+REBUILD_JOIN_SETTLE_SECONDS = 2.0
 
 
 class SessionPlayback:
@@ -195,7 +202,7 @@ class SessionPlayback:
             paused=warm or paused,
         )
         if warm and player.current_attempt is attempt and player.observes(attempt):
-            await self._finish_warm_start(session, player)
+            await self._finish_warm_start(session, player, fresh_launch=True)
 
     async def _send_launch(
         self,
@@ -245,7 +252,11 @@ class SessionPlayback:
         return position
 
     async def _finish_warm_start(
-        self, session: MusicSession, player: MusicPlayer
+        self,
+        session: MusicSession,
+        player: MusicPlayer,
+        *,
+        fresh_launch: bool,
     ) -> None:
         pending = player.warm_start
         run = session.current
@@ -253,27 +264,66 @@ class SessionPlayback:
             return
         attempt, position = pending
         if position is not None:
-            await player.seek(position)
-            if player.current_attempt is not attempt:
+            if fresh_launch:
+                await asyncio.sleep(WARM_START_DELAY_SECONDS)
+            if not await self._seek_warm_start(session, player, attempt, position):
                 return
             player.warm_start = attempt, None
+        if player.current_attempt is not attempt or session.current is not run:
+            return
+        # A failed seek still leaves a usable paused launch at the start. An
+        # unpause failure propagates so recovery stays open on a lost transport.
         if not run.paused:
             await player.update(pause=False)
         if player.current_attempt is attempt:
             player.warm_start = None
 
+    async def _seek_warm_start(
+        self,
+        session: MusicSession,
+        player: MusicPlayer,
+        attempt: PlaybackAttempt,
+        position: int,
+    ) -> bool:
+        """Seek for a warm start, keeping playback usable when the seek fails."""
+        if player.current_attempt is not attempt:
+            return False
+        try:
+            await player.seek(position)
+        except EXPECTED_LAVALINK_IO_ERRORS as exc:
+            logger.warning(
+                "Could not restore playback position guild=%s error=%s; "
+                "continuing from the start",
+                session.guild_id,
+                type(exc).__name__,
+            )
+            return True
+        return player.current_attempt is attempt
+
     def can_recover(self, session: MusicSession) -> bool:
+        return session.active and self.connection.has_ready_node()
+
+    def _discard_refused_run(self, session: MusicSession) -> None:
+        """Drop a request whose launch the server refused repeatedly.
+
+        The refused request keeps its logical run while recovery waits, so one
+        unavailable source does not settle or block the rest of the queue.
+        """
         run = session.current
-        return (
-            session.active
-            and self.connection.has_ready_node()
-            and (run is None or run.launch_refusals < MAX_LAUNCH_REFUSALS)
+        if run is None or run.launch_refusals < MAX_LAUNCH_REFUSALS:
+            return
+        logger.warning(
+            "Skipping track after repeated launch refusals guild=%s refusals=%s",
+            session.guild_id,
+            run.launch_refusals,
         )
+        session.discard_current()
 
     async def recover(self, session: MusicSession, ui: UIOrchestrator) -> bool:
         """Preserve a usable resume or rebuild only after control is available."""
         if not self.can_recover(session):
             return False
+        self._discard_refused_run(session)
         if (player := session.player) is not None:
             async with player.operations:
                 if not self.can_recover(session):
@@ -319,7 +369,7 @@ class SessionPlayback:
             return False
         if not self._matches_resume(session, player, attempt, remote):
             return False
-        await self._finish_warm_start(session, player)
+        await self._finish_warm_start(session, player, fresh_launch=False)
         await self.launch_next(session, player)
         if not self.usable(session, player):
             return False
@@ -382,6 +432,9 @@ class SessionPlayback:
             guild, force=True
         ):
             return None
+        if not self.can_recover(session):
+            return None
+        await asyncio.sleep(REBUILD_JOIN_SETTLE_SECONDS)
         if not self.can_recover(session):
             return None
         result, _ = await self.connection.join(guild, channel)

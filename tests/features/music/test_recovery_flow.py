@@ -31,7 +31,8 @@ from stupidbot.features.music.results import (
     MusicResultReason,
     VoiceCheckResult,
 )
-from stupidbot.features.music.runtime.session import MusicSession
+from stupidbot.features.music.runtime import recovery as recovery_module
+from stupidbot.features.music.runtime.session import MusicRun, MusicSession
 from tests.features.music.fixtures import make_playlist, make_track
 from tests.storage.fixtures import temporary_database
 
@@ -125,6 +126,14 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
             )
         )
         self.components = create_music_components(self.bot, self.volumes)
+        # Delay values are asserted by their own tests; the rest of the graph
+        # should not spend real recovery time on them.
+        self.enterContext(
+            patch.object(recovery_module, "REBUILD_JOIN_SETTLE_SECONDS", 0.0)
+        )
+        self.enterContext(
+            patch.object(recovery_module, "WARM_START_DELAY_SECONDS", 0.0)
+        )
         with patch.object(mafic.Node, "connect", new=AsyncMock()):
             await self.components.connection.pool.add_node(self.node)
         self.addAsyncCleanup(self.components.controllers.cleanup)
@@ -329,7 +338,34 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.launches[-1], ("current", 0, False))
         self.assertIsNone(self.session.recovery_deadline)
 
-    async def test_ready_with_disconnected_voice_does_not_clear_deadline(self) -> None:
+    async def test_rebuild_waits_for_voice_leave_before_join(self) -> None:
+        await self._outage()
+        await self.original.disconnect(force=True)
+        order: list[tuple[str, int]] = []
+        real_sleep = asyncio.sleep
+
+        async def sleep(seconds: float) -> None:
+            order.append(("sleep", int(seconds * 1000)))
+            # Yield so the controller loop and test harness keep running.
+            await real_sleep(0)
+
+        async def connect(**_kwargs: object) -> MusicPlayer:
+            order.append(("connect", 0))
+            return await self._connect_voice(**_kwargs)
+
+        with (
+            patch.object(recovery_module, "REBUILD_JOIN_SETTLE_SECONDS", 2.0),
+            patch.object(asyncio, "sleep", sleep),
+            patch.object(self.channel, "connect", new=AsyncMock(side_effect=connect)),
+        ):
+            await self._ready(new_session=True)
+        self.assertIn(("sleep", 2000), order)
+        self.assertLess(order.index(("sleep", 2000)), order.index(("connect", 0)))
+        self.assertIsNone(self.session.recovery_deadline)
+
+    async def test_ready_with_disconnected_voice_keeps_deadline_until_monitor_retry(
+        self,
+    ) -> None:
         await self._outage()
         deadline = self.session.recovery_deadline
         self.remote["state"]["connected"] = False
@@ -337,6 +373,12 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         await self._ready()
         self.assertEqual(self.session.recovery_deadline, deadline)
         self.assertEqual(len(self.launches), 1)
+
+        self.channel.connect.side_effect = self._connect_voice
+        await self.components.service.check_auto_leave()
+        self.assertIsNone(self.session.recovery_deadline)
+        self.assertIsNotNone(self._current_player())
+        self.assertEqual(len(self.launches), 2)
 
     async def test_idle_rebuild_does_not_start_playback(self) -> None:
         service = self.components.service
@@ -542,23 +584,27 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.session.snapshot(), snapshot)
         self.assertIsNone(self.session.recovery_deadline)
 
-    async def test_repeated_launch_refusal_keeps_queue_until_expiry(self) -> None:
+    async def test_repeated_launch_refusal_starts_next_track(self) -> None:
         service = self.components.service
         self.launch_error = mafic.HTTPBadRequest("invalid launch")
         self.assertFalse((await service.skip(1)).is_success)
-        snapshot = self.session.snapshot()
+        refused = self.session.snapshot().current
         await service.check_auto_leave()
-        await service.check_auto_leave()
-        self.assertEqual(len(self.launches), 3)
-        self.assertEqual(self.session.snapshot(), snapshot)
+        self.assertIs(self.session.snapshot().current, refused)
+        self.assertIsNotNone(self.session.recovery_deadline)
 
-        self.session.recovery_deadline = monotonic() - 1
-        await service.check_auto_leave()
         self.launch_error = None
-        self.assertTrue(
-            (await service.play(self.guild, self.channel, "lookup", 42, 20)).is_success
+        await service.check_auto_leave()
+        last = self.session.snapshot().current
+        self.assertIsNotNone(last)
+        self.assertIsNot(last, refused)
+        self.assertEqual(self.session.snapshot().queue, ())
+        self.assertIsNone(self.session.recovery_deadline)
+        self.assertEqual(self._attempt(self.original).entry, last)
+        self.assertEqual(
+            [(track.title, track.skipped) for track in self.session.tracks],
+            [("Track current", True)],
         )
-        self.assertIsNot(self._session(), self.session)
 
     async def test_failed_expiry_allows_other_expiry_and_recovery(self) -> None:
         service = self.components.service
@@ -586,7 +632,7 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.session.recovery_deadline)
         self.assertIs(self._current_player(), self.original)
 
-    async def test_warm_recovery_retries_controls_without_relaunching(self) -> None:
+    async def _prepare_warm_outage(self) -> tuple[MusicRun, mafic.Track]:
         run = self.session.current
         if run is None:
             self.fail("Expected a current run")
@@ -597,26 +643,95 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         )
         await self._outage()
         await self.original.disconnect(force=True)
+        return run, track
+
+    async def test_warm_recovery_delays_seek_after_paused_launch(self) -> None:
+        run, track = await self._prepare_warm_outage()
+        order: list[tuple[str, int]] = []
+        entered = asyncio.Event()
+        real_sleep = asyncio.sleep
+
+        async def sleep(seconds: float) -> None:
+            order.append(("sleep", int(seconds * 1000)))
+            if seconds:
+                entered.set()
+            # Yield so the controller loop and test harness keep running.
+            await real_sleep(0)
+
+        seek = MusicPlayer.seek
+
+        async def observed_seek(player: MusicPlayer, position: int) -> None:
+            self.assertTrue(entered.is_set())
+            order.append(("seek", position))
+            await seek(player, position)
+
+        with (
+            patch.object(recovery_module, "WARM_START_DELAY_SECONDS", 1.5),
+            patch.object(asyncio, "sleep", sleep),
+            patch.object(MusicPlayer, "seek", observed_seek),
+            patch.object(mafic.Node, "fetch_tracks", return_value=[track]),
+        ):
+            await self._ready(new_session=True)
+        self.assertIn(("sleep", 1500), order)
+        self.assertLess(order.index(("sleep", 1500)), order.index(("seek", 12500)))
+        self.assertEqual(self.launches[-1], ("current", 0, True))
+        self.assertEqual(self.remote["state"]["position"], 12500)
+        self.assertFalse(self.remote["paused"])
+        self.assertEqual(self.remote["volume"], 37)
+        self.assertIs(self.session.current, run)
+        self.assertIsNone(self.session.recovery_deadline)
+
+    async def test_warm_recovery_seek_failure_continues_from_start(self) -> None:
+        run, track = await self._prepare_warm_outage()
         self.control_errors[12500, None] = mafic.HTTPBadRequest("seek rejected")
+        with patch.object(mafic.Node, "fetch_tracks", return_value=[track]):
+            await self._ready(new_session=True)
+        replacement = self._current_player()
+        self.assertEqual(self.launches[-1], ("current", 0, True))
+        self.assertEqual(self.remote["state"]["position"], 0)
+        self.assertFalse(self.remote["paused"])
+        self.assertEqual(self.remote["volume"], 37)
+        self.assertIs(self.session.current, run)
+        self.assertIs(replacement.current_attempt, self._attempt(replacement))
+        self.assertIsNone(self.session.recovery_deadline)
+
+    async def test_warm_recovery_paused_seek_failure_stays_paused(self) -> None:
+        service = self.components.service
+        self.assertTrue((await service.pause(1)).is_success)
+        run, track = await self._prepare_warm_outage()
+        self.control_errors[12500, None] = mafic.HTTPBadRequest("seek rejected")
+        with patch.object(mafic.Node, "fetch_tracks", return_value=[track]):
+            await self._ready(new_session=True)
+        self.assertEqual(self.launches[-1], ("current", 0, True))
+        self.assertEqual(self.remote["state"]["position"], 0)
+        self.assertTrue(self.remote["paused"])
+        self.assertIs(self.session.current, run)
+        self.assertIsNone(self.session.recovery_deadline)
+
+    async def test_warm_recovery_unpause_failure_keeps_recovery_open(self) -> None:
+        run, track = await self._prepare_warm_outage()
+        self.control_errors[None, False] = mafic.HTTPBadRequest("unpause rejected")
         with patch.object(mafic.Node, "fetch_tracks", return_value=[track]):
             await self._ready(new_session=True)
         replacement = self._current_player()
         attempt = self._attempt(replacement)
         self.assertEqual(self.launches[-1], ("current", 0, True))
         self.assertTrue(self.remote["paused"])
+        self.assertEqual(self.remote["state"]["position"], 12500)
         self.assertIs(self.session.current, run)
         self.assertIsNotNone(self.session.recovery_deadline)
 
         self.control_errors.clear()
-        self.control_errors[None, False] = mafic.HTTPBadRequest("unpause rejected")
-        await self.components.service.check_auto_leave()
-        self.assertIsNotNone(self.session.recovery_deadline)
-        self.assertEqual(self.remote["state"]["position"], 12500)
-        self.assertTrue(self.remote["paused"])
-        self.control_errors.clear()
-        with patch.object(replacement, "seek", wraps=replacement.seek) as seek:
+        seek = MusicPlayer.seek
+        observed: list[int] = []
+
+        async def observed_seek(player: MusicPlayer, position: int) -> None:
+            observed.append(position)
+            await seek(player, position)
+
+        with patch.object(MusicPlayer, "seek", observed_seek):
             await self.components.service.check_auto_leave()
-            seek.assert_not_awaited()
+        self.assertEqual(observed, [])
         self.assertIs(replacement.current_attempt, attempt)
         self.assertEqual(len(self.launches), 2)
         self.assertFalse(self.remote["paused"])

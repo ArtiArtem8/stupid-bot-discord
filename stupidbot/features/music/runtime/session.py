@@ -274,6 +274,17 @@ class MusicSession:
             return attempt
         return None
 
+    def discard_current(self) -> bool:
+        """Drop a run that never reached the transport.
+
+        The request is not replayed, so a repeatedly refused launch cannot
+        block the waiting queue until the recovery deadline.
+        """
+        if self.current is None:
+            return False
+        self._settle(skipped=True)
+        return True
+
     def _settle(self, *, skipped: bool) -> None:
         run, self.current = self.current, None
         if self.player is not None:
