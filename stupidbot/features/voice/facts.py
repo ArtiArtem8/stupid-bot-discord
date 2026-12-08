@@ -23,6 +23,18 @@ def require_aware(moment: datetime) -> None:
         raise ValueError("Voice timestamps must be timezone-aware")
 
 
+def has_clock_discontinuity(
+    before: datetime, after: datetime, monotonic_elapsed: float
+) -> bool:
+    """Detect backward samples or elapsed times that differ by over five seconds."""
+    wall_elapsed = (after - before).total_seconds()
+    return (
+        monotonic_elapsed < 0
+        or wall_elapsed < 0
+        or abs(wall_elapsed - monotonic_elapsed) > 5
+    )
+
+
 def _require_utc(moment: datetime) -> None:
     if moment.tzinfo is not UTC:
         raise ValueError("Voice facts require datetime.UTC timestamps")

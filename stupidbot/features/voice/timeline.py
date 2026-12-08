@@ -5,6 +5,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
+from typing import Self
 
 from stupidbot.features.voice.facts import (
     CommittedVoiceBatch,
@@ -16,6 +17,7 @@ from stupidbot.features.voice.facts import (
     VoiceObservation,
     VoiceSnapshot,
     VoiceStateSnapshot,
+    has_clock_discontinuity,
 )
 
 # Provisional bound, from the author, for a disconnect worth estimating.
@@ -160,14 +162,7 @@ class VoiceReplayState:
         for guild, replay in self._guilds.items():
             if guild_id is not None and guild != guild_id:
                 continue
-            detached = replace(
-                replay,
-                rooms=replay.rooms.copy(),
-                gaps=replay.gaps.copy(),
-                pending=replay.pending.copy(),
-                last_room=replay.last_room.copy(),
-            )
-            detached.finish()
+            detached = replay.finalized()
             gaps.extend(detached.gaps)
             coverage.extend(detached.observed_coverage())
             reconstructed: set[ObservationGap] = set()
@@ -290,9 +285,9 @@ class _GuildReplay:
     history_started_at: datetime | None = None
     last_snapshot_at: datetime | None = None
     boot_started_at: datetime | None = None
-    # Opening record of the only open gateway gap, kept only while no other fact
-    # has changed the roster since. pending holds exactly that gap while set.
-    disconnect: VoiceJournalRecord | None = None
+    # Monotonic opening time for the sole pending gap while its roster and boot
+    # still support reconstruction.
+    disconnect_monotonic: float | None = None
     inferred: list[tuple[ObservationGap, tuple[RoomInterval, ...]]] = field(
         default_factory=list
     )
@@ -322,10 +317,10 @@ class _GuildReplay:
             self.emitted_through = moment
         boundary = self._boundary_gap(record, wall)
         if boundary is not None:
-            self.disconnect = None
+            self.disconnect_monotonic = None
             self.pending.append(boundary)
         if not checkpoint:
-            self._apply_fact(record, wall, moment)
+            self._apply_fact(record, moment)
         self.previous = record
         self.cursor = moment
         return True
@@ -354,7 +349,9 @@ class _GuildReplay:
             return ObservationGap(
                 min(previous_wall, wall), None, GapReason.UNKNOWN, self.guild_id, False
             )
-        if _clock_changed(record.monotonic - previous.monotonic, wall, previous_wall):
+        if has_clock_discontinuity(
+            previous_wall, wall, record.monotonic - previous.monotonic
+        ):
             return ObservationGap(
                 min(previous_wall, wall),
                 None,
@@ -364,30 +361,28 @@ class _GuildReplay:
             )
         return None
 
-    def _apply_fact(
-        self, record: VoiceJournalRecord, wall: datetime, moment: datetime
-    ) -> None:
+    def _apply_fact(self, record: VoiceJournalRecord, moment: datetime) -> None:
         fact = record.fact
         if isinstance(fact, ObservationGap):
             self._apply_gap(record, fact, moment)
         elif isinstance(fact, VoiceSnapshot) and fact.authoritative:
             self._infer_disconnect(record, fact, moment)
-            self.disconnect = None
+            self.disconnect_monotonic = None
             self._replace_snapshot(fact, moment)
             # A wall clock that moved backwards cannot confirm a future cursor.
-            if wall == moment:
+            if record.observed_at == moment:
                 self._close_gaps(moment)
         elif isinstance(fact, VoiceObservation):
             # A buffered update has no transition time; it also replaces the
             # roster the disconnect left behind.
-            self.disconnect = None
+            self.disconnect_monotonic = None
             state = fact.state
             if state.channel_known and state.channel_id is None:
                 self.states.pop(state.user_id, None)
             else:
                 self.states[state.user_id] = state
         elif isinstance(fact, VoiceLifecycle) and fact.stopped:
-            self.disconnect = None
+            self.disconnect_monotonic = None
             self.pending.append(
                 ObservationGap(moment, None, GapReason.UNKNOWN, self.guild_id)
             )
@@ -418,9 +413,18 @@ class _GuildReplay:
         self.states = actual
         self.last_snapshot_at = moment
 
-    def _add_gap(self, gap: ObservationGap, wall: datetime) -> None:
+    def _apply_gap(
+        self, record: VoiceJournalRecord, gap: ObservationGap, moment: datetime
+    ) -> None:
+        self.disconnect_monotonic = None
+        if not self.pending and _is_disconnect_opening(record, gap, moment):
+            self.disconnect_monotonic = record.monotonic
         start = gap.started_at
-        if not gap.known_bounds and start == wall and self.boot_started_at is not None:
+        if (
+            not gap.known_bounds
+            and start == record.observed_at
+            and self.boot_started_at is not None
+        ):
             # Without a loss timestamp, a preceding heartbeat may follow the loss.
             # Use the start of the boot as the lower bound when available.
             start = min(start, self.boot_started_at)
@@ -433,14 +437,6 @@ class _GuildReplay:
             self.pending.append(
                 replace(scoped, started_at=scoped.ended_at, ended_at=None)
             )
-
-    def _apply_gap(
-        self, record: VoiceJournalRecord, gap: ObservationGap, moment: datetime
-    ) -> None:
-        self.disconnect = None
-        if not self.pending and _is_disconnect_opening(record, gap, moment):
-            self.disconnect = record
-        self._add_gap(gap, record.observed_at)
 
     def _infer_disconnect(
         self,
@@ -455,20 +451,16 @@ class _GuildReplay:
         change. Any recorded voice fact since the disconnect clears the marker:
         its receipt time is no evidence of when that change happened.
         """
-        opening = self.disconnect
-        if (
-            opening is None
-            or record.boot_id != opening.boot_id
-            or record.observed_at != moment
-        ):
+        opening = self.disconnect_monotonic
+        if opening is None or record.observed_at != moment:
             return
         gap = replace(self.pending[0], ended_at=moment)
         limit = _SHORT_GATEWAY_GAP.total_seconds()
         elapsed = (moment - gap.started_at).total_seconds()
-        monotonic = record.monotonic - opening.monotonic
+        monotonic = record.monotonic - opening
         if not (0 < elapsed <= limit and 0 < monotonic <= limit):
             return
-        if _clock_changed(monotonic, moment, gap.started_at):
+        if has_clock_discontinuity(gap.started_at, moment, monotonic):
             return
         after = {state.user_id: state for state in snapshot.states}
         if _known_rosters(self.states, after):
@@ -514,10 +506,17 @@ class _GuildReplay:
                 RoomInterval(self.guild_id, channel_id, start, end, ordered)
             )
 
-    def finish(self) -> None:
+    def finalized(self) -> Self:
+        # Flush the checkpoint tail into copies and include still-open gaps.
+        detached = replace(
+            self,
+            rooms=self.rooms.copy(),
+            gaps=[*self.gaps, *self.pending],
+            last_room=self.last_room.copy(),
+        )
         if self.emitted_through is not None and self.cursor is not None:
-            self._emit(self.emitted_through, self.cursor)
-        self.gaps.extend(self.pending)
+            detached._emit(self.emitted_through, self.cursor)
+        return detached
 
     def observed_coverage(self) -> list[ObservationInterval]:
         # Subtract finalized gaps, including retrospective invalidation, from
@@ -613,11 +612,6 @@ def _inferred_rooms(
         if lower < upper
         for channel, states in _room_states(roster)
     )
-
-
-def _clock_changed(elapsed: float, wall: datetime, previous_wall: datetime) -> bool:
-    wall_elapsed = (wall - previous_wall).total_seconds()
-    return elapsed < 0 or wall_elapsed < 0 or abs(wall_elapsed - elapsed) > 5.0
 
 
 def _split_at_gaps(
