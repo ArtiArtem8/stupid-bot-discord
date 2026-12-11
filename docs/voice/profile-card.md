@@ -98,8 +98,8 @@ than short ones. Inactive dates contribute neither XP nor voice hours.
 `stupidbot.features.voice.prediction` uses the canonical XP and level projections.
 
 The small neutral caption below lifetime XP explicitly says "in voice" and shows
-approximate hours, or minutes below one hour. It is omitted with less than one
-credited voice hour, or without earning voice in the last seven local dates.
+approximate hours, or minutes below one hour. It appears when the last 30 local
+calendar dates include at least one credited voice hour and positive XP.
 These are availability guards, not calibrated accuracy thresholds. Coverage
 reports how much of the period was observed; it does not change the measured pace.
 The estimate has no confidence range or calendar completion date.

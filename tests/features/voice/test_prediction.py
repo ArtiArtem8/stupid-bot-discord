@@ -39,7 +39,6 @@ class TestVoiceHoursPrediction(unittest.TestCase):
             UTC,
             remaining_xp=Fraction(1234, 7),
             recent_xp=xp,
-            xp_policy=policy,
         )
         if estimate is None:
             self.fail("Four observed earning hours must produce a point estimate")
@@ -76,7 +75,6 @@ class TestVoiceHoursPrediction(unittest.TestCase):
                 UTC,
                 remaining_xp=Fraction(5000),
                 recent_xp=policy.calculate(timeline, 1, scope),
-                xp_policy=policy,
             )
 
         self.assertIsNotNone(predict(whole))
@@ -101,7 +99,6 @@ class TestVoiceHoursPrediction(unittest.TestCase):
                         UTC,
                         remaining_xp=Fraction(1000),
                         recent_xp=policy.calculate(timeline, 1, scope),
-                        xp_policy=policy,
                     )
                 )
 
@@ -128,7 +125,6 @@ class TestVoiceHoursPrediction(unittest.TestCase):
                     zone,
                     remaining_xp=Fraction(5000),
                     recent_xp=policy.calculate(timeline, 1, scope),
-                    xp_policy=policy,
                 )
                 if result is None:
                     self.fail("The observed DST date contains earning voice")
@@ -148,5 +144,4 @@ class TestVoiceHoursPrediction(unittest.TestCase):
                     UTC,
                     remaining_xp=Fraction(1000),
                     recent_xp=Fraction(100),
-                    xp_policy=VoiceXpPolicy(),
                 )

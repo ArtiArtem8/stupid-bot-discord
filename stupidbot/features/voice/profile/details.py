@@ -243,6 +243,5 @@ def build_xp_detail(
             timezone,
             remaining_xp=LevelPolicy().progress(breakdown.total).remaining,
             recent_xp=recent_xp,
-            xp_policy=policy,
         ),
     )
