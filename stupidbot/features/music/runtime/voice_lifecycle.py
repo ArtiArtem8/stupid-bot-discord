@@ -28,7 +28,7 @@ from stupidbot.features.music.runtime.state import StateManager
 
 logger = logging.getLogger(__name__)
 
-VOICE_TRANSITION_WINDOW_SECONDS = 5.0
+VOICE_TRANSITION_WINDOW_SECONDS = 15.0
 VOICE_TRANSITION_VALIDATION_DELAY_SECONDS = 2.0
 
 

@@ -58,16 +58,17 @@ class TestVoiceLifecycleHandlers(unittest.IsolatedAsyncioTestCase):
                 )
                 first = self.handlers._voice_transition_validation_tasks[123]
                 await first_entered.wait()
+                sleep.assert_awaited_once_with(2.0)
                 clock.monotonic.return_value = 101.0
                 await self.handlers._handle_bot_voice_state_update(
                     member, before, after
                 )
                 successor = self.handlers._voice_transition_validation_tasks[123]
                 self.assertIsNot(successor, first)
-                clock.monotonic.return_value = 105.5
+                clock.monotonic.return_value = 115.5
                 await successor_delay_entered.wait()
                 sleep.assert_awaited_with(0.5)
-                clock.monotonic.return_value = 105.75
+                clock.monotonic.return_value = 115.75
                 release_successor_delay.set()
                 await asyncio.gather(first, successor, return_exceptions=True)
                 self.connection.wait_voice_ready.assert_awaited_with(
