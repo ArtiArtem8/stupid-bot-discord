@@ -285,7 +285,11 @@ class VoiceLifecycleHandlers:
                 self._recent_voice_transitions.pop(guild_id, None)
 
     async def heal(
-        self, guild_id: int, *, expected_player: MusicPlayer | None = None
+        self,
+        guild_id: int,
+        *,
+        expected_player: MusicPlayer | None = None,
+        force_reconnect: bool = False,
     ) -> bool:
         session = self.state.get_session(guild_id)
         if session is None or not self._may_heal(guild_id, session, expected_player):
@@ -296,6 +300,12 @@ class VoiceLifecycleHandlers:
             raise RuntimeError("Healing requires an asyncio task")
         self._healing_tasks[guild_id] = task
         try:
+            if force_reconnect:
+                # Suspension closes join admission before we drain earlier joins.
+                await self.connection.drain_join(guild_id)
+                return await self.playback.recover(
+                    session, self.ui, force_reconnect=True
+                )
             return await self.playback.recover(session, self.ui)
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
             logger.warning(

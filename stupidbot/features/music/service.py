@@ -108,9 +108,16 @@ class CoreMusicService:
             guild_id
         ) or self.voice_lifecycle.is_leaving(guild_id)
 
-    async def heal(self, guild_id: int) -> bool:
-        """Attempt to heal the session for the given guild."""
-        return await self.voice_lifecycle.heal(guild_id)
+    async def reconnect(self, guild_id: int) -> bool:
+        """Replace an existing voice binding while preserving the logical session."""
+        if self._closing or self._voice_transition_in_progress(guild_id):
+            return False
+        session = self.state.get_session(guild_id)
+        if session is None or session.player is None or session.channel is None:
+            return False
+        if not self.playback.can_recover(session):
+            return False
+        return await self.voice_lifecycle.heal(guild_id, force_reconnect=True)
 
     async def join(
         self, guild: discord.Guild, channel: discord.VoiceChannel | discord.StageChannel

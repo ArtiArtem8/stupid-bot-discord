@@ -318,8 +318,14 @@ class SessionPlayback:
         )
         session.discard_current()
 
-    async def recover(self, session: MusicSession, ui: UIOrchestrator) -> bool:
-        """Preserve a usable resume or rebuild only after control is available."""
+    async def recover(
+        self,
+        session: MusicSession,
+        ui: UIOrchestrator,
+        *,
+        force_reconnect: bool = False,
+    ) -> bool:
+        """Retain a usable binding unless a manual reconnect requires replacement."""
         if not self.can_recover(session):
             return False
         self._discard_refused_run(session)
@@ -327,7 +333,9 @@ class SessionPlayback:
             async with player.operations:
                 if not self.can_recover(session):
                     return False
-                retained = await self._retain_binding(session, player)
+                retained = await self._retain_binding(
+                    session, player, force_reconnect=force_reconnect
+                )
                 if not retained:
                     if not self.can_recover(session):
                         return False
@@ -350,8 +358,18 @@ class SessionPlayback:
                 )
         return await self._rebuild(session, ui)
 
-    async def _retain_binding(self, session: MusicSession, player: MusicPlayer) -> bool:
+    async def _retain_binding(
+        self,
+        session: MusicSession,
+        player: MusicPlayer,
+        *,
+        force_reconnect: bool = False,
+    ) -> bool:
         """Keep the binding when the current player and attempt still match."""
+        if force_reconnect:
+            # An in-flight control may have completed since suspension.
+            session.suspend()
+            return False
         node = player.assigned_node
         if node is None or not self._owns_binding(session, player):
             return False

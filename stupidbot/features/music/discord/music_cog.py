@@ -798,7 +798,7 @@ class MusicCog(BaseCog):
         description=app_commands.locale_str("Reconnect after an error", domain="music"),
     )
     @app_commands.guild_only()
-    async def heal(self, interaction: Interaction) -> None:
+    async def reconnect(self, interaction: Interaction) -> None:
         context = await interaction_context(interaction, private=True)
         messages = MusicMessages(catalog("music", context.language))
         if interaction.guild_id is None:
@@ -820,7 +820,7 @@ class MusicCog(BaseCog):
         await defer_command(interaction, ephemeral=True)
 
         await self._check_command_voice(interaction)
-        restored = await self.service.heal(interaction.guild_id)
+        restored = await self.service.reconnect(interaction.guild_id)
         if restored:
             await send_warning(
                 interaction,

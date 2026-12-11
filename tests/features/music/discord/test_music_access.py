@@ -140,7 +140,7 @@ class TestRegisteredMusicPermissions(unittest.IsolatedAsyncioTestCase):
                 reason=MusicResultReason.DISCONNECTED,
             )
         )
-        self.heal = AsyncMock(return_value=True)
+        self.reconnect = AsyncMock(return_value=True)
         self.play = AsyncMock()
         self.skip = AsyncMock(
             return_value=MusicResult(
@@ -152,13 +152,13 @@ class TestRegisteredMusicPermissions(unittest.IsolatedAsyncioTestCase):
         )
         self.service.pause = self.pause
         self.service.leave = self.leave
-        self.service.heal = self.heal
+        self.service.reconnect = self.reconnect
         self.service.play = self.play
         self.service.skip = self.skip
         for command in (
             self.cog.pause,
             self.cog.leave,
-            self.cog.heal,
+            self.cog.reconnect,
             self.cog.play,
             self.cog.skip,
         ):
@@ -263,7 +263,7 @@ class TestRegisteredMusicPermissions(unittest.IsolatedAsyncioTestCase):
             (self.cog.repeat, "set_repeat", no_options),
             (self.cog.pause, "pause", no_options),
             (self.cog.resume, "resume", no_options),
-            (self.cog.heal, "heal", no_options),
+            (self.cog.reconnect, "reconnect", no_options),
         )
         for command, operation_name, options in cases:
             with self.subTest(command=command.name):
@@ -541,10 +541,10 @@ class TestRegisteredMusicPermissions(unittest.IsolatedAsyncioTestCase):
         self.item.guild.voice_client = MagicMock(
             spec=MusicPlayer, channel=self.channel, connected=False
         )
-        self.item.command = self.cog.heal
+        self.item.command = self.cog.reconnect
         self.item.data = {"name": "reconnect", "type": 1, "options": []}
         await self.bot.tree._call(self.item)
-        self.heal.assert_awaited_once_with(42)
+        self.reconnect.assert_awaited_once_with(42)
 
     async def test_registered_reconnect_accepts_unusable_cached_player(self) -> None:
         self.get_player.return_value = None
@@ -552,12 +552,12 @@ class TestRegisteredMusicPermissions(unittest.IsolatedAsyncioTestCase):
             spec=MusicPlayer, channel=self.channel, connected=False, is_stale=True
         )
         self.item.user = _member(11, 20)
-        self.item.command = self.cog.heal
+        self.item.command = self.cog.reconnect
         self.item.data = {"name": "reconnect", "type": 1, "options": []}
 
         await self.bot.tree._call(self.item)
 
-        self.heal.assert_awaited_once_with(42)
+        self.reconnect.assert_awaited_once_with(42)
         self.assertFalse(self.item.command_failed)
         self.feedback.assert_awaited_once()
         self.assertEqual(self.feedback.call_args.kwargs["title"], "Restored")
@@ -570,14 +570,14 @@ class TestRegisteredMusicPermissions(unittest.IsolatedAsyncioTestCase):
         self.item.guild.voice_client = MagicMock(
             spec=MusicPlayer, channel=self.channel, connected=False
         )
-        self.heal.return_value = False
+        self.reconnect.return_value = False
         self.item.user = _member(11, 20)
-        self.item.command = self.cog.heal
+        self.item.command = self.cog.reconnect
         self.item.data = {"name": "reconnect", "type": 1, "options": []}
 
         await self.bot.tree._call(self.item)
 
-        self.heal.assert_awaited_once_with(42)
+        self.reconnect.assert_awaited_once_with(42)
         self.feedback.assert_awaited_once()
         self.assertEqual(self.feedback.call_args.kwargs["title"], "Not restored")
         self.assertEqual(
@@ -593,12 +593,12 @@ class TestRegisteredMusicPermissions(unittest.IsolatedAsyncioTestCase):
         self.get_player.return_value = None
         self.item.guild.voice_client = None
         self.item.user = _member(11, None, manager=True)
-        self.item.command = self.cog.heal
+        self.item.command = self.cog.reconnect
         self.item.data = {"name": "reconnect", "type": 1, "options": []}
 
         await self.bot.tree._call(self.item)
 
-        self.heal.assert_not_awaited()
+        self.reconnect.assert_not_awaited()
         self.feedback.assert_awaited_once()
         self.assertEqual(self.feedback.call_args.kwargs["description"], "no player")
         self.assertTrue(self.feedback.call_args.kwargs["ephemeral"])
@@ -611,12 +611,12 @@ class TestRegisteredMusicPermissions(unittest.IsolatedAsyncioTestCase):
             spec=MusicPlayer, channel=self.channel, connected=False
         )
         self.item.user = _member(11, 30)
-        self.item.command = self.cog.heal
+        self.item.command = self.cog.reconnect
         self.item.data = {"name": "reconnect", "type": 1, "options": []}
 
         await self.bot.tree._call(self.item)
 
-        self.heal.assert_not_awaited()
+        self.reconnect.assert_not_awaited()
         self.assertTrue(self.item.command_failed)
         self.feedback.assert_awaited_once()
         self.assertTrue(self.feedback.call_args.kwargs["ephemeral"])
