@@ -116,9 +116,10 @@ class PreferencesRepository:
     async def reserve_prompt_if_due(
         self, user_id: int, now: datetime
     ) -> ReminderReservation | None:
-        """Count one successful personal profile use and reserve a due prompt."""
+        """Count personal profile uses only while another prompt is possible."""
         now_us = utc_microseconds(now)
         table = preference_reminders
+        can_prompt = table.c.dismissed.is_(False) & (table.c.prompt_count < 2)
         async with self._database.transaction() as connection:
             await ensure_user(connection, user_id)
             initial = insert(table).values(
@@ -133,6 +134,7 @@ class PreferencesRepository:
                 initial.on_conflict_do_update(
                     index_elements=[table.c.user_id],
                     set_={"eligible_uses": table.c.eligible_uses + 1},
+                    where=can_prompt,
                 )
             )
             token = uuid4().hex
@@ -141,8 +143,7 @@ class PreferencesRepository:
                 .where(
                     table.c.user_id == user_id,
                     table.c.eligible_uses >= 2,
-                    table.c.prompt_count < 2,
-                    table.c.dismissed.is_(False),
+                    can_prompt,
                     (table.c.last_prompt_us.is_(None))
                     | (table.c.last_prompt_us <= now_us - _REMINDER_INTERVAL_US),
                 )
