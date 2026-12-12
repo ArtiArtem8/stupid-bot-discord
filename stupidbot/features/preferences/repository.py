@@ -85,12 +85,11 @@ class PreferencesRepository:
             if current.revision != proposed.revision:
                 raise PreferenceConflictError(current)
             if scope is PreferenceScope.USER:
+                await ensure_user(connection, subject_id)
                 await _complete_setup(connection, subject_id)
             if current == proposed:
                 return current
-            if scope is PreferenceScope.USER:
-                await ensure_user(connection, subject_id)
-            else:
+            if scope is PreferenceScope.GUILD:
                 await ensure_guild(connection, subject_id)
             saved = Preferences(
                 proposed.language, proposed.timezone, current.revision + 1
@@ -196,7 +195,6 @@ async def _read_preferences(
 
 async def _complete_setup(connection: AsyncConnection, user_id: int) -> None:
     """Stop onboarding reminders after an explicit personal settings save."""
-    await ensure_user(connection, user_id)
     table = preference_reminders
     statement = insert(table).values(
         user_id=user_id,
