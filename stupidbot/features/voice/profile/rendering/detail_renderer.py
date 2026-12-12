@@ -68,7 +68,7 @@ class DetailCardRenderer:
         name: Literal["activity", "people", "xp"],
         identity: DetailIdentity,
         period: DetailPeriod,
-    ) -> tuple[Element, dict[str, Element], VoiceMessages]:
+    ) -> tuple[Element, dict[str, Element]]:
         root, nodes = check_template(
             (self.assets / f"{name}.svg").read_bytes(),
             frozenset(
@@ -125,7 +125,7 @@ class DetailCardRenderer:
             style(nodes["avatar-fallback"], "display", "none")
         else:
             style(nodes["user-avatar"], "display", "none")
-        return root, nodes, messages
+        return root, nodes
 
     def _png(
         self,
@@ -164,7 +164,8 @@ class DetailCardRenderer:
         self, detail: ActivityDetail, identity: DetailIdentity
     ) -> bytes:
         """Render local clock spans separately from observation gaps and future."""
-        root, nodes, messages = self._document("activity", identity, detail.period)
+        root, nodes = self._document("activity", identity, detail.period)
+        messages = VoiceMessages(catalog("voice", identity.card.language))
         presence = detail.presence
         if detail.period.observed_seconds or presence.total_seconds:
             values = (
@@ -212,7 +213,8 @@ class DetailCardRenderer:
     ) -> bytes:
         """Render aligned shared and one-on-one durations, without avatars."""
         detail = presentation.detail
-        root, nodes, messages = self._document("people", identity, detail.period)
+        root, nodes = self._document("people", identity, detail.period)
+        messages = VoiceMessages(catalog("voice", identity.card.language))
         if detail.companions:
             style(nodes["empty-people"], "display", "none")
         for i in range(5):
@@ -264,7 +266,8 @@ class DetailCardRenderer:
 
     def render_xp(self, detail: XpDetail, identity: DetailIdentity) -> bytes:
         """Format exact policy components only at the presentation boundary."""
-        root, nodes, messages = self._document("xp", identity, detail.period)
+        root, nodes = self._document("xp", identity, detail.period)
+        messages = VoiceMessages(catalog("voice", identity.card.language))
         xp = detail.breakdown
         total = xp.total
         positive = {
