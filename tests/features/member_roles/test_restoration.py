@@ -67,8 +67,9 @@ class TestGuildMonitoring(unittest.IsolatedAsyncioTestCase):
         await self.manager.set_enabled(10, False)
         await self.manager.set_enabled(10, True)
 
-        self.assertTrue(await self.manager.is_enabled(10))
-        self.assertIsNone(await self.manager.get_ttl(10))
+        settings = await self.manager.get_settings(10)
+        self.assertTrue(settings.enabled)
+        self.assertIsNone(settings.ttl_days)
 
     async def test_empty_leave_replaces_previously_retained_roles(self) -> None:
         previous = await self._store_snapshot(
@@ -91,8 +92,9 @@ class TestGuildMonitoring(unittest.IsolatedAsyncioTestCase):
 
         await self.manager.set_enabled(10, False)
 
-        self.assertFalse(await self.manager.is_enabled(10))
-        self.assertEqual(await self.manager.get_ttl(10), 3)
+        settings = await self.manager.get_settings(10)
+        self.assertFalse(settings.enabled)
+        self.assertEqual(settings.ttl_days, 3)
 
     async def test_restore_snapshot_validates_roles_and_deletes_exact_snapshot(
         self,
