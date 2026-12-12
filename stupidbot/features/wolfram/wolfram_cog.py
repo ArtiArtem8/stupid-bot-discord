@@ -349,7 +349,8 @@ class WolframCog(BaseCog):
             return
 
         public = await interaction_context(interaction, private=False)
-        embed = build_text_results_embed(result, query, language=public.language)
+        if public.language != context.language:
+            embed = build_text_results_embed(result, query, language=public.language)
         msg = await interaction.channel.send(embed=embed)
         await FeedbackUI.send(
             interaction,
