@@ -282,6 +282,60 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertIs(resumed.reason, MusicResultReason.RESUMED)
         self.assertFalse(self.remote["paused"])
 
+    async def test_reconnect_replaces_healthy_player_after_pending_pause(self) -> None:
+        service = self.components.service
+        run = self.session.current
+        waiting = self.session.snapshot().queue
+        attempt = self._attempt(self.original)
+        started = asyncio.Event()
+
+        async def reconnect() -> bool:
+            started.set()
+            return await service.reconnect(1)
+
+        async with self.original.operations:
+            task = asyncio.create_task(reconnect())
+            await asyncio.wait_for(started.wait(), 2)
+            self.assertFalse(await service.reconnect(1))
+            self.assertFalse(await self.components.voice_lifecycle.heal(1))
+            await self.original.pause()
+            self.original.update_state(
+                {"time": 1001, "position": 12500, "connected": True, "ping": 1}
+            )
+
+        self.assertTrue(await asyncio.wait_for(task, 2))
+        player = self._current_player()
+        self.assertIsNot(player, self.original)
+        self.assertTrue(self.original.disconnect_started)
+        self.assertIs(self._attempt(player).entry, attempt.entry)
+        self.assertEqual(self.remote["state"]["position"], 12500)
+        self.assertTrue(self.remote["paused"])
+        self.assertEqual(self.remote["volume"], 37)
+        await self.components.playback_events._on_track_end(
+            self._end_event(self.original, attempt)
+        )
+        self.assertIs(self.session.current, run)
+        self.assertEqual(self.session.snapshot().queue, waiting)
+        self.assertIsNone(self.session.recovery_deadline)
+
+    async def test_leave_cancels_reconnect_and_blocks_competing_join(self) -> None:
+        service = self.components.service
+        entered = asyncio.Event()
+
+        async def connect(**_kwargs: object) -> None:
+            entered.set()
+            await asyncio.Future()
+
+        with patch.object(self.channel, "connect", side_effect=connect):
+            task = asyncio.create_task(service.reconnect(1))
+            await asyncio.wait_for(entered.wait(), 2)
+            result, _ = await service.join(self.guild, self.channel)
+            self.assertIs(result, VoiceCheckResult.RECOVERING)
+            self.assertTrue((await service.leave(self.guild)).is_success)
+            self.assertTrue(task.cancelled())
+        self.assertIsNone(self.components.state.get_session(1))
+        self.assertIsNone(self.guild.voice_client)
+
     async def test_resumed_player_keeps_current_waiting_controller_and_pause(
         self,
     ) -> None:
