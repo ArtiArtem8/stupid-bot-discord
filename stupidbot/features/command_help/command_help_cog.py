@@ -93,16 +93,26 @@ class PrefixBlockerCog(commands.Cog):
             return mapping
 
     async def _format_suggestion(self, message: Message, suggestion: Suggestion) -> str:
-        """Link the root command, falling back to the full local command name."""
+        """Link the registered command or show its full local name."""
         guild_id = message.guild.id if message.guild else None
+        fallback = f"`/{suggestion.key}`"
         try:
             app_map = await self._get_app_command_map(guild_id)
-            root = app_map.get(suggestion.root_name)
-            if root is None:
-                return f"`/{suggestion.key}`"
-            return root.mention
         except discord.HTTPException:
-            return f"`/{suggestion.key}`"
+            return fallback
+
+        root = app_map.get(suggestion.root_name)
+        if root is None:
+            return fallback
+        if root.name == suggestion.key:
+            return root.mention
+        for option in root.options:
+            if (
+                isinstance(option, app_commands.AppCommandGroup)
+                and option.qualified_name == suggestion.key
+            ):
+                return option.mention
+        return fallback
 
     @commands.Cog.listener()
     async def on_message(self, message: Message) -> None:
