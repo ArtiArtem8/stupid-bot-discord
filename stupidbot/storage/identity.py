@@ -1,5 +1,6 @@
 """Validate shared representations and create minimal identity/context rows."""
 
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
@@ -49,12 +50,21 @@ async def ensure_member(
     connection: AsyncConnection, guild_id: int, user_id: int
 ) -> None:
     """Create a known guild context, not a claim of current membership."""
+    await ensure_members(connection, guild_id, (user_id,))
+
+
+async def ensure_members(
+    connection: AsyncConnection, guild_id: int, user_ids: Iterable[int]
+) -> None:
+    """Register member identities and ensure the guild even for an empty roster."""
     await ensure_guild(connection, guild_id)
-    await ensure_user(connection, user_id)
+    members = [{"user_id": discord_id(user_id)} for user_id in user_ids]
+    if not members:
+        return
+    await connection.execute(insert(users).on_conflict_do_nothing(), members)
     await connection.execute(
-        insert(guild_members)
-        .values(guild_id=guild_id, user_id=user_id)
-        .on_conflict_do_nothing()
+        insert(guild_members).values(guild_id=guild_id).on_conflict_do_nothing(),
+        members,
     )
 
 

@@ -29,8 +29,7 @@ from stupidbot.storage.database import Database
 from stupidbot.storage.identity import (
     discord_id,
     ensure_channel,
-    ensure_guild,
-    ensure_member,
+    ensure_members,
     from_microseconds,
     utc_microseconds,
 )
@@ -358,8 +357,15 @@ async def _insert_record(
     states: list[StateValues],
 ) -> int:
     guild_id = envelope["guild_id"]
+    if states and guild_id is None:
+        raise ValueError("Voice states require a guild context")
     if guild_id is not None:
-        await ensure_guild(connection, guild_id)
+        user_ids = (state["user_id"] for state in states)
+        await ensure_members(connection, guild_id, user_ids)
+        for channel_id in dict.fromkeys(state["channel_id"] for state in states):
+            if channel_id is not None:
+                await ensure_channel(connection, channel_id, guild_id)
+
     record_id = (
         await connection.execute(
             insert(voice_records)
@@ -367,17 +373,12 @@ async def _insert_record(
             .returning(voice_records.c.record_id)
         )
     ).scalar_one()
-    for position, state in enumerate(states):
-        if guild_id is None:
-            raise ValueError("Voice states require a guild context")
-        await ensure_member(connection, guild_id, state["user_id"])
-        if state["channel_id"] is not None:
-            await ensure_channel(connection, state["channel_id"], guild_id)
-        await connection.execute(
-            insert(voice_record_states).values(
-                record_id=record_id, position=position, guild_id=guild_id, **state
-            )
-        )
+    if not states:
+        return record_id
+    await connection.execute(
+        insert(voice_record_states).values(record_id=record_id, guild_id=guild_id),
+        [{"position": position, **state} for position, state in enumerate(states)],
+    )
     return record_id
 
 

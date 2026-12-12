@@ -153,6 +153,24 @@ class TestVoiceRepository(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
+    async def test_shared_channel_rosters_replay_like_live_analytics(self) -> None:
+        first = (human(7, 10), human(3, 20), human(5, 10))
+        second = (human(5, 20), human(7, 10), human(3, 20))
+        facts = (
+            record(0, VoiceSnapshot(first)),
+            record(5, VoiceSnapshot(second)),
+            record(10, VoiceSnapshot(())),
+        )
+        await self.analytics.append("initial", facts[:1])
+        await self.analytics.start()
+        await self.analytics.append("changes", facts[1:])
+        live = await self.analytics.snapshot(1)
+        self.assertTrue(live.timeline.rooms)
+
+        history = await self.store.history()
+        self.assertEqual(raw_records(history), facts)
+        self.assertEqual(VoiceReplayState(history.batches).snapshot(1), live.timeline)
+
     async def test_history_tail_preserves_batch_provenance_and_frontier(self) -> None:
         first = record(0, VoiceSnapshot((human(),)))
         second = record(5, VoiceCheckpoint(), guild=None)
