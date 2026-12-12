@@ -64,15 +64,16 @@ def credited_rooms(
     """Select and clip credited rooms without changing the shared timeline."""
     result: list[RoomInterval] = []
     for room in timeline.rooms:
-        selected = room
         if room.gaps or not scope.includes(room):
             continue
+        selected = room
         if scope.time_range is not None:
             start = max(room.started_at, scope.time_range.start)
             end = min(room.ended_at, scope.time_range.end)
             if start >= end:
                 continue
-            selected = replace(room, started_at=start, ended_at=end)
+            if start != room.started_at or end != room.ended_at:
+                selected = replace(room, started_at=start, ended_at=end)
         result.append(selected)
     return tuple(result)
 

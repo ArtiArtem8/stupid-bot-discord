@@ -100,42 +100,37 @@ class XpDetail:
 
 
 def _period(
-    timeline: VoiceTimeline, guild_id: int, as_of: datetime, timezone: tzinfo
+    window: TimeRange, coverage: tuple[TimeRange, ...], timezone: tzinfo
 ) -> DetailPeriod:
-    window = local_calendar_range(as_of, timezone, 30)
-    today = as_of.astimezone(timezone).date()
+    start, end = window.start, window.end
+    observed = sum(
+        max(0.0, (min(end, item.end) - max(start, item.start)).total_seconds())
+        for item in coverage
+    )
     return DetailPeriod(
         window,
-        window.start.astimezone(timezone).date(),
-        today,
+        start.astimezone(timezone).date(),
+        end.astimezone(timezone).date(),
         str(timezone),
-        _observed_seconds(timeline, guild_id, window.start, window.end),
+        observed,
     )
 
 
-def _observed_seconds(
-    timeline: VoiceTimeline, guild_id: int, start: datetime, end: datetime
-) -> float:
-    return sum(
-        max(0.0, (min(end, item.end) - max(start, item.start)).total_seconds())
-        for item in observation_ranges(timeline, guild_id)
-    )
+def _recent_period(
+    as_of: datetime, timezone: tzinfo, coverage: tuple[TimeRange, ...]
+) -> DetailPeriod:
+    return _period(local_calendar_range(as_of, timezone, 30), coverage, timezone)
 
 
-def _lifetime_period(
+def _summary_periods(
     timeline: VoiceTimeline, guild_id: int, as_of: datetime, timezone: tzinfo
-) -> DetailPeriod | None:
+) -> tuple[DetailPeriod, DetailPeriod | None]:
+    coverage = observation_ranges(timeline, guild_id)
+    recent = _recent_period(as_of, timezone, coverage)
     start = history_start(timeline, guild_id)
     if start is None or start >= as_of:
-        return None
-    window = TimeRange(start, as_of)
-    return DetailPeriod(
-        window,
-        window.start.astimezone(timezone).date(),
-        as_of.astimezone(timezone).date(),
-        str(timezone),
-        _observed_seconds(timeline, guild_id, window.start, window.end),
-    )
+        return recent, None
+    return recent, _period(TimeRange(start, as_of), coverage, timezone)
 
 
 def build_activity_detail(
@@ -146,7 +141,7 @@ def build_activity_detail(
     timezone: tzinfo = UTC,
 ) -> ActivityDetail:
     """Build 30 date columns, clipping today's possible time at as_of."""
-    period = _period(timeline, guild_id, as_of, timezone)
+    period = _recent_period(as_of, timezone, observation_ranges(timeline, guild_id))
     scope = VoiceScope(guild_id=guild_id, time_range=period.time_range)
     measured = activity(timeline, user_id, scope, timezone=timezone)
     days = daily_voice_activity(
@@ -191,8 +186,7 @@ def build_people_detail(
     timezone: tzinfo = UTC,
 ) -> PeopleDetail:
     """Build human and bot co-presence without computing activity or XP."""
-    period = _period(timeline, guild_id, as_of, timezone)
-    lifetime = _lifetime_period(timeline, guild_id, as_of, timezone)
+    period, lifetime = _summary_periods(timeline, guild_id, as_of, timezone)
     recent_scope = VoiceScope(guild_id=guild_id, time_range=period.time_range)
     scope = VoiceScope(guild_id=guild_id, time_range=(lifetime or period).time_range)
     people = sorted(
@@ -222,8 +216,7 @@ def build_xp_detail(
     timezone: tzinfo = UTC,
 ) -> XpDetail:
     """Explain only XP, preserving Fraction components through presentation."""
-    period = _period(timeline, guild_id, as_of, timezone)
-    lifetime = _lifetime_period(timeline, guild_id, as_of, timezone)
+    period, lifetime = _summary_periods(timeline, guild_id, as_of, timezone)
     scope = VoiceScope(guild_id=guild_id, time_range=period.time_range)
     lifetime_scope = VoiceScope(
         guild_id=guild_id, time_range=(lifetime or period).time_range
