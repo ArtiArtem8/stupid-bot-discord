@@ -35,8 +35,7 @@ async def safe_fetch_member(
 ) -> discord.Member | None:
     """Use the cached member or fetch it, retrying one server error.
 
-    Return ``None`` for missing members, denied access and HTTP 400 responses.
-    Other request failures propagate.
+    Skip this member on HTTP failure so other birthdays can proceed.
     """
     member = guild.get_member(user_id)
     if member:
@@ -53,7 +52,13 @@ async def safe_fetch_member(
                 continue
             if exc.status in (400, 403, 404):
                 return None
-            raise
+            logger.warning(
+                "Birthday member lookup failed for guild %s user %s: HTTP %s",
+                guild.id,
+                user_id,
+                exc.status,
+            )
+            return None
     return None
 
 
