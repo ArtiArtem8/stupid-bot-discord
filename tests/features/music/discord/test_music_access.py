@@ -563,35 +563,38 @@ class TestRegisteredMusicPermissions(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.feedback.call_args.kwargs["title"], "Restored")
         self.assertTrue(self.feedback.call_args.kwargs["ephemeral"])
 
-    async def test_reconnect_reports_ongoing_recovery_without_requesting_a_retry(
-        self,
-    ) -> None:
+    async def _assert_reconnecting_reply(self) -> None:
+        self.feedback_patch.stop()
+        self.item.user = _member(11, 20)
+        self.item.command = self.cog.reconnect
+        self.item.data = {"name": "reconnect", "type": 1, "options": []}
+
+        await self.bot.tree._call(self.item)
+
+        self.item.response.defer.assert_awaited_once_with(thinking=True, ephemeral=True)
+        self.item.edit_original_response.assert_awaited_once()
+        self.item.followup.send.assert_not_awaited()
+        self.item.edit_original_response.return_value.delete.assert_not_called()
+        embed = self.item.edit_original_response.call_args.kwargs["embed"]
+        self.assertEqual(embed.color.value, FeedbackType.INFO.value)
+        self.assertEqual(
+            embed.description,
+            "Reconnecting automatically. You don't need to repeat the command.",
+        )
+
+    async def test_reconnect_reports_background_recovery(self) -> None:
         def start_recovery(_guild_id: int) -> bool:
             self.service.voice_lifecycle.is_healing = MagicMock(return_value=True)
             return False
 
         self.reconnect.side_effect = start_recovery
-        self.item.user = _member(11, 20)
-        self.item.command = self.cog.reconnect
-        self.item.data = {"name": "reconnect", "type": 1, "options": []}
-
-        for attempt in (1, 2):
-            with self.subTest(attempt=attempt):
-                self.feedback.reset_mock()
-                self.item.extras = {}
-                self.item.response.is_done.return_value = False
-                self.item.response.type = None
-                await self.bot.tree._call(self.item)
-
-                self.feedback.assert_awaited_once()
-                reply = self.feedback.call_args.kwargs
-                self.assertEqual(reply["feedback_type"], FeedbackType.INFO)
-                self.assertTrue(reply["ephemeral"])
-                self.assertEqual(
-                    reply["description"],
-                    "Reconnecting automatically. You don't need to repeat the command.",
-                )
+        await self._assert_reconnecting_reply()
         self.reconnect.assert_awaited_once_with(42)
+
+    async def test_reconnect_during_recovery_does_not_restart_it(self) -> None:
+        self.service.voice_lifecycle.is_healing = MagicMock(return_value=True)
+        await self._assert_reconnecting_reply()
+        self.reconnect.assert_not_awaited()
 
     async def test_registered_reconnect_failure_does_not_claim_a_connection(
         self,

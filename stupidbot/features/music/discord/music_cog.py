@@ -833,7 +833,9 @@ class MusicCog(BaseCog):
             return
 
         if self.service.voice_lifecycle.is_healing(interaction.guild_id):
-            await send_info(interaction, messages.reconnecting(), ephemeral=True)
+            await send_info(
+                interaction, messages.reconnecting(), delete_after=None, ephemeral=True
+            )
             return
 
         await send_warning(
