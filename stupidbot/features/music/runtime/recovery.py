@@ -178,7 +178,7 @@ class SessionPlayback:
         track: mafic.Track,
         run: MusicRun | None,
     ) -> None:
-        position = self._launch_position(track, run)
+        position = run.launch_position(track) if run else 0
         paused = run.paused if run else False
         warm = (
             position > RESTORE_SEEK_THRESHOLD_MS
@@ -236,18 +236,6 @@ class SessionPlayback:
                 session.guild_id,
                 type(exc).__name__,
             )
-
-    @staticmethod
-    def _launch_position(track: mafic.Track, run: MusicRun | None) -> int:
-        position = run.position if run is not None else None
-        if (
-            position is None
-            or not track.seekable
-            or track.stream
-            or position >= track.length
-        ):
-            return 0
-        return position
 
     async def _finish_warm_start(
         self,

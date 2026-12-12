@@ -778,6 +778,18 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         await self.original.disconnect(force=True)
         return run, track
 
+    async def test_recovery_rechecks_position_against_shorter_source(self) -> None:
+        run, track = await self._prepare_warm_outage()
+        self.assertEqual(run.position, 12500)
+        track.length = 12500
+
+        with patch.object(mafic.Node, "fetch_tracks", return_value=[track]):
+            await self._ready(new_session=True)
+
+        self.assertEqual(self.launches[-1], ("current", 0, False))
+        self.assertEqual(self.remote["state"]["position"], 0)
+        self.assertIs(self.session.current, run)
+
     async def test_warm_recovery_delays_seek_after_paused_launch(self) -> None:
         run, track = await self._prepare_warm_outage()
         order: list[tuple[str, int]] = []
