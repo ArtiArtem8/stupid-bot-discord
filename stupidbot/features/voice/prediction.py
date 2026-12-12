@@ -4,10 +4,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta, tzinfo
 from fractions import Fraction
 
-from stupidbot.features.voice.scope import (
-    VoiceScope,
-    credited_rooms,
-)
+from stupidbot.features.voice.scope import VoiceScope, credited_rooms
 from stupidbot.features.voice.timeline import RoomInterval, VoiceTimeline
 
 
@@ -42,11 +39,13 @@ def estimate_voice_hours(
     """
     if scope.time_range is None or scope.guild_id is None:
         raise ValueError("Voice-hour estimates require a guild and finite window")
+    if recent_xp <= 0:
+        return None
     rooms = tuple(
         room for room in credited_rooms(timeline, scope) if user_id in room.humans
     )
     evidence = Fraction(str(sum(room.seconds for room in rooms))) / 3600
-    if evidence < 1 or recent_xp <= 0:
+    if evidence < 1:
         return None
     pace = recent_xp / evidence
     return VoiceHoursEstimate(

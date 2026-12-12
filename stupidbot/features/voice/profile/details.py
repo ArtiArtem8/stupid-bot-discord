@@ -230,7 +230,7 @@ def build_xp_detail(
     )
     policy = VoiceXpPolicy()
     breakdown = policy.explain(timeline, user_id, lifetime_scope)
-    recent_xp = policy.explain(timeline, user_id, scope).total
+    recent_xp = policy.calculate(timeline, user_id, scope)
     return XpDetail(
         period,
         breakdown,
