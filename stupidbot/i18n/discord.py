@@ -24,6 +24,19 @@ def fallback_timezone() -> ZoneInfo:
         return ZoneInfo("UTC")
 
 
+def _discord_context(
+    locale: discord.Locale | None,
+    default_timezone: ZoneInfo,
+    preferences: Preferences | None = None,
+) -> PresentationContext:
+    return resolve_context(
+        language=preferences.language if preferences is not None else None,
+        timezone=preferences.timezone if preferences is not None else None,
+        locale=locale.value if isinstance(locale, discord.Locale) else None,
+        fallback_timezone=default_timezone,
+    )
+
+
 async def interaction_context(
     interaction: discord.Interaction, *, private: bool
 ) -> PresentationContext:
@@ -39,13 +52,7 @@ async def interaction_context(
     if isinstance(cached, PresentationContext):
         return cached
     locale = interaction.locale if personal else interaction.guild_locale
-    locale_value = locale.value if isinstance(locale, discord.Locale) else None
-    fallback = resolve_context(
-        language=None,
-        timezone=None,
-        locale=locale_value,
-        fallback_timezone=fallback_timezone(),
-    )
+    fallback = _discord_context(locale, fallback_timezone())
     interaction.extras[key] = fallback
     if interaction.extras.get("stupidbot.preferences.failed"):
         return fallback
@@ -62,12 +69,7 @@ async def interaction_context(
         raise ValueError("Guild preferences require a guild")
     interaction.extras["stupidbot.preferences.failed"] = True
     preferences = await repository.get(scope, subject_id)
-    resolved = resolve_context(
-        language=preferences.language,
-        timezone=preferences.timezone,
-        locale=locale_value,
-        fallback_timezone=fallback.timezone,
-    )
+    resolved = _discord_context(locale, fallback.timezone, preferences)
     interaction.extras["stupidbot.preferences.failed"] = False
     interaction.extras[key] = resolved
     if personal:
@@ -116,24 +118,13 @@ async def guild_context(client: discord.Client, guild_id: int) -> PresentationCo
     """
     guild = client.get_guild(guild_id)
     locale = guild.preferred_locale if guild is not None else None
-    locale_value = locale.value if isinstance(locale, discord.Locale) else None
-    fallback = resolve_context(
-        language=None,
-        timezone=None,
-        locale=locale_value,
-        fallback_timezone=fallback_timezone(),
-    )
+    fallback = _discord_context(locale, fallback_timezone())
     repository: object = getattr(client, "preferences_repository", None)
     if not isinstance(repository, PreferencesRepository):
         return fallback
     try:
         preferences = await repository.get(PreferenceScope.GUILD, guild_id)
-        return resolve_context(
-            language=preferences.language,
-            timezone=preferences.timezone,
-            locale=locale_value,
-            fallback_timezone=fallback.timezone,
-        )
+        return _discord_context(locale, fallback.timezone, preferences)
     except Exception:
         logger.warning("Guild preferences unavailable; using presentation defaults")
         logger.debug("Guild preferences lookup failed", exc_info=True)
@@ -156,9 +147,4 @@ async def message_context(
         if isinstance(repository, PreferencesRepository)
         else None
     )
-    return resolve_context(
-        language=preferences.language if preferences is not None else None,
-        timezone=preferences.timezone if preferences is not None else None,
-        locale=None,
-        fallback_timezone=fallback_timezone(),
-    )
+    return _discord_context(None, fallback_timezone(), preferences)
