@@ -29,8 +29,6 @@ def random_answer(text: str, answers: list[str]) -> str:
             score *= codepoint
         elif codepoint % 3 == 0:
             score += codepoint**2 // 2
-        elif codepoint % 5 == 0 or index % 17 == 0:
-            score += hash(codepoint)
         else:
             score += codepoint
     return answers[score % len(answers)]
