@@ -93,19 +93,23 @@ async def ensure_channel(
         )
 
 
-async def ensure_role(connection: AsyncConnection, role_id: int, guild_id: int) -> None:
-    """Create a role identity in exactly one guild without a live API lookup."""
-    discord_id(role_id)
-    await ensure_guild(connection, guild_id)
+async def ensure_roles(
+    connection: AsyncConnection, guild_id: int, role_ids: Iterable[int]
+) -> None:
+    """Register roles for an existing guild and reject any conflicting owner."""
+    ids = [discord_id(role_id) for role_id in role_ids]
+    if not ids:
+        return
     await connection.execute(
-        insert(roles)
-        .values(role_id=role_id, guild_id=guild_id)
-        .on_conflict_do_nothing()
+        insert(roles).values(guild_id=discord_id(guild_id)).on_conflict_do_nothing(),
+        [{"role_id": role_id} for role_id in ids],
     )
-    known = await connection.scalar(
-        select(roles.c.guild_id).where(roles.c.role_id == role_id)
+    conflict = await connection.scalar(
+        select(roles.c.role_id)
+        .where(roles.c.role_id.in_(ids), roles.c.guild_id != guild_id)
+        .limit(1)
     )
-    if known != guild_id:
+    if conflict is not None:
         raise ValueError("Role belongs to a different guild")
 
 

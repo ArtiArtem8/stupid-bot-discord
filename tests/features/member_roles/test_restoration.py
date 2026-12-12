@@ -71,6 +71,20 @@ class TestGuildMonitoring(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(settings.enabled)
         self.assertIsNone(settings.ttl_days)
 
+    async def test_foreign_role_rolls_back_the_whole_snapshot_replacement(self) -> None:
+        now = datetime.now(UTC)
+        previous = await self._store_snapshot(SnapshotInput(20, "member", [9, 7], now))
+        await self.repository.set_enabled(11, True)
+        await self.repository.save(11, 21, "other", [8], now)
+
+        with self.assertRaisesRegex(ValueError, "different guild"):
+            await self.repository.save(10, 20, "member", [6, 8], now)
+
+        self.assertEqual(await self.manager.get_snapshot(10, 20), previous)
+        self.assertEqual(previous.roles, [9, 7])
+        # The role inserted before the conflict must still be free for another guild.
+        await self.repository.save(11, 21, "other", [8, 6], now)
+
     async def test_empty_leave_replaces_previously_retained_roles(self) -> None:
         previous = await self._store_snapshot(
             SnapshotInput(20, "member", [7], datetime.now(UTC))

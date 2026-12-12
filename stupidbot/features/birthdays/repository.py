@@ -24,9 +24,8 @@ from stupidbot.storage.database import Database
 from stupidbot.storage.identity import (
     discord_id,
     ensure_channel,
-    ensure_guild,
     ensure_member,
-    ensure_role,
+    ensure_roles,
 )
 from stupidbot.storage.schema import (
     birthday_deliveries,
@@ -194,10 +193,9 @@ class BirthdayRepository:
     ) -> None:
         """Change delivery settings without replacing members or history."""
         async with self._database.transaction() as connection:
-            await ensure_guild(connection, guild_id)
             await ensure_channel(connection, channel_id, guild_id)
             if birthday_role_id is not None:
-                await ensure_role(connection, birthday_role_id, guild_id)
+                await ensure_roles(connection, guild_id, (birthday_role_id,))
             statement = insert(birthday_settings).values(
                 guild_id=guild_id,
                 guild_name_hint=server_name,
