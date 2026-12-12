@@ -85,6 +85,7 @@
     "ui\u0004Please leave this alone; it is not your message.",
     "ui\u0004Queue repeat is **on**",
     "ui\u0004Recent tracks:",
+    "ui\u0004Reconnecting automatically. You don't need to repeat the command.",
     "ui\u0004Reconnection attempted",
     "ui\u0004Remove",
     "ui\u0004Removed from the queue",

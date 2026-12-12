@@ -264,6 +264,10 @@ msgid "Reconnect after an error"
 msgstr "오류 발생 후 다시 연결"
 
 msgctxt "ui"
+msgid "Reconnecting automatically. You don't need to repeat the command."
+msgstr "자동으로 다시 연결하고 있습니다. 명령어를 다시 입력할 필요가 없습니다."
+
+msgctxt "ui"
 msgid "Reconnection attempted"
 msgstr "다시 연결을 시도했습니다"
 

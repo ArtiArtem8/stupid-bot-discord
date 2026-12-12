@@ -303,7 +303,10 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
                 {"time": 1001, "position": 12500, "connected": True, "ping": 1}
             )
 
-        self.assertTrue(await asyncio.wait_for(task, 2))
+        with self.assertNoLogs(
+            "stupidbot.features.music.runtime.connection", "WARNING"
+        ):
+            self.assertTrue(await asyncio.wait_for(task, 2))
         player = self._current_player()
         self.assertIsNot(player, self.original)
         self.assertTrue(self.original.disconnect_started)

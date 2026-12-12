@@ -293,6 +293,10 @@ msgid "Reconnect after an error"
 msgstr "Reconnect after an error"
 
 msgctxt "ui"
+msgid "Reconnecting automatically. You don't need to repeat the command."
+msgstr "Reconnecting automatically. You don't need to repeat the command."
+
+msgctxt "ui"
 msgid "Reconnection attempted"
 msgstr "Reconnection attempted"
 

@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 import discord
 
 from stupidbot.app.bot import StupidBot
-from stupidbot.discord_ui.feedback import FeedbackUI
+from stupidbot.discord_ui.feedback import FeedbackType, FeedbackUI
 from stupidbot.features.music.discord import music_cog
 from stupidbot.features.music.discord.access import MusicAction, can_control_music
 from stupidbot.features.music.discord.music_cog import MusicCog
@@ -562,6 +562,36 @@ class TestRegisteredMusicPermissions(unittest.IsolatedAsyncioTestCase):
         self.feedback.assert_awaited_once()
         self.assertEqual(self.feedback.call_args.kwargs["title"], "Restored")
         self.assertTrue(self.feedback.call_args.kwargs["ephemeral"])
+
+    async def test_reconnect_reports_ongoing_recovery_without_requesting_a_retry(
+        self,
+    ) -> None:
+        def start_recovery(_guild_id: int) -> bool:
+            self.service.voice_lifecycle.is_healing = MagicMock(return_value=True)
+            return False
+
+        self.reconnect.side_effect = start_recovery
+        self.item.user = _member(11, 20)
+        self.item.command = self.cog.reconnect
+        self.item.data = {"name": "reconnect", "type": 1, "options": []}
+
+        for attempt in (1, 2):
+            with self.subTest(attempt=attempt):
+                self.feedback.reset_mock()
+                self.item.extras = {}
+                self.item.response.is_done.return_value = False
+                self.item.response.type = None
+                await self.bot.tree._call(self.item)
+
+                self.feedback.assert_awaited_once()
+                reply = self.feedback.call_args.kwargs
+                self.assertEqual(reply["feedback_type"], FeedbackType.INFO)
+                self.assertTrue(reply["ephemeral"])
+                self.assertEqual(
+                    reply["description"],
+                    "Reconnecting automatically. You don't need to repeat the command.",
+                )
+        self.reconnect.assert_awaited_once_with(42)
 
     async def test_registered_reconnect_failure_does_not_claim_a_connection(
         self,

@@ -110,7 +110,9 @@ class MusicCog(BaseCog):
             context = await error_context(interaction)
             messages = MusicMessages(catalog("music", context.language))
             raise CommandFeedbackError(
-                messages.failure(MusicResultReason.RECOVERING),
+                messages.reconnecting()
+                if interaction.command.name == "reconnect"
+                else messages.failure(MusicResultReason.RECOVERING),
                 severity="info",
             )
         return await self._check_command_voice(interaction)
@@ -828,6 +830,10 @@ class MusicCog(BaseCog):
                 message=messages.catalog.pgettext("ui", "Reconnection attempted"),
                 ephemeral=True,
             )
+            return
+
+        if self.service.voice_lifecycle.is_healing(interaction.guild_id):
+            await send_info(interaction, messages.reconnecting(), ephemeral=True)
             return
 
         await send_warning(

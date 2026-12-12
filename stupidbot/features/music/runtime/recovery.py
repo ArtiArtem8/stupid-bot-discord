@@ -329,7 +329,7 @@ class SessionPlayback:
                         return False
                     session.detach()
                     await self.connection.invalidate_player(
-                        player, context="music_recovery"
+                        player, context=None if force_reconnect else "music_recovery"
                     )
             if retained:
                 resumed = session.recovery_deadline is None

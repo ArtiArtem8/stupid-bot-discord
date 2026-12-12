@@ -97,6 +97,12 @@ class MusicMessages:
             "days", "{count:d} day", "{count:d} days", count
         ).format(count=count)
 
+    def reconnecting(self) -> str:
+        """Explain why a second manual reconnect is unnecessary."""
+        return self.catalog.pgettext(
+            "ui", "Reconnecting automatically. You don't need to repeat the command."
+        )
+
     def failure(self, reason: MusicResultReason | MusicErrorCode) -> str:
         """Translate the semantic reason, independently of MusicResult.message."""
         messages = {
