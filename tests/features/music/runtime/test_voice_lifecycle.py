@@ -318,7 +318,9 @@ class TestVoiceLifecycleHandlers(unittest.IsolatedAsyncioTestCase):
         ):
             await self.handlers._validate_voice_transition_recovery(1, player)
 
-        self.playback.recover.assert_awaited_once_with(session, self.ui)
+        self.playback.recover.assert_awaited_once_with(
+            session, self.ui, force_reconnect=False
+        )
         self.assertIsNotNone(session.recovery_deadline)
 
     async def test_delayed_validation_logs_unexpected_background_failure(self) -> None:

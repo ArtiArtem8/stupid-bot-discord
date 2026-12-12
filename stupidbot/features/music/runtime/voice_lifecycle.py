@@ -303,10 +303,9 @@ class VoiceLifecycleHandlers:
             if force_reconnect:
                 # Suspension closes join admission before we drain earlier joins.
                 await self.connection.drain_join(guild_id)
-                return await self.playback.recover(
-                    session, self.ui, force_reconnect=True
-                )
-            return await self.playback.recover(session, self.ui)
+            return await self.playback.recover(
+                session, self.ui, force_reconnect=force_reconnect
+            )
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
             logger.warning(
                 "Recovery interrupted guild=%s error=%s", guild_id, type(exc).__name__
