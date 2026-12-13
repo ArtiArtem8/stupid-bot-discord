@@ -20,6 +20,7 @@ from mafic.typings.incoming import TrackEndEvent as TrackEndPayload
 
 from stupidbot import settings
 from stupidbot.features.music.composition import create_music_components
+from stupidbot.features.music.discord import music_cog
 from stupidbot.features.music.playback.models import (
     PLAYBACK_USER_DATA_KEY,
     PlaybackAttempt,
@@ -699,6 +700,73 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertIs(self._attempt(self.original).entry, next_entry)
         self.assertEqual(self.session.snapshot().queue, (last,))
         self.assertIsNone(self.session.recovery_deadline)
+
+    def _music_cog(self) -> music_cog.MusicCog:
+        with patch.object(
+            music_cog, "create_music_components", return_value=self.components
+        ):
+            return music_cog.MusicCog(self.bot, self.volumes)
+
+    async def test_leave_keeps_monitor_and_other_guild_recovery_running(self) -> None:
+        monitor = self._music_cog().auto_leave_monitor
+        monitor.change_interval(seconds=0)
+        self.session.suspend()
+        other = self.components.state.get_or_create_session(2)
+        other.suspend()
+        started, other_started = asyncio.Event(), asyncio.Event()
+        release, retried = asyncio.Event(), asyncio.Event()
+        completed: list[int] = []
+
+        async def recover(session: MusicSession, *_args: object, **_kw: object) -> bool:
+            if session is self.session:
+                started.set()
+                await asyncio.Future()
+            if other_started.is_set():
+                retried.set()
+                await asyncio.Future()
+            other_started.set()
+            await release.wait()
+            completed.append(session.guild_id)
+            return False
+
+        with patch.object(self.components.playback, "recover", side_effect=recover):
+            task = monitor.start()
+            try:
+                async with asyncio.timeout(3):
+                    await started.wait()
+                    await other_started.wait()
+                    result = await self.components.service.leave(self.guild)
+                    self.assertTrue(result.is_success)
+                    release.set()
+                    await retried.wait()
+                    self.assertEqual(completed, [other.guild_id])
+                    self.assertTrue(monitor.is_running())
+            finally:
+                monitor.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    async def test_monitor_shutdown_cancels_pending_recovery(self) -> None:
+        monitor = self._music_cog().auto_leave_monitor
+        self.session.suspend()
+        started, cancelled = asyncio.Event(), asyncio.Event()
+
+        async def recover(*_args: object, **_kw: object) -> None:
+            started.set()
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+
+        with patch.object(self.components.playback, "recover", side_effect=recover):
+            task = monitor.start()
+            try:
+                await asyncio.wait_for(started.wait(), 3)
+            finally:
+                monitor.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            self.assertTrue(task.cancelled())
+            self.assertTrue(cancelled.is_set())
 
     async def test_failed_expiry_allows_other_expiry_and_recovery(self) -> None:
         service = self.components.service

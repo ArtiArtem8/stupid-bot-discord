@@ -134,7 +134,10 @@ class VoiceLifecycleHandlers:
                 session.suspend()
             if session.recovery_deadline is not None:
                 guilds.append(session.guild_id)
-        await asyncio.gather(*(self.heal(guild_id) for guild_id in guilds))
+        # A guild's /leave may cancel its own recovery without stopping the monitor.
+        async with asyncio.TaskGroup() as tasks:
+            for guild_id in guilds:
+                tasks.create_task(self.heal(guild_id))
 
     async def _on_websocket_closed(
         self, event: mafic.WebSocketClosedEvent[MusicPlayer]
