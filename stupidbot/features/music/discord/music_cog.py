@@ -800,8 +800,10 @@ class MusicCog(BaseCog):
         # /leave cancels the registered recovery task. Keep the deferred reply
         # with the command and recheck access inside the child before admission.
         async def reconnect_session() -> bool:
-            await self._check_command_voice(interaction)
             if session.ended:
+                return False
+            await self._check_command_voice(interaction)
+            if self.components.state.get_session(session.guild_id) is not session:
                 return False
             return await self.service.reconnect(session.guild_id)
 
@@ -823,9 +825,15 @@ class MusicCog(BaseCog):
     )
     @app_commands.guild_only()
     async def reconnect(self, interaction: Interaction) -> None:
+        guild_id = interaction.guild_id
+        session = (
+            self.components.state.get_session(guild_id)
+            if guild_id is not None
+            else None
+        )
         context = await interaction_context(interaction, private=True)
         messages = MusicMessages(catalog("music", context.language))
-        if interaction.guild_id is None:
+        if guild_id is None:
             await send_warning(
                 interaction,
                 messages.catalog.pgettext("ui", "server not found"),
@@ -833,7 +841,6 @@ class MusicCog(BaseCog):
             )
             return
 
-        session = self.components.state.get_session(interaction.guild_id)
         if session is None:
             await send_warning(
                 interaction,
@@ -861,7 +868,7 @@ class MusicCog(BaseCog):
             )
             return
 
-        if self.service.voice_lifecycle.is_healing(interaction.guild_id):
+        if self.service.voice_lifecycle.is_healing(guild_id):
             await send_info(
                 interaction, messages.reconnecting(), delete_after=None, ephemeral=True
             )

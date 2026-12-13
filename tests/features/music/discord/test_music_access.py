@@ -638,7 +638,43 @@ class TestRegisteredMusicPermissions(unittest.IsolatedAsyncioTestCase):
         self.item.edit_original_response.assert_not_awaited()
         self.item.followup.send.assert_not_awaited()
 
-    async def _assert_reconnecting_reply(self) -> None:
+    async def test_reconnect_does_not_target_session_replaced_during_preferences(
+        self,
+    ) -> None:
+        async def preferences(*_args: object) -> Preferences:
+            self.music_state.end_session(42)
+            self.music_state.get_or_create_session(42)
+            return Preferences()
+
+        with patch.object(
+            self.bot.preferences_repository, "get", side_effect=preferences
+        ):
+            await self._assert_reconnect_reply("Reconnection cancelled.")
+        self.reconnect.assert_not_awaited()
+
+    async def test_reconnect_reports_cancellation_when_session_ends_before_child_starts(
+        self,
+    ) -> None:
+        def leave() -> None:
+            self.music_state.end_session(42)
+            self.item.guild.voice_client = None
+
+        async def preferences(*_args: object) -> Preferences:
+            asyncio.get_running_loop().call_soon(leave)
+            return Preferences()
+
+        with patch.object(
+            self.bot.preferences_repository, "get", side_effect=preferences
+        ):
+            await self._assert_reconnect_reply("Reconnection cancelled.")
+        self.reconnect.assert_not_awaited()
+
+    async def _assert_reconnect_reply(
+        self,
+        description: str = (
+            "Reconnecting automatically. You don't need to repeat the command."
+        ),
+    ) -> None:
         self.feedback_patch.stop()
         self.item.user = _member(11, 20)
         self.item.command = self.cog.reconnect
@@ -646,9 +682,7 @@ class TestRegisteredMusicPermissions(unittest.IsolatedAsyncioTestCase):
 
         await self.bot.tree._call(self.item)
 
-        self._assert_reconnect_info(
-            "Reconnecting automatically. You don't need to repeat the command."
-        )
+        self._assert_reconnect_info(description)
 
     def _assert_reconnect_info(self, description: str) -> None:
         self.item.response.defer.assert_awaited_once_with(thinking=True, ephemeral=True)
@@ -665,12 +699,12 @@ class TestRegisteredMusicPermissions(unittest.IsolatedAsyncioTestCase):
             return False
 
         self.reconnect.side_effect = start_recovery
-        await self._assert_reconnecting_reply()
+        await self._assert_reconnect_reply()
         self.reconnect.assert_awaited_once_with(42)
 
     async def test_reconnect_during_recovery_does_not_restart_it(self) -> None:
         self.service.voice_lifecycle.is_healing = MagicMock(return_value=True)
-        await self._assert_reconnecting_reply()
+        await self._assert_reconnect_reply()
         self.reconnect.assert_not_awaited()
 
     async def test_registered_reconnect_failure_does_not_claim_a_connection(
