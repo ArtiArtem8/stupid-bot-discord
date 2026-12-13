@@ -272,6 +272,10 @@ msgid "Reconnection attempted"
 msgstr "다시 연결을 시도했습니다"
 
 msgctxt "ui"
+msgid "Reconnection cancelled."
+msgstr "재연결이 취소되었습니다."
+
+msgctxt "ui"
 msgid "Remove"
 msgstr "삭제"
 

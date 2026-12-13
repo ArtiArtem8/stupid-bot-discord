@@ -302,6 +302,10 @@ msgid "Reconnection attempted"
 msgstr "Попытка переподключения сделана"
 
 msgctxt "ui"
+msgid "Reconnection cancelled."
+msgstr "Переподключение отменено."
+
+msgctxt "ui"
 msgid "Remove"
 msgstr "Удалить"
 

@@ -301,6 +301,10 @@ msgid "Reconnection attempted"
 msgstr "Reconnection attempted"
 
 msgctxt "ui"
+msgid "Reconnection cancelled."
+msgstr "Reconnection cancelled."
+
+msgctxt "ui"
 msgid "Remove"
 msgstr "Remove"
 
