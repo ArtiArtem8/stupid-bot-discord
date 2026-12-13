@@ -13,7 +13,6 @@ from stupidbot.app.health import ComponentHealth, TaskHealth
 from stupidbot.discord_ui.base_cog import BaseCog
 from stupidbot.discord_ui.exceptions import CommandFeedbackError
 from stupidbot.discord_ui.feedback import FeedbackUI
-from stupidbot.discord_ui.interaction_flow import defer_command
 from stupidbot.features.music.composition import create_music_components
 from stupidbot.features.music.contracts import TrackExceptionPayload
 from stupidbot.features.music.discord.access import (
@@ -842,8 +841,6 @@ class MusicCog(BaseCog):
                 ephemeral=True,
             )
             return
-
-        await defer_command(interaction, ephemeral=True)
 
         restored = await self._run_manual_reconnect(interaction, session)
         if session.ended:

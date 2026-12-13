@@ -11,7 +11,6 @@ import discord
 
 from stupidbot.app.bot import StupidBot
 from stupidbot.discord_ui.feedback import FeedbackType, FeedbackUI
-from stupidbot.features.music.composition import create_music_components
 from stupidbot.features.music.discord import music_cog
 from stupidbot.features.music.discord.access import MusicAction, can_control_music
 from stupidbot.features.music.discord.music_cog import MusicCog
@@ -569,11 +568,14 @@ class TestRegisteredMusicPermissions(unittest.IsolatedAsyncioTestCase):
         self.item.command = self.cog.reconnect
         self.item.data = {"name": "reconnect", "type": 1, "options": []}
 
-        async def change_channel(*_args: object, **_kwargs: object) -> None:
+        async def preferences(*_args: object) -> Preferences:
             # Move the listener on the next loop turn, before recovery starts.
             asyncio.get_running_loop().call_soon(setattr, self.item.user, "voice", None)
+            return Preferences()
 
-        with patch.object(music_cog, "defer_command", side_effect=change_channel):
+        with patch.object(
+            self.bot.preferences_repository, "get", side_effect=preferences
+        ):
             await self.bot.tree._call(self.item)
         self.reconnect.assert_not_awaited()
         self.assertTrue(self.item.command_failed)
@@ -581,10 +583,10 @@ class TestRegisteredMusicPermissions(unittest.IsolatedAsyncioTestCase):
 
     async def _start_pending_reconnect(self) -> asyncio.Task[None]:
         self.feedback_patch.stop()
-        components = create_music_components(self.bot, self.bot.volume_repository)
-        self.cog.components = components
-        self.cog.service = components.service
+        self.cog = MusicCog(self.bot, self.bot.volume_repository)
+        self.bot.tree.add_command(self.cog.reconnect, override=True)
         self.addAsyncCleanup(self.cog.cog_unload)
+        components = self.cog.components
         session = components.state.get_or_create_session(42)
         session.player = self.player
         session.channel = self.channel
