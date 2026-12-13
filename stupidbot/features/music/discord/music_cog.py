@@ -833,20 +833,13 @@ class MusicCog(BaseCog):
         )
         context = await interaction_context(interaction, private=True)
         messages = MusicMessages(catalog("music", context.language))
-        if guild_id is None:
-            await send_warning(
-                interaction,
-                messages.catalog.pgettext("ui", "server not found"),
-                ephemeral=True,
-            )
-            return
-
         if session is None:
-            await send_warning(
-                interaction,
-                messages.catalog.pgettext("ui", "no player"),
-                ephemeral=True,
+            warning = (
+                messages.catalog.pgettext("ui", "server not found")
+                if guild_id is None
+                else messages.catalog.pgettext("ui", "no player")
             )
+            await send_warning(interaction, warning, ephemeral=True)
             return
 
         restored = await self._run_manual_reconnect(interaction, session)
@@ -868,7 +861,7 @@ class MusicCog(BaseCog):
             )
             return
 
-        if self.service.voice_lifecycle.is_healing(guild_id):
+        if self.service.voice_lifecycle.is_healing(session.guild_id):
             await send_info(
                 interaction, messages.reconnecting(), delete_after=None, ephemeral=True
             )
