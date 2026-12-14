@@ -25,13 +25,13 @@ msgstr "-# Можетъ, ищешь {primary} али {alternative}?"
 #, python-brace-format
 msgctxt "maybe"
 msgid "-# perhaps {command}"
-msgstr "-# Можетъ, {command}?"
+msgstr "-# Ужъ не {command} ли?"
 
 #, python-brace-format
 msgctxt "try"
 msgid "-# try {command}"
-msgstr "-# Попробуй {command}"
+msgstr "-# Скажи-ка {command}"
 
 msgctxt "prefix_removed"
 msgid "Prefix commands have been removed; please use slash commands."
-msgstr "По старой приставке ужъ не зови. Пиши команду черезъ /."
+msgstr "Старымъ окликомъ меня ужъ не дозовёшься. Сперва черкни /, а тамъ ужъ пиши, чего надобно."

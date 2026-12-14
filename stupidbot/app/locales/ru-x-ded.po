@@ -19,19 +19,19 @@ msgstr ""
 
 msgctxt "ui"
 msgid "Cannot delete messages in this channel."
-msgstr "Здѣсь грамоту не убрать."
+msgstr "Чужую грамоту здѣсь рвать мнѣ не велѣно."
 
 msgctxt "command"
 msgid "Delete a message by ID (owner only)"
-msgstr "Убрать грамоту по ID (токмо хозяину) (не отображается)"
+msgstr "Изничтожить грамоту по числу на ней (токмо хозяину) (не отображается)"
 
 msgctxt "ui"
 msgid "Deleted."
-msgstr "Убралъ."
+msgstr "Въ печь кинулъ."
 
 msgctxt "command"
 msgid "ID of the message to delete"
-msgstr "ID ненужной грамоты (не отображается)"
+msgstr "Подъ какимъ числомъ грамота (не отображается)"
 
 msgctxt "ui"
 msgid "Insufficient permissions."
@@ -39,16 +39,16 @@ msgstr "Не велѣно."
 
 msgctxt "ui"
 msgid "Message not found."
-msgstr "А грамоты ужъ нѣтъ."
+msgstr "Ужъ кто-то до меня поспѣлъ. Нѣтъ грамоты."
 
 msgctxt "command"
 msgid "Test error handling"
-msgstr "Испытать ошибки (не отображается)"
+msgstr "Накликать бѣду (не отображается)"
 
 #, python-brace-format
 msgctxt "presence"
 msgid "life for {duration}."
-msgstr "живу ужъ {duration}."
+msgstr "ужъ {duration} на ногахъ"
 
 #, python-brace-format
 msgctxt "day"
@@ -113,16 +113,16 @@ msgstr "{first} да {last}"
 
 msgctxt "command"
 msgid "Show runtime health (owner only)"
-msgstr "Справиться о здоровье бота (токмо хозяину) (не отображается)"
+msgstr "Здоровъ ли дѣдъ (токмо хозяину) (не отображается)"
 
 msgctxt "ui"
 msgid "Runtime health"
-msgstr "Какъ ботъ поживаетъ"
+msgstr "Живъ ли старый"
 
 msgctxt "ui"
 msgid "Local state; no external checks are performed."
-msgstr "За себя скажу. У прочихъ службъ не справлялся."
+msgstr "За себя скажу. Къ прочимъ нынче не хаживалъ."
 
 msgctxt "ui"
 msgid "Status"
-msgstr "Какъ дѣла"
+msgstr "Каково житьё"

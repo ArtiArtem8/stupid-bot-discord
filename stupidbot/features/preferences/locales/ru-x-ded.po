@@ -19,11 +19,11 @@ msgstr ""
 
 msgctxt "discord"
 msgid "As in Discord"
-msgstr "Какъ въ Discord"
+msgstr "Какъ у тебя въ палатахъ"
 
 msgctxt "cancel"
 msgid "Cancel"
-msgstr "Не надо"
+msgstr "Передумалъ"
 
 msgctxt "cancelled"
 msgid "Changes cancelled."
@@ -34,7 +34,7 @@ msgctxt "reminder"
 msgid ""
 "Choose a language and timezone for personal replies and your voice profile in "
 "{command}."
-msgstr "Скажи, на какомъ языке тебѣ отвечать да по какимъ часамъ вести твой голосовой профиль. Всё это въ {command}."
+msgstr "Какою рѣчью съ тобой молвить да по чьимъ часамъ сходы записывать? Скажи мнѣ въ {command}."
 
 msgctxt "never"
 msgid "Do not remind me"
@@ -42,20 +42,20 @@ msgstr "Не поминай больше"
 
 msgctxt "zone_help"
 msgid "For example Europe/Moscow. Leave blank to use the default timezone."
-msgstr "Къ примеру, Europe/Moscow. Оставь пустымъ, и пойдётъ по общимъ часамъ."
+msgstr "Пиши, къ примѣру, Europe/Moscow. Не укажешь, такъ по общимъ часамъ пойдёмъ."
 
 #, python-brace-format
 msgctxt "reminder_disabled"
 msgid "I will not remind you again. Settings are available in {command}."
-msgstr "Поминать больше не стану. Настройки найдёшь въ {command}."
+msgstr "Всё, молчу. Ежели понадоблюсь, зови: {command}."
 
 msgctxt "zone_id"
 msgid "IANA timezone"
-msgstr "Часовой поясъ IANA"
+msgstr "По чьимъ часамъ жить"
 
 msgctxt "command"
 msgid "Server language and default profile timezone"
-msgstr "Языкъ сервера да общий часовой поясъ профилей (не отображается)"
+msgstr "Какъ на дворѣ говорить да по чьимъ часамъ вести книгу (не отображается)"
 
 #, python-brace-format
 msgctxt "preview"
@@ -63,7 +63,7 @@ msgid ""
 "Language: **{language}**\n"
 "Timezone: **{timezone}**\n"
 "Current time: {local_time}"
-msgstr "Языкъ: **{language}**\nЧасовой поясъ: **{timezone}**\nНынче: {local_time}"
+msgstr "Нарѣчіе: **{language}**\nЧасы: **{timezone}**\nНынче: {local_time}"
 
 msgctxt "later"
 msgid "Later"
@@ -80,60 +80,60 @@ msgstr "Какъ у тебя заведено"
 
 msgctxt "save"
 msgid "Save"
-msgstr "Сохранить"
+msgstr "Записать"
 
 msgctxt "server_title"
 msgid "Server settings"
-msgstr "Какъ на сервере заведено"
+msgstr "Какъ на дворѣ заведено"
 
 msgctxt "open_settings"
 msgid "Set up"
-msgstr "Настроить"
+msgstr "Сговориться"
 
 #, python-brace-format
 msgctxt "conflict"
 msgid "Settings have changed. Current values: {language}, {timezone}. Open the panel again."
-msgstr "Порядокъ ужъ переменили. Нынче такъ: {language}, {timezone}. Открой настройки заново."
+msgstr "Ужъ безъ насъ порѣшили: {language}, {timezone}. Раскрой книгу сызнова."
 
 msgctxt "saved"
 msgid "Settings saved."
-msgstr "Такъ и оставилъ."
+msgstr "Записалъ. Песочкомъ присыпалъ."
 
 msgctxt "expired"
 msgid "This editor has expired. Open settings again."
-msgstr "Время вышло. Открой настройки заново."
+msgstr "Покуда ты думалъ, я ужъ книгу закрылъ. Открой сызнова."
 
 msgctxt "owner_only"
 msgid "This panel belongs to someone else. Open /customize-me."
-msgstr "Здѣсь другой человѣкъ распоряжается. Открой /customize-me."
+msgstr "Тутъ другой хозяйничаетъ. Своё гляди въ /customize-me."
 
 msgctxt "closed"
 msgid "This panel is closed or saving. Open settings again."
-msgstr "Тутъ ужъ закрыто либо я ещё записываю. Открой настройки заново."
+msgstr "Книга ужъ закрыта али я ещё пишу. Открой сызнова."
 
 msgctxt "reminder_expired"
 msgid "This reminder has already been handled."
-msgstr "На это ужъ ответили."
+msgstr "Про то ужъ сговорились."
 
 msgctxt "timezone"
 msgid "Timezone"
-msgstr "Часовой поясъ"
+msgstr "По чьимъ часамъ"
 
 msgctxt "invalid_zone"
 msgid "Unknown IANA timezone. Examples: Europe/Moscow or UTC."
-msgstr "Такого пояса въ IANA не сыскалъ. Пиши, къ примеру, Europe/Moscow или UTC."
+msgstr "И въ какихъ же ты краяхъ живёшь? Пиши, къ примѣру, Europe/Moscow али UTC."
 
 msgctxt "permission"
 msgid "You need Manage Server permission to change server settings."
-msgstr "Чтобы менять порядокъ на сервере, надобно право «Управлять сервером»."
+msgstr "Кто дворомъ вѣдаетъ, тотъ и рядитъ. Надобно право «Управлять сервером»."
 
 msgctxt "command"
 msgid "Your language and timezone for replies and your profile"
-msgstr "Твой языкъ да часовой поясъ для ответовъ и профиля (не отображается)"
+msgstr "На какомъ нарѣчіи молвить да по чьимъ часамъ считать (не отображается)"
 
 msgctxt "fixed_offset"
 msgid "Fixed offset, no daylight saving time"
-msgstr "Часы по сезонамъ не переводимъ"
+msgstr "И зимою, и лѣтомъ одни часы"
 
 msgctxt "zone_other"
 msgid "Other…"
@@ -141,7 +141,7 @@ msgstr "Иной…"
 
 msgctxt "reset"
 msgid "Reset settings"
-msgstr "Вернуть какъ сперва"
+msgstr "Какъ испоконъ вѣку"
 
 msgctxt "personal_scope"
 msgid ""
@@ -149,14 +149,14 @@ msgid ""
 "across all servers.\n"
 "Timezone changes dates and charts, not XP or time in voice. If unset, profiles "
 "use the server timezone."
-msgstr "На этомъ языке отвечаю лично тебѣ и показываю всѣ твои профили, даже общедоступные, на всѣхъ серверахъ.\nОтъ пояса зависятъ даты и графики. XP и время въ голосе остаются прежними. Свой поясъ не выберешь, возьму серверный."
+msgstr "Такъ и буду съ тобой говорить. На томъ же нарѣчіи напишу о тебѣ на всякомъ дворѣ, даже передъ всѣмъ міромъ.\nПо твоимъ часамъ дѣлю сходы на дни. Сколько насидѣлъ да заслужилъ, столько и останется. Коли своихъ часовъ нѣтъ, возьму здѣшніе."
 
 msgctxt "server_scope"
 msgid ""
 "Language for shared messages. Timezone for profiles without a personal timezone. "
 "Birthday schedules stay unchanged."
-msgstr "На этомъ языке пишу для всѣхъ. По этимъ часамъ веду профили, у кого своихъ часовъ нѣтъ. Поздравляю въ прежнее время."
+msgstr "Такъ со всѣмъ дворомъ заговорю. У кого своихъ часовъ нѣтъ, тому по здѣшнимъ сходы запишу. Именинниковъ величать буду въ прежній часъ."
 
 msgctxt "zone_inherit"
 msgid "Default timezone"
-msgstr "Общий часовой поясъ"
+msgstr "По здѣшнимъ часамъ"

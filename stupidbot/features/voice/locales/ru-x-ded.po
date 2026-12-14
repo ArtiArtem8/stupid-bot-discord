@@ -19,12 +19,12 @@ msgstr ""
 
 msgctxt "activity.label"
 msgid "* DST"
-msgstr "* Переводъ часовъ"
+msgstr "* Часы перевели"
 
 #, python-brace-format
 msgctxt "recent_coverage"
 msgid "30-day coverage {percentage}"
-msgstr "За 30 дней учтено: {percentage}"
+msgstr "За 30 дней вѣдомо: {percentage}"
 
 msgctxt "xp.label"
 msgid "5+ people"
@@ -32,7 +32,7 @@ msgstr "5+ душъ"
 
 msgctxt "estimate_short"
 msgid "<1 min in voice to next level"
-msgstr "До ступени <1 мин въ голосе"
+msgstr "До ступени <1 мин на сходѣ"
 
 msgctxt "under_minute"
 msgid "<1m"
@@ -48,11 +48,11 @@ msgstr "Когда бывалъ"
 
 msgctxt "all_day"
 msgid "All day"
-msgstr "Сутки"
+msgstr "Круглыя сутки"
 
 msgctxt "all_days"
 msgid "All days"
-msgstr "Всѣ дни"
+msgstr "Во всѣ дни"
 
 msgctxt "month"
 msgid "Apr"
@@ -72,7 +72,7 @@ msgstr "Основа"
 
 msgctxt "xp.label"
 msgid "Bonus limit"
-msgstr "Пределъ прибавки"
+msgstr "Мѣра прибавки"
 
 msgctxt "xp.label"
 msgid "Bonuses"
@@ -80,28 +80,28 @@ msgstr "Прибавки"
 
 msgctxt "xp.label"
 msgid "Camera"
-msgstr "Камера"
+msgstr "Ликъ явилъ"
 
 msgctxt "busy"
 msgid "Cards are busy right now. Please try again later."
-msgstr "Покуда карточку не составить. Загляни попозже."
+msgstr "Обѣ руки въ чернилахъ. Загляни опосля."
 
 msgctxt "refresh_failed"
 msgid "Could not refresh the card. Please try again."
-msgstr "Не вышло обновить карточку. Попробуй ещё."
+msgstr "Не вышло переписать листъ. Попробуй сызнова."
 
 #, python-brace-format
 msgctxt "coverage"
 msgid "Coverage {percentage}"
-msgstr "Учтено: {percentage}"
+msgstr "Вѣдомо: {percentage}"
 
 msgctxt "activity.label"
 msgid "Daily activity"
-msgstr "По какимъ днямъ бывалъ"
+msgstr "Сходы по днямъ"
 
 msgctxt "xp.label"
 msgid "Deafened"
-msgstr "Звукъ выкл."
+msgstr "Уши заткнулъ"
 
 msgctxt "month"
 msgid "Dec"
@@ -126,7 +126,7 @@ msgstr "Пятница"
 #, python-brace-format
 msgctxt "history"
 msgid "History since {date}"
-msgstr "Считаю съ {date}"
+msgstr "Помню съ {date}"
 
 msgctxt "month"
 msgid "Jan"
@@ -175,7 +175,7 @@ msgstr "За всё время"
 #, python-brace-format
 msgctxt "lifetime_coverage"
 msgid "Lifetime coverage {percentage}"
-msgstr "Всего учтено: {percentage}"
+msgstr "Всего вѣдомо: {percentage}"
 
 msgctxt "tier"
 msgid "MYTHIC"
@@ -191,7 +191,7 @@ msgstr "мая"
 
 msgctxt "activity.label"
 msgid "Median session"
-msgstr "Медиана схода"
+msgstr "Серединный сходъ"
 
 msgctxt "weekday_short"
 msgid "Mon"
@@ -207,11 +207,11 @@ msgstr "Съ кемъ дольше всего"
 
 msgctxt "multiple_peaks"
 msgid "Multiple peaks"
-msgstr "Несколько пиковъ"
+msgstr "Въ разныя часы"
 
 msgctxt "xp.label"
 msgid "Muted"
-msgstr "Микрофонъ выкл."
+msgstr "Уста сомкнулъ"
 
 msgctxt "activity.label"
 msgid "No data"
@@ -219,11 +219,11 @@ msgstr "Записей нѣтъ"
 
 msgctxt "no_observations"
 msgid "No observations"
-msgstr "Не наблюдалъ"
+msgstr "Не видалъ"
 
 msgctxt "history_empty"
 msgid "No observed history"
-msgstr "Не наблюдалъ"
+msgstr "Не видалъ"
 
 msgctxt "people.label"
 msgid "No observed time together"
@@ -240,11 +240,11 @@ msgstr "окт."
 #, python-brace-format
 msgctxt "scope"
 msgid "On this server · history since {date}"
-msgstr "На сервере · считаю съ {date}"
+msgstr "На дворѣ · помню съ {date}"
 
 msgctxt "scope_empty"
 msgid "On this server · no observed history"
-msgstr "На сервере · не наблюдалъ"
+msgstr "На дворѣ · не видалъ"
 
 msgctxt "people.label"
 msgid "One-on-one"
@@ -252,7 +252,7 @@ msgstr "Вдвоёмъ"
 
 msgctxt "activity.label"
 msgid "Peak hours"
-msgstr "Часы наплыва"
+msgstr "Въ какіе часы"
 
 msgctxt "people.label"
 msgid "People"
@@ -292,7 +292,7 @@ msgstr "Сходы"
 
 msgctxt "command"
 msgid "Show the card only to you"
-msgstr "Показать карточку токмо тебѣ (не отображается)"
+msgstr "Показать листъ токмо тебѣ (не отображается)"
 
 msgctxt "activity.label"
 msgid "Solo"
@@ -304,7 +304,7 @@ msgstr "Одинъ"
 
 msgctxt "xp.label"
 msgid "Streaming"
-msgstr "Показъ экрана"
+msgstr "Диво кажетъ"
 
 msgctxt "weekday_short"
 msgid "Sun"
@@ -320,15 +320,15 @@ msgstr "ЗАОБЛАЧНЫЙ"
 
 msgctxt "already_refreshing"
 msgid "The card is already refreshing."
-msgstr "Ужъ обновляю карточку. Погоди."
+msgstr "Погоди, чернила ещё не высохли."
 
 msgctxt "guild_only"
 msgid "This command is only available in a server."
-msgstr "Эту команду даютъ лишь на сервере."
+msgstr "Токмо на своёмъ дворѣ книгу покажу."
 
 msgctxt "not_your_card"
 msgid "This is not your card."
-msgstr "Не твоя карточка."
+msgstr "Чужой листъ, милокъ."
 
 msgctxt "weekday_short"
 msgid "Thu"
@@ -344,19 +344,19 @@ msgstr "Нынче"
 
 msgctxt "people.label"
 msgid "Together"
-msgstr "Вместе"
+msgstr "Вмѣстѣ"
 
 msgctxt "people.label"
 msgid "Top bot"
-msgstr "Чаще съ ботомъ"
+msgstr "Чаще съ истуканомъ"
 
 msgctxt "activity.label"
 msgid "Top days"
-msgstr "Дней на сходе"
+msgstr "Въ какіе дни"
 
 msgctxt "activity.label"
 msgid "Total voice"
-msgstr "Всего въ голосе"
+msgstr "Всего на сходахъ"
 
 msgctxt "weekday_short"
 msgid "Tue"
@@ -372,28 +372,28 @@ msgstr "ДИКОВИННЫЙ"
 
 msgctxt "unknown_user"
 msgid "Unknown user"
-msgstr "Невѣдомый человѣкъ"
+msgstr "Не вѣдаю, кто таковъ"
 
 msgctxt "profile.label"
 msgid "VOICE TIME"
-msgstr "ВРЕМЯ ВЪ ГОЛОСЕ"
+msgstr "НА СХОДАХЪ"
 
 msgctxt "activity.label"
 msgid "Voice"
-msgstr "Въ голосе"
+msgstr "На сходѣ"
 
 msgctxt "xp.label"
 msgid "Voice XP"
-msgstr "XP за голосъ"
+msgstr "Выслуга"
 
 #, python-brace-format
 msgctxt "attachment"
 msgid "Voice profile of {display_name} on {guild_name}"
-msgstr "Голосовая карточка {display_name} на сервере {guild_name}"
+msgstr "{guild_name} • {display_name} на сходахъ"
 
 msgctxt "unavailable"
 msgid "Voice profiles are temporarily unavailable."
-msgstr "Голосовые карточки покуда недоступны."
+msgstr "Книга сходовъ нынче подъ замкомъ."
 
 msgctxt "weekday_short"
 msgid "Wed"
@@ -405,7 +405,7 @@ msgstr "Среда"
 
 msgctxt "people.label"
 msgid "With bots"
-msgstr "Съ ботами"
+msgstr "Съ истуканами"
 
 msgctxt "activity.label"
 msgid "With people"
@@ -417,7 +417,7 @@ msgstr "Съ людьми"
 
 msgctxt "command"
 msgid "Your voice profile on this server"
-msgstr "Твоя голосовая карточка на этомъ сервере (не отображается)"
+msgstr "Твой листъ изъ книги сходовъ (не отображается)"
 
 #, python-brace-format
 msgctxt "recent_people"
@@ -455,14 +455,14 @@ msgstr "{day:02d} {month} {year:d}"
 #, python-brace-format
 msgctxt "estimate_hours"
 msgid "~{hours:,d} h in voice to next level"
-msgstr "До ступени ~{hours:,d} ч въ голосе"
+msgstr "До ступени ~{hours:,d} ч на сходѣ"
 
 #, python-brace-format
 msgctxt "estimate_fractional"
 msgid "~{hours:.1f} h in voice to next level"
-msgstr "До ступени ~{hours:.1f} ч въ голосе"
+msgstr "До ступени ~{hours:.1f} ч на сходѣ"
 
 #, python-brace-format
 msgctxt "estimate_minutes"
 msgid "~{minutes:d} min in voice to next level"
-msgstr "До ступени ~{minutes:d} мин въ голосе"
+msgstr "До ступени ~{minutes:d} мин на сходѣ"

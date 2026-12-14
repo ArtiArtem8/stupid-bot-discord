@@ -19,7 +19,7 @@ msgstr ""
 
 msgctxt "ui"
 msgid "Cannot delete messages in this channel."
-msgstr "Мои полномочия, всё"
+msgstr "я тут удалять не могу"
 
 msgctxt "command"
 msgid "Delete a message by ID (owner only)"
@@ -35,7 +35,7 @@ msgstr "ID сообщения для удаления (не отображает
 
 msgctxt "ui"
 msgid "Insufficient permissions."
-msgstr "прав нет"
+msgstr "мне прав не дали"
 
 msgctxt "ui"
 msgid "Message not found."
@@ -121,7 +121,7 @@ msgstr "Кровь, или хп, х*й его знает"
 
 msgctxt "ui"
 msgid "Local state; no external checks are performed."
-msgstr "это только про меня. остальные сервисы не проверял"
+msgstr "я-то живой. за остальных хз"
 
 msgctxt "ui"
 msgid "Status"

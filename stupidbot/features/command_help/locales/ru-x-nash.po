@@ -34,4 +34,4 @@ msgstr "-# попробуй {command}"
 
 msgctxt "prefix_removed"
 msgid "Prefix commands have been removed; please use slash commands."
-msgstr "префиксов больше нет. теперь через слэш"
+msgstr "теперь через /, по-старому уже не работает"

@@ -30,11 +30,11 @@ msgstr "**Сервер:** {name}"
 #, python-brace-format
 msgctxt "receipt"
 msgid "-# Your personal ID: `{report_id}`"
-msgstr "-# Номер отчёта: `{report_id}`"
+msgstr "-# дело № `{report_id}`"
 
 msgctxt "ui"
 msgid "Could not finish processing the report. Details have been logged."
-msgstr "не получилось обработать отчёт до конца. подробности записал в лог"
+msgstr "с отчётом что-то пошло не так. подробности в логе"
 
 msgctxt "ui"
 msgid "Describe what happened..."
@@ -42,7 +42,7 @@ msgstr "сегодня я твой психолог, что случилось?"
 
 msgctxt "ui"
 msgid "Description"
-msgstr "Описание"
+msgstr "показания"
 
 msgctxt "ui"
 msgid "Direct messages"
@@ -58,7 +58,7 @@ msgstr "что случилось"
 
 msgctxt "ui"
 msgid "Report"
-msgstr "Отчёт"
+msgstr "отчёт"
 
 msgctxt "command"
 msgid "Report a bug or problem"

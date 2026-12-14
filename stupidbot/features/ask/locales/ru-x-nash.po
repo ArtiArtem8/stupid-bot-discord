@@ -27,7 +27,7 @@ msgstr "да почти точно"
 
 msgctxt "answer"
 msgid "Highly debatable"
-msgstr "ну это мы ещё посмотрим"
+msgstr "умный идеализм ближе к умному материализму, чем глупый материализм"
 
 msgctxt "answer"
 msgid "I do not know"
@@ -35,7 +35,7 @@ msgstr "я откуда знаю"
 
 msgctxt "answer"
 msgid "I do not want to answer"
-msgstr "давай я промолчу"
+msgstr "А у него сколько дивизий?"
 
 msgctxt "answer"
 msgid ""
@@ -45,7 +45,7 @@ msgstr "а если ещё раз спросить, я, по-твоему, пе�
 
 msgctxt "answer"
 msgid "It is decided"
-msgstr "всё уже решили"
+msgstr "единогласно. кто против, тот уже вышел из войса"
 
 msgctxt "command"
 msgid "Magic 8-ball: ask any question"
@@ -53,11 +53,11 @@ msgstr "Магический шар, или два (не отображаетс�
 
 msgctxt "answer"
 msgid "Maybe"
-msgstr "а может и да"
+msgstr "надо мечтать!"
 
 msgctxt "answer"
 msgid "More likely yes"
-msgstr "скорее да"
+msgstr "ну если по историчке, то да"
 
 msgctxt "answer"
 msgid "No!"
@@ -65,7 +65,7 @@ msgstr "нет"
 
 msgctxt "answer"
 msgid "Probably not"
-msgstr "вряд ли"
+msgstr "я б на айронмене такое не нажимал"
 
 msgctxt "answer"
 msgid "Sorry, I am too busy for pointless conversation today"
@@ -85,4 +85,4 @@ msgstr "с тобой бы ещё посидеть, пупс"
 
 msgctxt "answer"
 msgid "You should not have asked"
-msgstr "ох зря"
+msgstr "бля, лучше б ты не спрашивал"

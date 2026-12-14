@@ -28,44 +28,44 @@ msgstr "Не велѣно"
 
 msgctxt "access_unavailable"
 msgid "Could not check access. Please try again."
-msgstr "Не разберу, велѣно тебѣ али нѣтъ. Попробуй ещё."
+msgstr "Печать расплылась. Не разберу, пускать ли тебя. Спроси ещё разокъ."
 
 msgctxt "private_response"
 msgid "Your response is shown privately."
-msgstr "Это токмо тебѣ показано."
+msgstr "Тебѣ одному на ушко."
 
 msgctxt "discord_error"
 msgid "Could not complete the action in Discord. Please try again."
-msgstr "Въ Discord дѣло не сладилось. Попробуй ещё."
+msgstr "Нёсъ вѣсточку, да воротили съ порога. Попробуй сызнова."
 
 msgctxt "internal_error"
 msgid "Could not complete the command. Details were logged."
-msgstr "Поручение не исполнилъ. Что стряслось, въ журналъ записалъ."
+msgstr "Напортачилъ я. Ужъ и въ книгу записалъ, что натворилъ."
 
 msgctxt "discord_title"
 msgid "Discord error"
-msgstr "Discordъ чудитъ"
+msgstr "Гонецъ воротился"
 
 msgctxt "internal_title"
 msgid "Internal error"
-msgstr "Внутри неладно"
+msgstr "Эхъ, голова садовая"
 
 #, python-brace-format
 msgctxt "cooldown"
 msgid "Please wait: {relative_time}"
-msgstr "Погоди: {relative_time}"
+msgstr "Дай духъ перевести. Сызнова можно {relative_time}."
 
 msgctxt "report"
 msgid "Report a problem"
-msgstr "Сказать о бѣдѣ"
+msgstr "Повѣдать о бѣдѣ"
 
 msgctxt "access"
 msgid "The command access check failed."
-msgstr "Не прошёлъ ты проверку на эту команду."
+msgstr "На то у тебя воли нѣтъ."
 
 msgctxt "guild_only"
 msgid "This command can only be used in a server"
-msgstr "Такъ можно лишь на сервере."
+msgstr "На людяхъ проси, наедине не управлюсь."
 
 msgctxt "not_yours"
 msgid "This is not your message."
@@ -78,4 +78,4 @@ msgstr "{name} (листъ {page:d})"
 
 msgctxt "blocked"
 msgid "You cannot use commands."
-msgstr "Тебѣ команды давать не велѣно."
+msgstr "Мнѣ съ тобой водиться запретили."

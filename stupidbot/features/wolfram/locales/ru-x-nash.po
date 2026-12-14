@@ -43,7 +43,7 @@ msgstr "Выражение:"
 
 msgctxt "ui"
 msgid "Failed to process graph image."
-msgstr "с картинкой графика не вышло"
+msgstr "график был. я его испортил"
 
 msgctxt "command"
 msgid "Function to plot (e.g. sin(x)/x)"
@@ -56,15 +56,15 @@ msgstr "вот график: {url}"
 
 msgctxt "ui"
 msgid "Image Error"
-msgstr "Ошибка изображения"
+msgstr "с картинкой что-то не так"
 
 msgctxt "ui"
 msgid "Internal Error"
-msgstr "а вот это плохо"
+msgstr "ну всё, я сломался"
 
 msgctxt "invalid_response"
 msgid "Invalid XML response"
-msgstr "Некорректный XML-ответ"
+msgstr "ответ пришёл, а XML битый"
 
 msgctxt "ui"
 msgid "No Plot"
@@ -72,7 +72,7 @@ msgstr "графика нет"
 
 msgctxt "ui"
 msgid "No Results"
-msgstr "пусто"
+msgstr "пусто. вообще пусто"
 
 msgctxt "ui"
 msgid ""
@@ -82,7 +82,7 @@ msgstr "показывать нечего. всё отсеялось"
 
 msgctxt "ui"
 msgid "No graph generated."
-msgstr "график не получился"
+msgstr "с графиком не срослось"
 
 msgctxt "no_results"
 msgid "No results found"
@@ -94,7 +94,7 @@ msgstr "Построить график функции (не отображае�
 
 msgctxt "ui"
 msgid "Query empty or too long."
-msgstr "запрос либо пустой, либо слишком длинный"
+msgstr "ты либо ничего не написал, либо там целая дипломная"
 
 #, python-brace-format
 msgctxt "query"
@@ -108,7 +108,7 @@ msgstr "вот что вышло: {url}"
 
 msgctxt "ui"
 msgid "Session not initialized."
-msgstr "Сессия не инициализирована."
+msgstr "я ещё не подключился"
 
 msgctxt "command"
 msgid "Solve a mathematical equation"
@@ -128,7 +128,7 @@ msgstr "Неизвестная ошибка API"
 
 msgctxt "ui"
 msgid "Wolfram could not understand the input."
-msgstr "даже Wolfram не понял"
+msgstr "я не понял. вольфрам тоже"
 
 msgctxt "ui"
 msgid "Wolfram request stopped during reload. Please try again."
@@ -136,11 +136,11 @@ msgstr "при перезагрузке запрос к Wolfram прервалс
 
 msgctxt "ui"
 msgid "Wolfram|Alpha is temporarily rate-limited. Please try again later."
-msgstr "Wolfram|Alpha пока ограничил запросы. попробуй попозже"
+msgstr "вольфрам просит пореже. попробуй попозже"
 
 msgctxt "ui"
 msgid "Wolfram|Alpha request failed. Please try again later."
-msgstr "с Wolfram|Alpha не вышло. попробуй попозже"
+msgstr "вольфрам не отвечает. попробуй попозже"
 
 #, python-brace-format
 msgctxt "plot"

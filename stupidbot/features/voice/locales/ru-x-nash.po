@@ -19,20 +19,20 @@ msgstr ""
 
 msgctxt "activity.label"
 msgid "* DST"
-msgstr "* Смена часов"
+msgstr "* Перевод часов"
 
 #, python-brace-format
 msgctxt "recent_coverage"
 msgid "30-day coverage {percentage}"
-msgstr "месяц: {percentage}"
+msgstr "за 30 дней: {percentage}"
 
 msgctxt "xp.label"
 msgid "5+ people"
-msgstr "команда+"
+msgstr "толпа 5+"
 
 msgctxt "estimate_short"
 msgid "<1 min in voice to next level"
-msgstr "до уровня хуйня осталась"
+msgstr "до уровня <1 мин, не ливай"
 
 msgctxt "under_minute"
 msgid "<1m"
@@ -48,11 +48,11 @@ msgstr "Активность"
 
 msgctxt "all_day"
 msgid "All day"
-msgstr "задрот"
+msgstr "круглые сутки"
 
 msgctxt "all_days"
 msgid "All days"
-msgstr "всегда задрот"
+msgstr "без выходных"
 
 msgctxt "month"
 msgid "Apr"
@@ -76,7 +76,7 @@ msgstr "Лимит бонусов"
 
 msgctxt "xp.label"
 msgid "Bonuses"
-msgstr "Бонусы"
+msgstr "Баффы"
 
 msgctxt "xp.label"
 msgid "Camera"
@@ -84,16 +84,16 @@ msgstr "Камера"
 
 msgctxt "busy"
 msgid "Cards are busy right now. Please try again later."
-msgstr "щас карточку не соберу. попробуй попозже"
+msgstr "щас не могу карточку собрать. попробуй чуть позже"
 
 msgctxt "refresh_failed"
 msgid "Could not refresh the card. Please try again."
-msgstr "карточка не обновилась. попробуй ещё раз"
+msgstr "не обновил. тыкни ещё раз"
 
 #, python-brace-format
 msgctxt "coverage"
 msgid "Coverage {percentage}"
-msgstr "слежу {percentage}"
+msgstr "учтено {percentage}"
 
 msgctxt "activity.label"
 msgid "Daily activity"
@@ -227,7 +227,7 @@ msgstr "не наблюдал"
 
 msgctxt "people.label"
 msgid "No observed time together"
-msgstr "не знаю, с кем и сколько"
+msgstr "пока не знаю, с кем ты сидел"
 
 msgctxt "month"
 msgid "Nov"
@@ -264,7 +264,7 @@ msgstr "ЗНАКОМЫЙ"
 
 msgctxt "xp.label"
 msgid "Reductions"
-msgstr "Снижения"
+msgstr "Дебаффы"
 
 msgctxt "profile.label"
 msgid "SESSIONS"
@@ -288,7 +288,7 @@ msgstr "сен."
 
 msgctxt "activity.label"
 msgid "Sessions"
-msgstr "Сессии"
+msgstr "Заходы"
 
 msgctxt "command"
 msgid "Show the card only to you"
@@ -320,7 +320,7 @@ msgstr "ЖИВЁТ В ВОЙСЕ"
 
 msgctxt "already_refreshing"
 msgid "The card is already refreshing."
-msgstr "я уже обновляю"
+msgstr "да обновляю я, не долби"
 
 msgctxt "guild_only"
 msgid "This command is only available in a server."
@@ -352,7 +352,7 @@ msgstr "Чаще всего с ботом"
 
 msgctxt "activity.label"
 msgid "Top days"
-msgstr "Эти дни"
+msgstr "Любимые дни"
 
 msgctxt "activity.label"
 msgid "Total voice"
@@ -384,7 +384,7 @@ msgstr "в войсе"
 
 msgctxt "xp.label"
 msgid "Voice XP"
-msgstr "Голосовой XP"
+msgstr "Опыт за войс"
 
 #, python-brace-format
 msgctxt "attachment"

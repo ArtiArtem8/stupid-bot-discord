@@ -19,19 +19,19 @@ msgstr ""
 
 msgctxt "ui"
 msgid "API Error"
-msgstr "Сбой въ API"
+msgstr "Заморскій мудрецъ оплошалъ"
 
 msgctxt "ui"
 msgid "API Rate Limit Error"
-msgstr "Много просьбъ къ API"
+msgstr "Донимали мудреца"
 
 msgctxt "ui"
 msgid "API-Key Error"
-msgstr "Ключъ API не подошёлъ"
+msgstr "Ключъ отъ счётной палаты не подошёлъ"
 
 msgctxt "ui"
 msgid "Cannot upload images in this context."
-msgstr "Здѣсь рисунокъ не послать."
+msgstr "Здѣсь чертежа не повѣсишь."
 
 msgctxt "command"
 msgid "Equation to solve (e.g. x^2 + 2x + 1 = 0)"
@@ -39,11 +39,11 @@ msgstr "Что решить (къ примеру, x^2 + 2x + 1 = 0) (не ото
 
 msgctxt "ui"
 msgid "Expression:"
-msgstr "Выражение:"
+msgstr "Что дано:"
 
 msgctxt "ui"
 msgid "Failed to process graph image."
-msgstr "Рисунокъ съ графикомъ не вышло обработать."
+msgstr "Чертёжъ-то былъ, да я его чернилами залилъ."
 
 msgctxt "command"
 msgid "Function to plot (e.g. sin(x)/x)"
@@ -52,37 +52,37 @@ msgstr "Что начертить (къ примеру, sin(x)/x) (не отоб
 #, python-brace-format
 msgctxt "graph"
 msgid "Graph generated: {url}"
-msgstr "Графикъ начертилъ: {url}"
+msgstr "Вотъ что начертилъ: {url}"
 
 msgctxt "ui"
 msgid "Image Error"
-msgstr "Съ рисункомъ неладно"
+msgstr "Чертёжъ попорченъ"
 
 msgctxt "ui"
 msgid "Internal Error"
-msgstr "Внутри неладно"
+msgstr "Охъ, голова моя дырявая"
 
 msgctxt "invalid_response"
 msgid "Invalid XML response"
-msgstr "Ответъ пришёлъ, да XML въ нёмъ негодный."
+msgstr "Отвѣтъ пришёлъ, да тамъ такія каракули, что самъ писарь не разберётъ."
 
 msgctxt "ui"
 msgid "No Plot"
-msgstr "Графика нѣтъ"
+msgstr "Чертежа нѣтъ"
 
 msgctxt "ui"
 msgid "No Results"
-msgstr "Ответовъ нѣтъ"
+msgstr "Молчатъ мудрецы"
 
 msgctxt "ui"
 msgid ""
 "No displayable results found.\n"
 "All results were filtered out."
-msgstr "Показать нечего.\nВсѣ ответы отсеялись."
+msgstr "Просѣялъ всѣ отвѣты.\nВъ ситѣ пусто."
 
 msgctxt "ui"
 msgid "No graph generated."
-msgstr "Не вышло начертить графикъ."
+msgstr "Кривую-то я вывелъ, да не ту."
 
 msgctxt "no_results"
 msgid "No results found"
@@ -90,11 +90,11 @@ msgstr "Ничего не сыскалъ"
 
 msgctxt "command"
 msgid "Plot a mathematical function"
-msgstr "Начертить графикъ функции (не отображается)"
+msgstr "Начертить кривую (не отображается)"
 
 msgctxt "ui"
 msgid "Query empty or too long."
-msgstr "Ты либо ничего не написалъ, либо больно длинно вышло."
+msgstr "Ты мнѣ либо чистый листъ прислалъ, либо цѣлый свитокъ."
 
 #, python-brace-format
 msgctxt "query"
@@ -108,41 +108,41 @@ msgstr "Что вышло: {url}"
 
 msgctxt "ui"
 msgid "Session not initialized."
-msgstr "Сеансъ ещё не начатъ."
+msgstr "Ещё и счёты не разложилъ."
 
 msgctxt "command"
 msgid "Solve a mathematical equation"
-msgstr "Решить уравнение (не отображается)"
+msgstr "Сыскать невѣдомое въ равенствѣ (не отображается)"
 
 msgctxt "command"
 msgid "Solve with Wolfram"
-msgstr "Спросить у Wolfram (не отображается)"
+msgstr "Спросить у заморскаго мудреца (не отображается)"
 
 msgctxt "ui"
 msgid "The API key is not set."
-msgstr "Ключъ API не указанъ."
+msgstr "Ключа отъ счётной палаты мнѣ не дали."
 
 msgctxt "unknown_api_error"
 msgid "Unknown API Error"
-msgstr "Невѣдомая ошибка API"
+msgstr "Что-то неладно въ счётной палатѣ"
 
 msgctxt "ui"
 msgid "Wolfram could not understand the input."
-msgstr "Даже Wolfram не разобралъ, о чёмъ просишь."
+msgstr "Даже заморскій мудрецъ бороду почесалъ да руками развёлъ."
 
 msgctxt "ui"
 msgid "Wolfram request stopped during reload. Please try again."
-msgstr "При перезагрузке запросъ къ Wolfram оборвался. Спроси ещё разъ."
+msgstr "Покуда я сызнова на ноги вставалъ, вопросъ твой затерялся. Спроси ещё."
 
 msgctxt "ui"
 msgid "Wolfram|Alpha is temporarily rate-limited. Please try again later."
-msgstr "Wolfram|Alpha покуда велелъ пореже спрашивать. Загляни попозже."
+msgstr "Мудрецъ велѣлъ тебѣ порѣже спрашивать. Да и мнѣ заодно. Загляни опосля."
 
 msgctxt "ui"
 msgid "Wolfram|Alpha request failed. Please try again later."
-msgstr "Не вышло спросить у Wolfram|Alpha. Попробуй попозже."
+msgstr "До счётной палаты не достучался. Загляни опосля."
 
 #, python-brace-format
 msgctxt "plot"
 msgid "{mention} [Wolfram]({url}) **Plot:** `{query}`"
-msgstr "{mention} [Wolfram]({url}) **Графикъ:** `{query}`"
+msgstr "{mention} [Счётная палата]({url}) **Чертёжъ:** `{query}`"

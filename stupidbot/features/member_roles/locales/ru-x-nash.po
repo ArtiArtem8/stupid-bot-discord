@@ -29,29 +29,17 @@ msgid_plural ""
 "\n"
 "Skipped {count:d} roles (deleted, inaccessible or the request failed). Existing roles"
 " not yet granted have been kept for another attempt."
-msgstr[0] ""
-"\n"
-"\n"
-"Пропущена {count:d} роль (удалена, недоступна или запрос завершился ошибкой). "
-"Существующие невыданные роли сохранены для повторной попытки."
-msgstr[1] ""
-"\n"
-"\n"
-"Пропущено {count:d} роли (удалены, недоступны или запрос завершился ошибкой). "
-"Существующие невыданные роли сохранены для повторной попытки."
-msgstr[2] ""
-"\n"
-"\n"
-"Пропущено {count:d} ролей (удалены, недоступны или запрос завершился ошибкой). "
-"Существующие невыданные роли сохранены для повторной попытки."
+msgstr[0] "\n\nне смог вернуть {count:d} роль. может, её удалили, прав не хватило или дискорд затупил. если роль ещё есть, оставил её на потом"
+msgstr[1] "\n\nне смог вернуть {count:d} роли. может, их удалили, прав не хватило или дискорд затупил. те, что ещё есть, оставил на потом"
+msgstr[2] "\n\nне смог вернуть {count:d} ролей. может, их удалили, прав не хватило или дискорд затупил. те, что ещё есть, оставил на потом"
 
 #, python-brace-format
 msgctxt "snapshot"
 msgid "- **{name}** — {count:d} role, left {timestamp}"
 msgid_plural "- **{name}** — {count:d} roles, left {timestamp}"
-msgstr[0] "- **{name}** — {count:d} роль, вышел {timestamp}"
-msgstr[1] "- **{name}** — {count:d} роли, вышел {timestamp}"
-msgstr[2] "- **{name}** — {count:d} ролей, вышел {timestamp}"
+msgstr[0] "- **{name}** · {count:d} роль, вышел {timestamp}"
+msgstr[1] "- **{name}** · {count:d} роли, вышел {timestamp}"
+msgstr[2] "- **{name}** · {count:d} ролей, вышел {timestamp}"
 
 msgctxt "command"
 msgid "Days to retain snapshots. Leave empty for unlimited retention"
@@ -67,7 +55,7 @@ msgstr "Отключить мониторинг сервера (не отобр�
 
 msgctxt "ui"
 msgid "Disabled"
-msgstr "Отключён"
+msgstr "выкл."
 
 msgctxt "command"
 msgid "Enable server monitoring and automatic role restoration"
@@ -75,11 +63,11 @@ msgstr "Включить мониторинг сервера и автовосс
 
 msgctxt "ui"
 msgid "Enabled"
-msgstr "Включён"
+msgstr "вкл."
 
 msgctxt "ui"
 msgid "Insufficient permissions"
-msgstr "прав не хватает"
+msgstr "прав не хватило"
 
 msgctxt "command"
 msgid "Manage server monitoring and role restoration"
@@ -99,26 +87,26 @@ msgstr "Участник, чей снимок нужно удалить (не о
 
 msgctxt "ui"
 msgid "Monitoring disabled"
-msgstr "выключил мониторинг"
+msgstr "всё, роли больше не запоминаю"
 
 msgctxt "ui"
 msgid "Monitoring enabled"
-msgstr "включил мониторинг"
+msgstr "всё, слежу за ролями"
 
 msgctxt "ui"
 msgid "Monitoring is already disabled on this server."
-msgstr "тут мониторинг и так выключен"
+msgstr "я и так не слежу"
 
 #, python-brace-format
 msgctxt "status"
 msgid "Monitoring status: {guild}"
-msgstr "Статус мониторинга: {guild}"
+msgstr "что с ролями на {guild}"
 
 msgctxt "ui"
 msgid ""
 "No roles to restore: the snapshot is missing or expired, or the roles have already "
 "been granted."
-msgstr "возвращать нечего. либо снимка нет, либо он устарел, либо роли уже на месте"
+msgstr "возвращать нечего. либо запись устарела, либо её нет, либо всё уже на месте"
 
 #, python-brace-format
 msgctxt "missing"
@@ -128,17 +116,17 @@ msgstr "сохранённых ролей для {mention} не нашёл"
 #, python-brace-format
 msgctxt "recent"
 msgid "Recent members ({shown:d} of {total:d})"
-msgstr "Недавние участники ({shown:d} из {total:d})"
+msgstr "недавно вышли ({shown:d} из {total:d})"
 
 #, python-brace-format
 msgctxt "restoration"
 msgid "Role restoration: {name}"
-msgstr "Восстановление ролей: {name}"
+msgstr "{name} • что там с ролями"
 
 #, python-brace-format
 msgctxt "deleted"
 msgid "Role snapshot for {mention} deleted."
-msgstr "убрал снимок ролей для {mention}"
+msgstr "удалил запись про роли {mention}"
 
 #, python-brace-format
 msgctxt "restored"
@@ -147,7 +135,7 @@ msgstr "вернул ролей: {count:d}"
 
 msgctxt "ui"
 msgid "Saved role snapshots have been kept. Use `/monitor forget` to delete them."
-msgstr "старые снимки оставил. удалить можно через `/monitor forget`"
+msgstr "старые записи оставил. убрать можно через `/monitor forget`"
 
 msgctxt "command"
 msgid "Show monitoring status and saved members"
@@ -156,11 +144,11 @@ msgstr "Показать статус мониторинга и список с�
 #, python-brace-format
 msgctxt "footer"
 msgid "Showing the first 10 of {total:d} snapshots"
-msgstr "Показаны первые 10 снимков из {total:d}"
+msgstr "первые 10 записей из {total:d}"
 
 msgctxt "ui"
 msgid "Snapshots saved"
-msgstr "Снимков сохранено"
+msgstr "записей"
 
 msgctxt "ui"
 msgid "Status"
@@ -168,15 +156,15 @@ msgstr "Статус"
 
 msgctxt "ui"
 msgid "TTL must be positive or left empty (unlimited)."
-msgstr "укажи TTL больше нуля. оставь пустым, если хранить бессрочно"
+msgstr "хотя бы день укажи. или оставь пустым, тогда удалять не буду"
 
 #, python-brace-format
 msgctxt "ttl"
 msgid "TTL: {days:d} day"
 msgid_plural "TTL: {days:d} days"
-msgstr[0] "TTL: {days:d} день"
-msgstr[1] "TTL: {days:d} дня"
-msgstr[2] "TTL: {days:d} дней"
+msgstr[0] "храню {days:d} день"
+msgstr[1] "храню {days:d} дня"
+msgstr[2] "храню {days:d} дней"
 
 msgctxt "ui"
 msgid "The bot needs the Manage Roles permission."

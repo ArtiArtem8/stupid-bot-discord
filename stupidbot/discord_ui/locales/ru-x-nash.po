@@ -28,19 +28,19 @@ msgstr "Не положено"
 
 msgctxt "access_unavailable"
 msgid "Could not check access. Please try again."
-msgstr "Ни тебе ни мне не положено, иди нах*й"
+msgstr "не разобрал, можно тебе или нет. давай ещё раз"
 
 msgctxt "private_response"
 msgid "Your response is shown privately."
-msgstr "Я вижу, а остальным не положено"
+msgstr "это только тебе. остальным не положено"
 
 msgctxt "discord_error"
 msgid "Could not complete the action in Discord. Please try again."
-msgstr "Discord - шляпа, заходите в телеграм"
+msgstr "дискорд опять всё. попробуй ещё раз"
 
 msgctxt "internal_error"
 msgid "Could not complete the command. Details were logged."
-msgstr "Ошибка, лог уже записан деву."
+msgstr "чёт я сломался. в логе написал, на чём"
 
 msgctxt "discord_title"
 msgid "Discord error"
@@ -53,19 +53,19 @@ msgstr "Во мне дырка"
 #, python-brace-format
 msgctxt "cooldown"
 msgid "Please wait: {relative_time}"
-msgstr "Положено {relative_time}"
+msgstr "да погоди ты. ещё раз можно {relative_time}"
 
 msgctxt "report"
 msgid "Report a problem"
-msgstr "Сообщение в ФСБ"
+msgstr "стукануть в ФСБ"
 
 msgctxt "access"
 msgid "The command access check failed."
-msgstr "проверка не положена"
+msgstr "а вот это тебе нельзя"
 
 msgctxt "guild_only"
 msgid "This command can only be used in a server"
-msgstr "Ты на сервер та зайди, сладкий"
+msgstr "жить в обществе и быть свободным от общества нельзя. зайди на сервер, сладкий"
 
 msgctxt "not_yours"
 msgid "This is not your message."

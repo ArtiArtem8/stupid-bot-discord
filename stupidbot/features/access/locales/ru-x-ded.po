@@ -19,7 +19,7 @@ msgstr ""
 
 msgctxt "ui"
 msgid " • Detailed block information"
-msgstr " • Подробно о томъ, кого не пускаемъ"
+msgstr " • За что отъ двора отлучали"
 
 #, python-brace-format
 msgctxt "blocked_status"
@@ -33,20 +33,20 @@ msgstr "**Не пускаемъ**\n• Кто велелъ: <@{admin_id:d}>\n•
 #, python-brace-format
 msgctxt "user"
 msgid "**User:** {identity}"
-msgstr "**Человѣкъ:** {identity}"
+msgstr "**Кто таковъ:** {identity}"
 
 msgctxt "ui"
 msgid "Block"
-msgstr "Не пускать"
+msgstr "Отъ двора отлучили"
 
 msgctxt "command"
 msgid "Block a user from using the bot"
-msgstr "Не пускать человека къ боту (не отображается)"
+msgstr "Отлучить человѣка отъ дѣда (не отображается)"
 
 #, python-brace-format
 msgctxt "list_title"
 msgid "Blocked users ({count:d})"
-msgstr "Кого не пускаемъ ({count:d})"
+msgstr "Кому отъ воротъ поворотъ ({count:d})"
 
 msgctxt "ui"
 msgid "Current status"
@@ -54,7 +54,7 @@ msgstr "Какъ нынче"
 
 msgctxt "ui"
 msgid "Full block history"
-msgstr "Кого когда не пускали"
+msgstr "Кого когда отъ двора гнали"
 
 msgctxt "ui"
 msgid "Name history"
@@ -62,11 +62,11 @@ msgstr "Какъ прежде звали"
 
 msgctxt "ui"
 msgid "Not blocked"
-msgstr "Входъ воленъ"
+msgstr "Дворъ открытъ"
 
 msgctxt "ui"
 msgid "Not specified"
-msgstr "Не сказано"
+msgstr "Не сказывали"
 
 msgctxt "ui"
 msgid "Only the command author can use these pages."
@@ -91,12 +91,12 @@ msgstr "Отчего опять пускаемъ (не отображается)
 
 msgctxt "ui"
 msgid "Recent events"
-msgstr "Что недавно было"
+msgstr "Что давеча стряслось"
 
 #, python-brace-format
 msgctxt "danger"
 msgid "Risk level: {level}"
-msgstr "Насколько подозрителенъ: {level}"
+msgstr "Много ль отъ него лиха? {level}"
 
 msgctxt "command"
 msgid "Show additional information"
@@ -116,24 +116,24 @@ msgstr "Укрыть грамоту отъ чужихъ глазъ (не ото�
 
 msgctxt "ui"
 msgid "Statistics"
-msgstr "Счётъ"
+msgstr "Зарубки"
 
 msgctxt "ui"
 msgid "There are no blocked users."
-msgstr "Всѣхъ пускаемъ."
+msgstr "Ворота настежь. Давно такого не упомню."
 
 msgctxt "ui"
 msgid "Unblock"
-msgstr "Вновь пускать"
+msgstr "Вновь привѣтили"
 
 msgctxt "command"
 msgid "Unblock a user from using the bot"
-msgstr "Вновь пустить къ боту (не отображается)"
+msgstr "Дозволить вновь къ дѣду ходить (не отображается)"
 
 #, python-brace-format
 msgctxt "departed"
 msgid "User has left the server `{user_id:d}`"
-msgstr "Ушёлъ съ сервера, остался номеръ `{user_id:d}`"
+msgstr "Съ нашего двора ушёлъ. Въ книгѣ осталась зарубка `{user_id:d}`."
 
 msgctxt "command"
 msgid "User to block from this bot"
@@ -158,27 +158,27 @@ msgstr "{icon} **{action}** {timestamp}\n• Кто велелъ: <@{admin_id:d}
 #, python-brace-format
 msgctxt "blocked"
 msgid "{mention} has been blocked"
-msgstr "{mention} отнынѣ не пускаемъ"
+msgstr "{mention} отъ двора отлучёнъ"
 
 #, python-brace-format
 msgctxt "unblocked"
 msgid "{mention} has been unblocked"
-msgstr "{mention} опять пускаемъ"
+msgstr "{mention}, заходи. Я ужъ засовъ отодвинулъ."
 
 #, python-brace-format
 msgctxt "no_history"
 msgid "{mention} has no block history."
-msgstr "Про запреты для {mention} записей нѣтъ."
+msgstr "Въ книгѣ противъ имени {mention} чисто."
 
 #, python-brace-format
 msgctxt "already_blocked"
 msgid "{mention} is already blocked."
-msgstr "{mention} и такъ не пускаемъ."
+msgstr "{mention} ужъ за воротами. Дальше-то куда?"
 
 #, python-brace-format
 msgctxt "not_blocked"
 msgid "{mention} is not blocked."
-msgstr "{mention} и безъ того пускаемъ."
+msgstr "{mention} и такъ воленъ ходить."
 
 #, python-brace-format
 msgctxt "name_event"
@@ -200,21 +200,21 @@ msgstr "• Нынче зовутъ: {name}"
 #, python-brace-format
 msgctxt "first_block"
 msgid "• First block: {timestamp}"
-msgstr "• Впервые запретили: {timestamp}"
+msgstr "• Впервыѣ за ворота: {timestamp}"
 
 #, python-brace-format
 msgctxt "last_block"
 msgid "• Last block: {timestamp}"
-msgstr "• Въ последний разъ запретили: {timestamp}"
+msgstr "• Послѣдній разъ за ворота: {timestamp}"
 
 #, python-brace-format
 msgctxt "last_unblock"
 msgid "• Last unblock: {timestamp}"
-msgstr "• Въ последний разъ дозволили: {timestamp}"
+msgstr "• Въ послѣдній разъ пустили: {timestamp}"
 
 msgctxt "ui"
 msgid "• No block history."
-msgstr "• Про запреты записей нѣтъ."
+msgstr "• Ни единой зарубки."
 
 #, python-brace-format
 msgctxt "reason"
@@ -224,21 +224,21 @@ msgstr "• За что: {reason}"
 #, python-brace-format
 msgctxt "blocks"
 msgid "• Total blocks: {count:d}"
-msgstr "• Сколько разъ запрещали: {count:d}"
+msgstr "• Сколько разъ гнали: {count:d}"
 
 #, python-brace-format
 msgctxt "unblocks"
 msgid "• Total unblocks: {count:d}"
-msgstr "• Сколько разъ дозволяли вновь: {count:d}"
+msgstr "• Сколько разъ миловали: {count:d}"
 
 msgctxt "ui"
 msgid "🔴 High"
-msgstr "🔴 Очень"
+msgstr "🔴 Хоть святыхъ выноси"
 
 msgctxt "ui"
 msgid "🟠 Medium"
-msgstr "🟠 Въ меру"
+msgstr "🟠 Бывало всякое"
 
 msgctxt "ui"
 msgid "🟢 Low"
-msgstr "🟢 Самую малость"
+msgstr "🟢 Муха больше напакоститъ"

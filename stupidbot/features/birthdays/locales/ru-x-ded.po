@@ -22,7 +22,7 @@ msgctxt "role"
 msgid ""
 "\n"
 "- Role: {mention}"
-msgstr "\n- Роль: {mention}"
+msgstr "\n- Имениннику въ честь: {mention}"
 
 msgctxt "wish"
 msgid ""
@@ -37,7 +37,7 @@ msgstr "апреля"
 
 msgctxt "ui"
 msgid "Are you sure you want to remove your birthday?"
-msgstr "Вычеркнуть твой день рождения изъ книги?"
+msgstr "Вычеркнуть изъ книги, когда ты на свѣтъ явился?"
 
 msgctxt "month"
 msgid "August"
@@ -49,20 +49,20 @@ msgstr "Когда родился (къ примеру, 15-05-2000 или 2000-0
 
 msgctxt "command"
 msgid "Birthday role (optional)"
-msgstr "Роль имениннику (можно безъ неё) (не отображается)"
+msgstr "Какимъ чиномъ почтить именинника (можно и безъ чина) (не отображается)"
 
 msgctxt "ui"
 msgid "Birthdays have not been configured on this server"
-msgstr "На этомъ сервере ещё не завели порядка для поздравлений."
+msgstr "У насъ ещё не сговорились, гдѣ именинниковъ величать."
 
 #, python-brace-format
 msgctxt "title"
 msgid "Birthdays on {guild}"
-msgstr "Дни рождения на сервере {guild}"
+msgstr "{guild} • У кого когда пиръ"
 
 msgctxt "ui"
 msgid "Cancelled"
-msgstr "Ладно, оставилъ какъ было."
+msgstr "И то ладно. Рука ужъ дрогнула."
 
 msgctxt "command"
 msgid "Channel for birthday wishes"
@@ -70,7 +70,7 @@ msgstr "Куда слать поздравления (не отображает�
 
 msgctxt "command"
 msgid "Configure birthdays for this server"
-msgstr "Завести поздравления на сервере (не отображается)"
+msgstr "Завести на дворѣ обычай величать именинниковъ (не отображается)"
 
 msgctxt "month"
 msgid "December"
@@ -134,7 +134,7 @@ msgstr "Съ днёмъ рождения! Здоровья тебѣ да охо�
 
 msgctxt "ui"
 msgid "Invalid date format. Use DD-MM-YYYY / YYYY-MM-DD"
-msgstr "Дата написана не такъ. Пиши DD-MM-YYYY либо YYYY-MM-DD."
+msgstr "Не разберу, гдѣ день, гдѣ годъ. Пиши этакъ: 15-05-2000 либо 2000-05-15."
 
 msgctxt "month"
 msgid "January"
@@ -173,7 +173,7 @@ msgstr "Нѣтъ"
 
 msgctxt "ui"
 msgid "No birthdays have been added."
-msgstr "Дней рождения никто не записалъ."
+msgstr "А въ книгѣ-то чисто."
 
 msgctxt "month"
 msgid "November"
@@ -199,18 +199,18 @@ msgstr "сентября"
 
 msgctxt "ui"
 msgid "Server configuration not found"
-msgstr "Не сыскалъ, какъ на сервере заведено."
+msgstr "Весь сундукъ перерылъ. Не сыскалъ, какъ у васъ заведено."
 
 msgctxt "command"
 msgid "Set your birthday (DD-MM-YYYY or YYYY-MM-DD)"
-msgstr "Запиши, когда родился (DD-MM-YYYY либо YYYY-MM-DD) (не отображается)"
+msgstr "Сказать дѣду, когда на свѣтъ явился (15-05-2000 либо 2000-05-15) (не отображается)"
 
 #, python-brace-format
 msgctxt "channel"
 msgid ""
 "Settings updated:\n"
 "- Channel: {mention}"
-msgstr "Отнынѣ такъ:\n- Каналъ: {mention}"
+msgstr "Такъ и запишемъ:\n- Гдѣ величать: {mention}"
 
 msgctxt "command"
 msgid "Show the response only to you"
@@ -218,29 +218,29 @@ msgstr "Показать ответъ токмо тебѣ (не отобража
 
 msgctxt "ui"
 msgid "The date has already changed or been removed. Open a new confirmation."
-msgstr "Дату ужъ переменили али стёрли. Открой подтверждение заново."
+msgstr "Въ книгѣ ужъ иная запись, а то и вовсе нѣтъ. Спроси сызнова."
 
 msgctxt "ui"
 msgid "There are no saved birthdays on this server."
-msgstr "На этомъ сервере ни одного дня рождения не записано."
+msgstr "Эка невидаль. Дворъ полонъ, а не родился никто."
 
 #, python-brace-format
 msgctxt "total"
 msgid "Total birthdays: {count:d}"
-msgstr "Дней рождения въ книге: {count:d}"
+msgstr "Именинниковъ въ книгѣ: {count:d}"
 
 msgctxt "ui"
 msgid "Upcoming birthdays"
-msgstr "Кого скоро поздравлять"
+msgstr "Кому пироги печь"
 
 #, python-brace-format
 msgctxt "page"
 msgid "Upcoming birthdays (page {page:d})"
-msgstr "Кого скоро поздравлять (листъ {page:d})"
+msgstr "Кому пироги печь (листъ {page:d})"
 
 msgctxt "ui"
 msgid "Yes"
-msgstr "Да"
+msgstr "Ага"
 
 msgctxt "ui"
 msgid "You cannot perform this action"
@@ -248,24 +248,24 @@ msgstr "Не велѣно тебѣ это дѣлать."
 
 msgctxt "ui"
 msgid "You have not set your birthday"
-msgstr "А когда родился, ты мнѣ не сказалъ."
+msgstr "Ты мнѣ и не сказывалъ, когда на свѣтъ явился."
 
 msgctxt "ui"
 msgid "Your birthday has been removed"
-msgstr "Вычеркнулъ твой день рождения."
+msgstr "Вычеркнулъ. Будто и не было."
 
 msgctxt "remove_failed"
 msgid "Could not remove the birthday. Open /remove-birthday to try again."
-msgstr "Не вышло вычеркнуть. Открой /remove-birthday да попробуй ещё."
+msgstr "Перо сломалъ, а не вычеркнулъ. Попробуй ещё: /remove-birthday"
 
 msgctxt "remove_expired"
 msgid "Confirmation expired. Open /remove-birthday to try again."
-msgstr "Время вышло. Открой /remove-birthday да подтверди ещё разъ."
+msgstr "Я ужъ книгу убралъ. Коли всё ещё хочешь, зови сызнова: /remove-birthday"
 
 #, python-brace-format
 msgctxt "saved"
 msgid "Your birthday has been saved: {date}"
-msgstr "День рождения записалъ: {date}"
+msgstr "Записалъ, когда пироги печь: {date}."
 
 msgctxt "ui"
 msgid "today"
@@ -279,4 +279,4 @@ msgstr "{day:d} {month}"
 #, python-brace-format
 msgctxt "congratulations"
 msgid "🎉 HAPPY BIRTHDAY {name}"
-msgstr "🎉 ПОКЛОНЪ ДА ПОЗДРАВЛЕНИЯ, {name}!"
+msgstr "🎉 {name}, ПОКЛОНЪ ДА ПОЗДРАВЛЕНІЯ!"

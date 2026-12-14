@@ -34,7 +34,7 @@ msgctxt "reminder"
 msgid ""
 "Choose a language and timezone for personal replies and your voice profile in "
 "{command}."
-msgstr "в {command} можно выбрать язык и часовой пояс для твоих ответов и голосового профиля"
+msgstr "если что, язык и часовой пояс можно поменять в {command}"
 
 msgctxt "never"
 msgid "Do not remind me"
@@ -51,7 +51,7 @@ msgstr "всё, больше не напоминаю. настройки в {com
 
 msgctxt "zone_id"
 msgid "IANA timezone"
-msgstr "Часовой пояс IANA, что значит IANA"
+msgstr "часовой пояс (IANA)"
 
 msgctxt "command"
 msgid "Server language and default profile timezone"
@@ -100,15 +100,15 @@ msgstr "тут уже поменяли на {language}, {timezone}. открой
 
 msgctxt "saved"
 msgid "Settings saved."
-msgstr "ладно, сохранил"
+msgstr "ага, сохранил"
 
 msgctxt "expired"
 msgid "This editor has expired. Open settings again."
-msgstr "поздно. открой настройки заново"
+msgstr "я уже закрыл. открой настройки заново"
 
 msgctxt "owner_only"
 msgid "This panel belongs to someone else. Open /customize-me."
-msgstr "Не положено"
+msgstr "это чужое. тебе в /customize-me"
 
 msgctxt "closed"
 msgid "This panel is closed or saving. Open settings again."
@@ -124,7 +124,7 @@ msgstr "Часовой пояс"
 
 msgctxt "invalid_zone"
 msgid "Unknown IANA timezone. Examples: Europe/Moscow or UTC."
-msgstr "такой пояс не знаю. попробуй Europe/Moscow или UTC"
+msgstr "ты где живёшь вообще? попробуй Europe/Moscow или UTC"
 
 msgctxt "permission"
 msgid "You need Manage Server permission to change server settings."
@@ -152,13 +152,13 @@ msgid ""
 "across all servers.\n"
 "Timezone changes dates and charts, not XP or time in voice. If unset, profiles "
 "use the server timezone."
-msgstr "на этом языке я отвечаю лично тебе и показываю твои профили на всех серверах, даже публичные.\nпояс меняет даты и графики. XP и время в войсе те же. не выберешь пояс — возьму серверный"
+msgstr "на этом языке я отвечаю тебе и показываю твои профили на всех серверах, даже публичные.\nот часового пояса зависят даты и графики. XP и время в войсе те же. если свой пояс не выберешь, возьму серверный"
 
 msgctxt "server_scope"
 msgid ""
 "Language for shared messages. Timezone for profiles without a personal timezone. "
 "Birthday schedules stay unchanged."
-msgstr "так я буду писать в общие каналы. у кого нет своего пояса, в профиле будет серверный. поздравления по прежнему расписанию"
+msgstr "так буду писать в общие каналы. у кого нет своего пояса, в профиле будет серверный. поздравления по старому расписанию"
 
 msgctxt "zone_inherit"
 msgid "Default timezone"

@@ -19,7 +19,7 @@ msgstr ""
 
 msgctxt "answer"
 msgid "..."
-msgstr "М-мъ…"
+msgstr "М-мъ… Дай-ка я на другое ухо послушаю."
 
 msgctxt "answer"
 msgid "Almost certainly"
@@ -41,11 +41,11 @@ msgctxt "answer"
 msgid ""
 "Insanity is doing the exact same thing over and over again, expecting things to "
 "change. That is insanity."
-msgstr "Который разъ въ одну и ту же борозду картошку садишь, а ждёшь, что репа взойдётъ. Чудной ты."
+msgstr "Который разъ въ одну борозду рѣпу сѣешь, а всё ждёшь, что пряники взойдутъ. Чудной ты."
 
 msgctxt "answer"
 msgid "It is decided"
-msgstr "Ужъ такъ решено."
+msgstr "Какъ на вѣче порѣшили, такъ тому и быть."
 
 msgctxt "command"
 msgid "Magic 8-ball: ask any question"
@@ -57,7 +57,7 @@ msgstr "А отчего жъ и нѣтъ?"
 
 msgctxt "answer"
 msgid "More likely yes"
-msgstr "Думаю, что да."
+msgstr "Сдаётся мнѣ, что да."
 
 msgctxt "answer"
 msgid "No!"
@@ -65,7 +65,7 @@ msgstr "Нѣтъ!"
 
 msgctxt "answer"
 msgid "Probably not"
-msgstr "Едва ли."
+msgstr "Куда тамъ…"
 
 msgctxt "answer"
 msgid "Sorry, I am too busy for pointless conversation today"
@@ -77,7 +77,7 @@ msgstr "Да!"
 
 msgctxt "answer"
 msgid "You are one of those people who are a pleasure to say goodbye to"
-msgstr "Какъ же я радъ, когда ты со мной прощаешься."
+msgstr "А и славно. Думалъ ужъ, ночевать останешься."
 
 msgctxt "answer"
 msgid "You are one of those people who are a pleasure to talk to"
@@ -85,4 +85,4 @@ msgstr "Съ тобою и до петуховъ проговорить можн
 
 msgctxt "answer"
 msgid "You should not have asked"
-msgstr "Охъ, зря ты про то спросилъ."
+msgstr "Охъ, милокъ. Я этакъ однажды спросилъ. Съ той поры и хромаю."

@@ -20,29 +20,29 @@ msgstr ""
 #, python-brace-format
 msgctxt "channel"
 msgid "**Channel:** {name}"
-msgstr "**Каналъ:** {name}"
+msgstr "**Гдѣ:** {name}"
 
 #, python-brace-format
 msgctxt "guild"
 msgid "**Server:** {name}"
-msgstr "**Серверъ:** {name}"
+msgstr "**Чей дворъ:** {name}"
 
 #, python-brace-format
 msgctxt "receipt"
 msgid "-# Your personal ID: `{report_id}`"
-msgstr "-# Номеръ грамоты: `{report_id}`"
+msgstr "-# Въ книгѣ подъ числомъ `{report_id}`"
 
 msgctxt "ui"
 msgid "Could not finish processing the report. Details have been logged."
-msgstr "Не управился съ жалобой. Подробности въ журналъ записалъ."
+msgstr "Не довёлъ дѣло до конца. Что помѣшало, въ книгу занёсъ."
 
 msgctxt "ui"
 msgid "Describe what happened..."
-msgstr "Напиши, что приключилось..."
+msgstr "Сказывай съ самаго начала. Я слушаю…"
 
 msgctxt "ui"
 msgid "Description"
-msgstr "Что было"
+msgstr "Какъ дѣло было"
 
 msgctxt "ui"
 msgid "Direct messages"
@@ -58,7 +58,7 @@ msgstr "Про бѣду"
 
 msgctxt "ui"
 msgid "Report"
-msgstr "Жалоба"
+msgstr "Челобитная"
 
 msgctxt "command"
 msgid "Report a bug or problem"
@@ -66,12 +66,12 @@ msgstr "Послать грамоту о бѣдѣ (не отображается
 
 msgctxt "command"
 msgid "Report channel"
-msgstr "Каналъ для жалобъ (не отображается)"
+msgstr "Куда нести челобитныя (не отображается)"
 
 #, python-brace-format
 msgctxt "destination"
 msgid "Report channel set to {mention}"
-msgstr "Жалобы нынѣ слать въ {mention}"
+msgstr "Съ челобитной нынче въ {mention}"
 
 msgctxt "ui"
 msgid "Sender"
@@ -79,16 +79,16 @@ msgstr "Отъ кого"
 
 msgctxt "command"
 msgid "Set the report channel (developers only)"
-msgstr "Куда слать жалобы (для разработчиковъ) (не отображается)"
+msgstr "Куда нести челобитныя (токмо хозяевамъ) (не отображается)"
 
 msgctxt "ui"
 msgid "Submit a bug report"
-msgstr "Послать грамоту о бѣдѣ"
+msgstr "Бить челомъ"
 
 msgctxt "ui"
 msgid "Thank you for the report!"
-msgstr "Грамоту получилъ. Добро."
+msgstr "Принялъ. Подшилъ къ прочимъ."
 
 msgctxt "ui"
 msgid "Unknown channel"
-msgstr "Невѣдомый каналъ"
+msgstr "Не упомню, гдѣ"

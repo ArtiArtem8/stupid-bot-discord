@@ -29,57 +29,57 @@ msgid_plural ""
 "\n"
 "Skipped {count:d} roles (deleted, inaccessible or the request failed). Existing roles"
 " not yet granted have been kept for another attempt."
-msgstr[0] "\n\nНе выдалъ {count:d} роль. Либо роли ужъ нѣтъ, либо не дали, либо запросъ не прошёлъ. Те, что остались невыданными и ещё существуютъ, записалъ на другой разъ."
-msgstr[1] "\n\nНе выдалъ {count:d} роли. Либо роли ужъ нѣтъ, либо не дали, либо запросъ не прошёлъ. Те, что остались невыданными и ещё существуютъ, записалъ на другой разъ."
-msgstr[2] "\n\nНе выдалъ {count:d} ролей. Либо роли ужъ нѣтъ, либо не дали, либо запросъ не прошёлъ. Те, что остались невыданными и ещё существуютъ, записалъ на другой разъ."
+msgstr[0] "\n\nНе вернулъ {count:d} чинъ. Иной чинъ упразднили, иной пожаловать не дали, а гдѣ и самъ оплошалъ. Что ещё можно вернуть, въ книгѣ оставилъ."
+msgstr[1] "\n\nНе вернулъ {count:d} чина. Иной чинъ упразднили, иной пожаловать не дали, а гдѣ и самъ оплошалъ. Что ещё можно вернуть, въ книгѣ оставилъ."
+msgstr[2] "\n\nНе вернулъ {count:d} чиновъ. Иной чинъ упразднили, иной пожаловать не дали, а гдѣ и самъ оплошалъ. Что ещё можно вернуть, въ книгѣ оставилъ."
 
 #, python-brace-format
 msgctxt "snapshot"
 msgid "- **{name}** — {count:d} role, left {timestamp}"
 msgid_plural "- **{name}** — {count:d} roles, left {timestamp}"
-msgstr[0] "- **{name}** — {count:d} роль, ушёлъ {timestamp}"
-msgstr[1] "- **{name}** — {count:d} роли, ушёлъ {timestamp}"
-msgstr[2] "- **{name}** — {count:d} ролей, ушёлъ {timestamp}"
+msgstr[0] "- **{name}** · {count:d} чинъ, ушёлъ {timestamp}"
+msgstr[1] "- **{name}** · {count:d} чина, ушёлъ {timestamp}"
+msgstr[2] "- **{name}** · {count:d} чиновъ, ушёлъ {timestamp}"
 
 msgctxt "command"
 msgid "Days to retain snapshots. Leave empty for unlimited retention"
-msgstr "Сколько дней хранить записи. Пусто — безъ срока (не отображается)"
+msgstr "Сколько дней хранить записи. Не укажешь, сберегу безъ срока (не отображается)"
 
 msgctxt "command"
 msgid "Delete a member's saved role snapshot"
-msgstr "Стереть запись о роляхъ участника (не отображается)"
+msgstr "Стереть запись о чинахъ (не отображается)"
 
 msgctxt "command"
 msgid "Disable server monitoring"
-msgstr "Перестать следить за ролями на сервере (не отображается)"
+msgstr "Перестать примѣчать, кто въ какомъ чину ушёлъ (не отображается)"
 
 msgctxt "ui"
 msgid "Disabled"
-msgstr "Не слежу"
+msgstr "Сплю"
 
 msgctxt "command"
 msgid "Enable server monitoring and automatic role restoration"
-msgstr "Следить за ролями да самому ихъ возвращать (не отображается)"
+msgstr "Запоминать чины да возвращать ихъ по приходѣ (не отображается)"
 
 msgctxt "ui"
 msgid "Enabled"
-msgstr "Слежу"
+msgstr "Караулю"
 
 msgctxt "ui"
 msgid "Insufficient permissions"
-msgstr "Правъ маловато"
+msgstr "Власти мнѣ на то не дали"
 
 msgctxt "command"
 msgid "Manage server monitoring and role restoration"
-msgstr "Вести записи о роляхъ да возвращать роли (не отображается)"
+msgstr "Вѣдать чинами на дворѣ (не отображается)"
 
 msgctxt "command"
 msgid "Manually restore a member's roles"
-msgstr "Самому вернуть роли участнику (не отображается)"
+msgstr "Вернуть человѣку прежніе чины (не отображается)"
 
 msgctxt "command"
 msgid "Member whose roles should be restored"
-msgstr "Кому вернуть роли (не отображается)"
+msgstr "Кому чины вернуть (не отображается)"
 
 msgctxt "command"
 msgid "Member whose snapshot should be deleted"
@@ -87,76 +87,76 @@ msgstr "Чью запись стереть (не отображается)"
 
 msgctxt "ui"
 msgid "Monitoring disabled"
-msgstr "За ролями больше не слежу"
+msgstr "Сдалъ караулъ"
 
 msgctxt "ui"
 msgid "Monitoring enabled"
-msgstr "За ролями нынче слежу"
+msgstr "Заступилъ въ караулъ"
 
 msgctxt "ui"
 msgid "Monitoring is already disabled on this server."
-msgstr "На этомъ сервере я и такъ за ролями не слежу."
+msgstr "Я здѣсь и такъ не караулю."
 
 #, python-brace-format
 msgctxt "status"
 msgid "Monitoring status: {guild}"
-msgstr "Какъ слежу за ролями на сервере {guild}"
+msgstr "{guild} • Караульная книга"
 
 msgctxt "ui"
 msgid ""
 "No roles to restore: the snapshot is missing or expired, or the roles have already "
 "been granted."
-msgstr "Возвращать нечего. Записи нѣтъ, срокъ ей вышелъ али роли ужъ выданы."
+msgstr "Нечего возвращать. Записи нѣтъ, срокъ ей вышелъ али чины ужъ при нёмъ."
 
 #, python-brace-format
 msgctxt "missing"
 msgid "No saved roles found for {mention}."
-msgstr "Для {mention} ролей не записано."
+msgstr "Про чины {mention} у меня ни словечка."
 
 #, python-brace-format
 msgctxt "recent"
 msgid "Recent members ({shown:d} of {total:d})"
-msgstr "Кто недавно ушёлъ ({shown:d} изъ {total:d})"
+msgstr "Кто давеча со двора ушёлъ ({shown:d} изъ {total:d})"
 
 #, python-brace-format
 msgctxt "restoration"
 msgid "Role restoration: {name}"
-msgstr "Возвращаю роли для {name}"
+msgstr "{name} • Что съ чинами"
 
 #, python-brace-format
 msgctxt "deleted"
 msgid "Role snapshot for {mention} deleted."
-msgstr "Запись о роляхъ для {mention} стёръ."
+msgstr "Про чины {mention} запись стёръ."
 
 #, python-brace-format
 msgctxt "restored"
 msgid "Roles restored: {count:d}"
-msgstr "Вернулъ ролей: {count:d}"
+msgstr "Чиновъ вернулъ: {count:d}"
 
 msgctxt "ui"
 msgid "Saved role snapshots have been kept. Use `/monitor forget` to delete them."
-msgstr "Записи о роляхъ оставилъ. Стереть ихъ можно черезъ `/monitor forget`."
+msgstr "А книгу я приберёгъ. Стереть запись велишь такъ: `/monitor forget`."
 
 msgctxt "command"
 msgid "Show monitoring status and saved members"
-msgstr "Какъ слежу за ролями и кого записалъ (не отображается)"
+msgstr "Заглянуть въ караульную книгу (не отображается)"
 
 #, python-brace-format
 msgctxt "footer"
 msgid "Showing the first 10 of {total:d} snapshots"
-msgstr "Показываю первые 10 записей изъ {total:d}"
+msgstr "Первые десять записей изъ {total:d}"
 
 msgctxt "ui"
 msgid "Snapshots saved"
-msgstr "Записей о роляхъ"
+msgstr "Въ книгѣ записей"
 
 msgctxt "ui"
 msgid "Status"
-msgstr "Какъ нынче"
+msgstr "На караулѣ ли"
 
 msgctxt "ui"
 msgid "TTL must be positive or left empty (unlimited)."
-msgstr "TTL укажи больше нуля. А оставишь пустымъ, буду хранить безъ срока."
+msgstr "Хоть денёкъ дай на храненье. А коли срока не укажешь, до скончанія вѣка сберегу."
 
 #, python-brace-format
 msgctxt "ttl"
@@ -168,12 +168,12 @@ msgstr[2] "Срокъ: {days:d} дней"
 
 msgctxt "ui"
 msgid "The bot needs the Manage Roles permission."
-msgstr "Дай боту право «Управлять ролями»."
+msgstr "Дозволь мнѣ чины жаловать. У васъ сіе зовутъ «Управлять ролями»."
 
 #, python-brace-format
 msgctxt "enabled"
 msgid "The bot will restore members' roles when they rejoin ({retention})."
-msgstr "Какъ человѣкъ вернётся, такъ и роли ему верну ({retention})."
+msgstr "Кто со двора уйдётъ, тому по возвращеніи чины отдамъ ({retention})."
 
 msgctxt "ui"
 msgid "unlimited"
@@ -181,7 +181,7 @@ msgstr "безъ срока"
 
 msgctxt "ui"
 msgid "unlimited retention"
-msgstr "храню безъ срока"
+msgstr "храню, покуда живъ"
 
 #, python-brace-format
 msgctxt "days"
