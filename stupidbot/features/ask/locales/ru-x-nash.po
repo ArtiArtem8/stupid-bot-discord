@@ -1,0 +1,88 @@
+# Colloquial Russian translations (Наш, ru-x-nash) for StupidBot.
+# Copyright (C) 2026 ArtiArtem8
+# This file is distributed under the same license as the StupidBot project.
+msgid ""
+msgstr ""
+"Project-Id-Version: StupidBot\n"
+"Report-Msgid-Bugs-To: https://github.com/ArtiArtem8/stupid-bot-discord/issues\n"
+"POT-Creation-Date: 2026-10-12 00:00+0000\n"
+"PO-Revision-Date: 2026-12-14 00:00+0000\n"
+"Last-Translator: ArtiArtem8\n"
+"Language: ru\n"
+"Language-Team: ArtiArtem8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && "
+"(n%100<10 || n%100>=20) ? 1 : 2);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.18.0\n"
+
+msgctxt "answer"
+msgid "..."
+msgstr "владиславок маленький"
+
+msgctxt "answer"
+msgid "Almost certainly"
+msgstr "да почти точно"
+
+msgctxt "answer"
+msgid "Highly debatable"
+msgstr "ну это мы ещё посмотрим"
+
+msgctxt "answer"
+msgid "I do not know"
+msgstr "я откуда знаю"
+
+msgctxt "answer"
+msgid "I do not want to answer"
+msgstr "давай я промолчу"
+
+msgctxt "answer"
+msgid ""
+"Insanity is doing the exact same thing over and over again, expecting things to "
+"change. That is insanity."
+msgstr "а если ещё раз спросить, я, по-твоему, передумаю"
+
+msgctxt "answer"
+msgid "It is decided"
+msgstr "всё уже решили"
+
+msgctxt "command"
+msgid "Magic 8-ball: ask any question"
+msgstr "Магический шар, задай любой вопрос"
+
+msgctxt "answer"
+msgid "Maybe"
+msgstr "а может и да"
+
+msgctxt "answer"
+msgid "More likely yes"
+msgstr "скорее да"
+
+msgctxt "answer"
+msgid "No!"
+msgstr "нет"
+
+msgctxt "answer"
+msgid "Probably not"
+msgstr "вряд ли"
+
+msgctxt "answer"
+msgid "Sorry, I am too busy for pointless conversation today"
+msgstr "я щас занят. сижу"
+
+msgctxt "answer"
+msgid "Yes!"
+msgstr "да"
+
+msgctxt "answer"
+msgid "You are one of those people who are a pleasure to say goodbye to"
+msgstr "ну всё давай"
+
+msgctxt "answer"
+msgid "You are one of those people who are a pleasure to talk to"
+msgstr "с тобой бы ещё посидеть"
+
+msgctxt "answer"
+msgid "You should not have asked"
+msgstr "зря ты это спросил"

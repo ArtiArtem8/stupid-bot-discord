@@ -22,7 +22,7 @@ from stupidbot.storage.schema import guild_preferences, user_preferences
 
 
 class PreferencesMigrationTests(IsolatedAsyncioTestCase):
-    async def test_korean_upgrade_preserves_overrides_revisions_and_reminders(
+    async def test_language_upgrade_preserves_overrides_revisions_and_reminders(
         self,
     ) -> None:
         with TemporaryDirectory() as directory:
@@ -44,6 +44,14 @@ class PreferencesMigrationTests(IsolatedAsyncioTestCase):
                     self.fail("Second use must reserve a reminder")
             finally:
                 await old.close()
+            await run_in_thread(lambda: migrate(path, "0005_korean"))
+            korean = Database(open_engine(path))
+            try:
+                korean_user = await PreferencesRepository(korean).save(
+                    PreferenceScope.USER, 11, Preferences(Language.KO, "Asia/Seoul")
+                )
+            finally:
+                await korean.close()
             await run_in_thread(lambda: migrate(path))
             upgraded = Database(open_engine(path))
             try:
@@ -51,6 +59,9 @@ class PreferencesMigrationTests(IsolatedAsyncioTestCase):
                 repository = PreferencesRepository(upgraded)
                 self.assertEqual(await repository.get(PreferenceScope.USER, 10), user)
                 self.assertEqual(await repository.get(PreferenceScope.GUILD, 20), guild)
+                self.assertEqual(
+                    await repository.get(PreferenceScope.USER, 11), korean_user
+                )
                 self.assertTrue(await repository.answer_prompt(reservation, never=True))
                 for scope, subject_id, previous in (
                     (PreferenceScope.USER, 10, user),
@@ -59,7 +70,9 @@ class PreferencesMigrationTests(IsolatedAsyncioTestCase):
                     saved = await repository.save(
                         scope,
                         subject_id,
-                        Preferences(Language.KO, previous.timezone, previous.revision),
+                        Preferences(
+                            Language.NASH, previous.timezone, previous.revision
+                        ),
                     )
                     self.assertEqual(saved.revision, previous.revision + 1)
                     self.assertEqual(await repository.get(scope, subject_id), saved)

@@ -92,9 +92,10 @@ values happen to match. Explicit no-op saves preserve revision. Clearing a
 language override leaves the timezone untouched.
 
 Revision `0005_korean` expands the user/guild language constraints to accept `ko`.
-It rebuilds only those two leaf tables, preserving nullable overrides, revisions
+Revision `0006_nash` adds `ru-x-nash` to both constraints.
+Each rebuilds only those two leaf tables, preserving nullable overrides, revisions
 and foreign keys. Reminder state and saved answers remain unchanged. Databases
-older than `0005_korean` need an explicit migration. A prepared database already
+older than `0006_nash` need an explicit migration. A prepared database already
 at that revision needs only the maintenance check.
 
 Reminder reservation commits before sending and consumes its allowance even

@@ -24,7 +24,7 @@
 **StupidBot** is a Discord bot for music, voice profiles and birthday greetings.
 You can host your own instance.
 
-The interface and profile cards support Russian, English and Korean.
+The interface and profile cards support Russian, English, Korean and colloquial Russian (**Наш**).
 
 **English** · [Русский](README.ru.md)
 
@@ -80,7 +80,7 @@ remote `/leave` and `/reconnect`, without bypassing other playback controls.
 ## Voice profiles
 
 `/voice-profile` shows your server-local level, XP, voice time and session count.
-Cards and their details support Russian, English and Korean. Both private and public
+Cards and their details support Russian, English, Korean and colloquial Russian (**Наш**). Both private and public
 cards use your personal language and timezone from `/customize-me`. Open cards keep
 that context when refreshed.
 Activity, People and XP buttons add details to the same message.
@@ -152,7 +152,7 @@ visible only to you.
 <details>
 <summary>Language priority, saving settings and reminders</summary>
 
-Choose Russian, English, Korean or **As in Discord**, select a fixed timezone offset
+Choose Russian, English, Korean, **Наш** or **As in Discord**, select a fixed timezone offset
 from `UTC-11` to `UTC+12`, check the preview and press **Save**. Fixed offsets
 do not follow daylight saving time. **Other…** lets you enter a regional IANA
 timezone such as `Europe/Moscow`.

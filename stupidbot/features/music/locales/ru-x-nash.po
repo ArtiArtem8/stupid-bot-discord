@@ -1,0 +1,502 @@
+# Colloquial Russian translations (Наш, ru-x-nash) for StupidBot.
+# Copyright (C) 2026 ArtiArtem8
+# This file is distributed under the same license as the StupidBot project.
+msgid ""
+msgstr ""
+"Project-Id-Version: StupidBot\n"
+"Report-Msgid-Bugs-To: https://github.com/ArtiArtem8/stupid-bot-discord/issues\n"
+"POT-Creation-Date: 2026-10-12 00:00+0000\n"
+"PO-Revision-Date: 2026-12-14 00:00+0000\n"
+"Last-Translator: ArtiArtem8\n"
+"Language: ru\n"
+"Language-Team: ArtiArtem8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && "
+"(n%100<10 || n%100>=20) ? 1 : 2);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.18.0\n"
+
+#, python-brace-format
+msgctxt "session_requester"
+msgid ""
+"\n"
+"**Requester:** <@{user_id:d}>"
+msgstr "\n**это от:** <@{user_id:d}>"
+
+#, python-brace-format
+msgctxt "session_people"
+msgid ""
+"\n"
+"**Requesters:** {count:d}"
+msgstr "\n**заказали:** {count:d} чел."
+
+#, python-brace-format
+msgctxt "session_skips"
+msgid " (skipped: {count:d})"
+msgstr " (скипов: {count:d})"
+
+msgctxt "ui"
+msgid "*(empty)*"
+msgstr "*(никого)*"
+
+#, python-brace-format
+msgctxt "session_tracks"
+msgid "**Tracks:** {count:d}"
+msgstr "**Треков:** {count:d}"
+
+msgctxt "ui"
+msgid "*The same track*"
+msgstr "*опять он же*"
+
+msgctxt "command"
+msgid "Add a track or playlist to the front of the queue"
+msgstr "Добавить трек или плейлист в начало очереди"
+
+#, python-brace-format
+msgctxt "playlist_added"
+msgid "Added playlist **{name}**"
+msgstr "закинул плейлист **{name}**"
+
+msgctxt "ui"
+msgid "Added to the front of the queue"
+msgstr "закинул в самое начало"
+
+msgctxt "ui"
+msgid "Added to the queue"
+msgstr "закинул в очередь"
+
+#, python-brace-format
+msgctxt "already_connected"
+msgid "Already connected to {destination}"
+msgstr "я уже в {destination}"
+
+msgctxt "internal_error"
+msgid "An internal music error occurred. Details have been logged."
+msgstr "музыка сломалась. подробности записал в лог"
+
+msgctxt "command"
+msgid "Connect to a voice channel"
+msgstr "Подключиться к голосовому каналу"
+
+#, python-brace-format
+msgctxt "joined"
+msgid "Connected to {destination}"
+msgstr "я в {destination}"
+
+#, python-brace-format
+msgctxt "join_timeout"
+msgid ""
+"Connection to {destination} **timed out**\n"
+"*Try changing this channel's region!*"
+msgstr "в {destination} так и не зашёл, **время вышло**\n*попробуй сменить регион канала*"
+
+msgctxt "connection_failed"
+msgid "Could not connect"
+msgstr "не смог зайти"
+
+#, python-brace-format
+msgctxt "join_failed"
+msgid "Could not connect to {destination}"
+msgstr "не получилось зайти в {destination}"
+
+msgctxt "disconnect_failed"
+msgid "Could not disconnect from the voice channel."
+msgstr "не получилось выйти из войса"
+
+msgctxt "source_unavailable"
+msgid "Could not load the track. The source is temporarily unavailable or did not respond."
+msgstr "трек не загрузился. источник недоступен или не ответил"
+
+msgctxt "ui"
+msgid "Could not play the track"
+msgstr "не смог включить трек"
+
+msgctxt "ui"
+msgid "Could not refresh the queue"
+msgstr "очередь не обновилась"
+
+msgctxt "ui"
+msgid "Could not restore the music session. Please try again."
+msgstr "не смог вернуть музыку. попробуй ещё раз"
+
+msgctxt "command"
+msgid "Disconnect"
+msgstr "Выйти"
+
+msgctxt "ui"
+msgid "Disconnected"
+msgstr "вышел"
+
+msgctxt "ui"
+msgid "Duration"
+msgstr "сколько идёт"
+
+msgctxt "ui"
+msgid "Empty"
+msgstr "пусто"
+
+msgctxt "command"
+msgid "Enable or disable repeat"
+msgstr "Включить или выключить повтор"
+
+msgctxt "ui"
+msgid "Enter a track title or link."
+msgstr "а что включать? дай название или ссылку"
+
+msgctxt "ui"
+msgid "Full history"
+msgstr "всё, что играло"
+
+msgctxt "ui"
+msgid "Goodbye ❤️"
+msgstr "ну я пошёл ❤️"
+
+msgctxt "ui"
+msgid "History"
+msgstr "что играло"
+
+msgctxt "ui"
+msgid "How did you manage that?"
+msgstr "а так можно было"
+
+msgctxt "not_member"
+msgid "Invalid user type"
+msgstr "не тот тип пользователя"
+
+msgctxt "command"
+msgid "Leave empty to check the volume"
+msgstr "Оставьте пустым, чтобы узнать громкость"
+
+msgctxt "command"
+msgid "Move the current track to the end of the queue"
+msgstr "Переместить текущий трек в конец очереди"
+
+#, python-brace-format
+msgctxt "moved"
+msgid "Moved {origin} -> {destination}"
+msgstr "перешёл из {origin} в {destination}"
+
+msgctxt "no_player"
+msgid "No player"
+msgstr "плеера нет"
+
+msgctxt "stale_queue"
+msgid ""
+"No tracks from this request are still waiting in the queue. They may have started "
+"playing or the queue may have changed."
+msgstr "в очереди этого уже нет. может, уже играет или очередь поменялась"
+
+msgctxt "not_connected"
+msgid "Not connected"
+msgstr "связи нет"
+
+msgctxt "ui"
+msgid "Not restored"
+msgstr "вернуть не вышло"
+
+msgctxt "nothing_found"
+msgid "Nothing found. Please try again."
+msgstr "нет его. попробуй ещё раз"
+
+msgctxt "ui"
+msgid "Nothing found. Please try again."
+msgstr "не нашёл. попробуй ещё раз"
+
+msgctxt "ui"
+msgid "Nothing is playing."
+msgstr "тишина"
+
+msgctxt "ui"
+msgid "Nothing to move"
+msgstr "а двигать что"
+
+msgctxt "ui"
+msgid "Nothing to skip"
+msgstr "что скипать"
+
+msgctxt "ui"
+msgid "Now playing"
+msgstr "щас играет"
+
+msgctxt "ui"
+msgid "Only the requester can remove these tracks from the queue."
+msgstr "убрать может тот, кто заказал"
+
+#, python-brace-format
+msgctxt "queue_footer"
+msgid "Page {page:d}/{pages:d} • Queued: {count:d} • Repeat: {repeat}"
+msgstr "Стр. {page:d}/{pages:d} • В очереди: {count:d} • Повтор: {repeat}"
+
+#, python-brace-format
+msgctxt "history_footer"
+msgid "Page {page:d}/{pages:d} • Tracks: {count:d}"
+msgstr "Стр. {page:d}/{pages:d} • Треков: {count:d}"
+
+msgctxt "command"
+msgid "Pause playback"
+msgstr "Пауза"
+
+msgctxt "command"
+msgid "Play music from YT, SoundCloud, Y.Music and VK"
+msgstr "Воспроизведение музыки с YT, SoundCloud, Y.Music и VK"
+
+msgctxt "ui"
+msgid "Playback paused"
+msgstr "стоит"
+
+msgctxt "ui"
+msgid "Playback queue"
+msgstr "очередь"
+
+msgctxt "ui"
+msgid "Playback resumed"
+msgstr "пошло"
+
+msgctxt "ui"
+msgid "Playback stopped"
+msgstr "всё, остановил"
+
+msgctxt "ui"
+msgid "Playlist added to the front of the queue"
+msgstr "весь плейлист в начало закинул"
+
+msgctxt "ui"
+msgid "Playlist started"
+msgstr "плейлист пошёл"
+
+msgctxt "ui"
+msgid "Please leave this alone; it is not your message."
+msgstr "не тебе"
+
+msgctxt "command"
+msgid "Queue"
+msgstr "Очередь"
+
+msgctxt "ui"
+msgid "Queue repeat is **on**"
+msgstr "по кругу **вся очередь**"
+
+msgctxt "ui"
+msgid "Recent tracks:"
+msgstr "недавно играло"
+
+msgctxt "command"
+msgid "Reconnect after an error"
+msgstr "Переподключиться в случае ошибок"
+
+msgctxt "ui"
+msgid "Reconnecting automatically. You don't need to repeat the command."
+msgstr "щас сам переподключусь. второй раз команду давать не надо"
+
+msgctxt "ui"
+msgid "Reconnection attempted"
+msgstr "попробовал зайти заново"
+
+msgctxt "ui"
+msgid "Reconnection cancelled."
+msgstr "ладно, заново не захожу"
+
+msgctxt "ui"
+msgid "Remove"
+msgstr "убрать"
+
+msgctxt "ui"
+msgid "Removed from the queue"
+msgstr "убрал из очереди"
+
+msgctxt "ui"
+msgid "Repeat is **off**"
+msgstr "**без повтора**"
+
+msgctxt "ui"
+msgid "Repeat mode"
+msgstr "по кругу"
+
+msgctxt "ui"
+msgid "Repeat mode is **unknown**"
+msgstr "с повтором **непонятно**"
+
+#, python-brace-format
+msgctxt "requester"
+msgid "Requested by: {name}"
+msgstr "от кого: {name}"
+
+msgctxt "ui"
+msgid "Restored"
+msgstr "вернул"
+
+msgctxt "recovering"
+msgid "Restoring the connection. Try again once recovery finishes."
+msgstr "захожу заново. как зайду, попробуй ещё раз"
+
+msgctxt "command"
+msgid "Resume playback"
+msgstr "Продолжить"
+
+msgctxt "ui"
+msgid "Session ended"
+msgstr "всё, отыграли"
+
+msgctxt "command"
+msgid "Set volume (0-200)"
+msgstr "Установить громкость (0-200)"
+
+msgctxt "command"
+msgid "Show this message only to you"
+msgstr "Показать сообщение только вам"
+
+msgctxt "command"
+msgid "Shuffle the queue"
+msgstr "Перемешать"
+
+msgctxt "ui"
+msgid "Shuffled"
+msgstr "помешал"
+
+msgctxt "command"
+msgid "Skip the current track"
+msgstr "Пропустить текущий трек"
+
+msgctxt "command"
+msgid "Stop playback and clear the queue"
+msgstr "Остановить воспроизведение и очистить очередь"
+
+msgctxt "ui"
+msgid "Stopped"
+msgstr "остановил"
+
+msgctxt "ui"
+msgid "Summary:"
+msgstr "итого:"
+
+msgctxt "unavailable"
+msgid "The music service is currently unavailable. Please try again later."
+msgstr "музыка пока недоступна. попробуй попозже"
+
+msgctxt "player_changed"
+msgid "The player changed during the search. Try playing the track again."
+msgstr "пока я искал, плеер поменялся. попробуй включить заново"
+
+msgctxt "player_disconnected"
+msgid "The player lost its connection. Try playing the track again."
+msgstr "плеер отвалился. попробуй включить заново"
+
+msgctxt "player_lost"
+msgid "The player lost its connection. Try playing the track again."
+msgstr "связь с плеером пропала. попробуй включить заново"
+
+msgctxt "ui"
+msgid "The queue is empty"
+msgstr "в очереди никого"
+
+msgctxt "ui"
+msgid "There are no tracks in this session."
+msgstr "тут ещё ничего не играло"
+
+msgctxt "ui"
+msgid "Track moved to the end"
+msgstr "отправил трек в хвост"
+
+msgctxt "ui"
+msgid "Track repeat is **on**"
+msgstr "**этот трек** ещё раз и так по кругу"
+
+msgctxt "ui"
+msgid "Track skipped"
+msgstr "этот всё"
+
+#, python-brace-format
+msgctxt "stuck"
+msgid "Track stalled, waiting to resume • {requester}"
+msgstr "трек заело, жду • {requester}"
+
+msgctxt "ui"
+msgid "Track:"
+msgstr "трек:"
+
+#, python-brace-format
+msgctxt "track_count"
+msgid "Tracks: {count:d}"
+msgstr "Треков: {count:d}"
+
+msgctxt "command"
+msgid "URL or title"
+msgstr "URL или название"
+
+msgctxt "unknown_channel"
+msgid "Unknown channel"
+msgstr "непонятно где"
+
+msgctxt "ui"
+msgid "Up next"
+msgstr "дальше"
+
+#, python-brace-format
+msgctxt "channel_empty"
+msgid "Voice channel {destination} is empty!"
+msgstr "в {destination} вообще никого"
+
+#, python-brace-format
+msgctxt "volume"
+msgid "Volume: {percent:d}%"
+msgstr "громкость: {percent:d}%"
+
+msgctxt "not_in_voice"
+msgid "You must be in a voice channel!"
+msgstr "ты сам где? зайди в войс"
+
+msgctxt "ui"
+msgid "You must be in a voice channel!"
+msgstr "а ты в войс зайди"
+
+msgctxt "ui"
+msgid "no player"
+msgstr "нет проигрывателя"
+
+msgctxt "ui"
+msgid "off"
+msgstr "выкл."
+
+msgctxt "command"
+msgid "off: no repeat, queue: repeat queue, track: repeat track"
+msgstr "off: без повтора, queue: повтор очереди, track: повтор трека"
+
+msgctxt "repeat_mode"
+msgid "queue"
+msgstr "очередь"
+
+msgctxt "repeat_mode"
+msgid "track"
+msgstr "трек"
+
+msgctxt "ui"
+msgid "server not found"
+msgstr "сервер не нашёл"
+
+#, python-brace-format
+msgctxt "days"
+msgid "{count:d} day"
+msgid_plural "{count:d} days"
+msgstr[0] "{count:d} день"
+msgstr[1] "{count:d} дня"
+msgstr[2] "{count:d} дней"
+
+#, python-brace-format
+msgctxt "track_exception"
+msgid ""
+"{link}\n"
+"**Reason:** The source is temporarily unavailable or did not respond."
+msgstr "{link}\n**почему:** источник пока недоступен или не ответил"
+
+msgctxt "voice_control"
+msgid "Join the bot's voice channel to use this control."
+msgstr "хочешь рулить музыкой — зайди ко мне в войс"
+
+msgctxt "other_channel"
+msgid "The bot is already in another voice channel. Join it there."
+msgstr "я в другом войсе. заходи ко мне"
+
+msgctxt "play"
+msgid "Request accepted. Playback has not been confirmed."
+msgstr "заявку принял. играет уже или нет, пока не знаю"

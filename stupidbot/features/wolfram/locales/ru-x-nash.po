@@ -1,0 +1,148 @@
+# Colloquial Russian translations (Наш, ru-x-nash) for StupidBot.
+# Copyright (C) 2026 ArtiArtem8
+# This file is distributed under the same license as the StupidBot project.
+msgid ""
+msgstr ""
+"Project-Id-Version: StupidBot\n"
+"Report-Msgid-Bugs-To: https://github.com/ArtiArtem8/stupid-bot-discord/issues\n"
+"POT-Creation-Date: 2026-10-12 00:00+0000\n"
+"PO-Revision-Date: 2026-12-14 00:00+0000\n"
+"Last-Translator: ArtiArtem8\n"
+"Language: ru\n"
+"Language-Team: ArtiArtem8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && "
+"(n%100<10 || n%100>=20) ? 1 : 2);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.18.0\n"
+
+msgctxt "ui"
+msgid "API Error"
+msgstr "Ошибка API"
+
+msgctxt "ui"
+msgid "API Rate Limit Error"
+msgstr "Ограничение запросов API"
+
+msgctxt "ui"
+msgid "API-Key Error"
+msgstr "Ошибка ключа API"
+
+msgctxt "ui"
+msgid "Cannot upload images in this context."
+msgstr "мне сюда картинку не отправить"
+
+msgctxt "command"
+msgid "Equation to solve (e.g. x^2 + 2x + 1 = 0)"
+msgstr "Уравнение для решения (например, x^2 + 2x + 1 = 0)"
+
+msgctxt "ui"
+msgid "Expression:"
+msgstr "Выражение:"
+
+msgctxt "ui"
+msgid "Failed to process graph image."
+msgstr "с картинкой графика не вышло"
+
+msgctxt "command"
+msgid "Function to plot (e.g. sin(x)/x)"
+msgstr "Функция для графика (например, sin(x)/x)"
+
+#, python-brace-format
+msgctxt "graph"
+msgid "Graph generated: {url}"
+msgstr "вот график: {url}"
+
+msgctxt "ui"
+msgid "Image Error"
+msgstr "Ошибка изображения"
+
+msgctxt "ui"
+msgid "Internal Error"
+msgstr "а вот это плохо"
+
+msgctxt "invalid_response"
+msgid "Invalid XML response"
+msgstr "Некорректный XML-ответ"
+
+msgctxt "ui"
+msgid "No Plot"
+msgstr "графика нет"
+
+msgctxt "ui"
+msgid "No Results"
+msgstr "пусто"
+
+msgctxt "ui"
+msgid ""
+"No displayable results found.\n"
+"All results were filtered out."
+msgstr "показывать нечего. всё отсеялось"
+
+msgctxt "ui"
+msgid "No graph generated."
+msgstr "график не получился"
+
+msgctxt "no_results"
+msgid "No results found"
+msgstr "ничего не нашёл"
+
+msgctxt "command"
+msgid "Plot a mathematical function"
+msgstr "Построить график функции"
+
+msgctxt "ui"
+msgid "Query empty or too long."
+msgstr "запрос либо пустой, либо слишком длинный"
+
+#, python-brace-format
+msgctxt "query"
+msgid "Query: `{query}`"
+msgstr "Запрос: `{query}`"
+
+#, python-brace-format
+msgctxt "results"
+msgid "Results: {url}"
+msgstr "вот что вышло: {url}"
+
+msgctxt "ui"
+msgid "Session not initialized."
+msgstr "Сессия не инициализирована."
+
+msgctxt "command"
+msgid "Solve a mathematical equation"
+msgstr "Решить математическое уравнение"
+
+msgctxt "command"
+msgid "Solve with Wolfram"
+msgstr "Решить с Wolfram"
+
+msgctxt "ui"
+msgid "The API key is not set."
+msgstr "Ключ API не задан."
+
+msgctxt "unknown_api_error"
+msgid "Unknown API Error"
+msgstr "Неизвестная ошибка API"
+
+msgctxt "ui"
+msgid "Wolfram could not understand the input."
+msgstr "даже Wolfram не понял"
+
+msgctxt "ui"
+msgid "Wolfram request stopped during reload. Please try again."
+msgstr "при перезагрузке запрос к Wolfram прервался. попробуй ещё раз"
+
+msgctxt "ui"
+msgid "Wolfram|Alpha is temporarily rate-limited. Please try again later."
+msgstr "Wolfram|Alpha пока ограничил запросы. попробуй попозже"
+
+msgctxt "ui"
+msgid "Wolfram|Alpha request failed. Please try again later."
+msgstr "с Wolfram|Alpha не вышло. попробуй попозже"
+
+#, python-brace-format
+msgctxt "plot"
+msgid "{mention} [Wolfram]({url}) **Plot:** `{query}`"
+msgstr "{mention} [Wolfram]({url}) **График:** `{query}`"

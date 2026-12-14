@@ -142,7 +142,10 @@ def _read_catalog(
     expected: set[tuple[str | None, str | tuple[str, ...]]],
 ) -> Catalog:
     with source.open("rb") as stream:
-        catalog = read_po(stream, locale=language, abort_invalid=True)
+        # Private-use variants use the plural rules of the base language.
+        catalog = read_po(
+            stream, locale=language.partition("-x-")[0], abort_invalid=True
+        )
     declarations = sum(
         line.lstrip().startswith("msgid ")
         for line in source.read_text(encoding="utf-8").splitlines()

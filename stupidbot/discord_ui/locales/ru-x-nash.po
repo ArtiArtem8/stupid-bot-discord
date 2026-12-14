@@ -1,0 +1,81 @@
+# Colloquial Russian translations (Наш, ru-x-nash) for StupidBot.
+# Copyright (C) 2026 ArtiArtem8
+# This file is distributed under the same license as the StupidBot project.
+msgid ""
+msgstr ""
+"Project-Id-Version: StupidBot\n"
+"Report-Msgid-Bugs-To: https://github.com/ArtiArtem8/stupid-bot-discord/issues\n"
+"POT-Creation-Date: 2026-10-12 00:00+0000\n"
+"PO-Revision-Date: 2026-12-14 00:00+0000\n"
+"Last-Translator: ArtiArtem8\n"
+"Language: ru\n"
+"Language-Team: ArtiArtem8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && "
+"(n%100<10 || n%100>=20) ? 1 : 2);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.18.0\n"
+
+#, python-brace-format
+msgctxt "deletion"
+msgid "-# Deletes {relative_time}"
+msgstr "-# исчезнет {relative_time}"
+
+msgctxt "access_title"
+msgid "Access denied"
+msgstr "тебе нельзя"
+
+msgctxt "access_unavailable"
+msgid "Could not check access. Please try again."
+msgstr "не разобрался, можно тебе или нет. попробуй ещё раз"
+
+msgctxt "private_response"
+msgid "Your response is shown privately."
+msgstr "это только тебе видно"
+
+msgctxt "discord_error"
+msgid "Could not complete the action in Discord. Please try again."
+msgstr "с Discord не вышло. попробуй ещё раз"
+
+msgctxt "internal_error"
+msgid "Could not complete the command. Details were logged."
+msgstr "с командой не вышло. записал в лог, что случилось"
+
+msgctxt "discord_title"
+msgid "Discord error"
+msgstr "что-то с Discord"
+
+msgctxt "internal_title"
+msgid "Internal error"
+msgstr "а вот это плохо"
+
+#, python-brace-format
+msgctxt "cooldown"
+msgid "Please wait: {relative_time}"
+msgstr "можно будет {relative_time}"
+
+msgctxt "report"
+msgid "Report a problem"
+msgstr "рассказать, что сломалось"
+
+msgctxt "access"
+msgid "The command access check failed."
+msgstr "проверку доступа к команде не прошли"
+
+msgctxt "guild_only"
+msgid "This command can only be used in a server"
+msgstr "это только на сервере работает"
+
+msgctxt "not_yours"
+msgid "This is not your message."
+msgstr "не тебе"
+
+#, python-brace-format
+msgctxt "page"
+msgid "{name} (page {page:d})"
+msgstr "{name} (стр. {page:d})"
+
+msgctxt "blocked"
+msgid "You cannot use commands."
+msgstr "тебе команды недоступны"

@@ -64,6 +64,9 @@ class SettingsViewTests(IsolatedAsyncioTestCase):
     ) -> None:
         self.view.proposed = Preferences(timezone="Asia/Seoul")
         selector = LanguageSelect(self.view)
+        self.assertIn(
+            ("Наш", "ru-x-nash"), [(o.label, o.value) for o in selector.options]
+        )
         self.assertIn(("한국어", "ko"), [(o.label, o.value) for o in selector.options])
         with patch.object(
             LanguageSelect, "values", new_callable=PropertyMock, return_value=["ko"]

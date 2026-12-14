@@ -61,6 +61,11 @@ class CatalogTests(TestCase):
             loaded["preferences", Language.KO].pgettext("save", "Save"), "저장"
         )
 
+        self.assertEqual(
+            loaded["music", Language.NASH].pgettext("ui", "Added to the queue"),
+            "закинул в очередь",
+        )
+
     def test_korean_uses_one_plural_form(self) -> None:
         validate_message(
             Message(("{count:d} item", "{count:d} items"), ("{count:d}개",)),

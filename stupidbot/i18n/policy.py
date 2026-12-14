@@ -11,13 +11,17 @@ class Language(StrEnum):
     RU = "ru"
     EN = "en"
     KO = "ko"
+    NASH = "ru-x-nash"
 
     @property
     def native_name(self) -> str:
         """Name the language in its own writing system for settings controls."""
-        return {Language.RU: "Русский", Language.EN: "English", Language.KO: "한국어"}[
-            self
-        ]
+        return {
+            Language.RU: "Русский",
+            Language.EN: "English",
+            Language.KO: "한국어",
+            Language.NASH: "Наш",
+        }[self]
 
 
 @dataclass(frozen=True, slots=True)
