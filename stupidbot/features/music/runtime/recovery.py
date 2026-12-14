@@ -178,7 +178,7 @@ class SessionPlayback:
         track: mafic.Track,
         run: MusicRun | None,
     ) -> None:
-        position = self._launch_position(track, run)
+        position = run.launch_position(track) if run else 0
         paused = run.paused if run else False
         warm = (
             position > RESTORE_SEEK_THRESHOLD_MS
@@ -236,18 +236,6 @@ class SessionPlayback:
                 session.guild_id,
                 type(exc).__name__,
             )
-
-    @staticmethod
-    def _launch_position(track: mafic.Track, run: MusicRun | None) -> int:
-        position = run.position if run is not None else None
-        if (
-            position is None
-            or not track.seekable
-            or track.stream
-            or position >= track.length
-        ):
-            return 0
-        return position
 
     async def _finish_warm_start(
         self,
@@ -318,8 +306,14 @@ class SessionPlayback:
         )
         session.discard_current()
 
-    async def recover(self, session: MusicSession, ui: UIOrchestrator) -> bool:
-        """Preserve a usable resume or rebuild only after control is available."""
+    async def recover(
+        self,
+        session: MusicSession,
+        ui: UIOrchestrator,
+        *,
+        force_reconnect: bool = False,
+    ) -> bool:
+        """Retain a usable binding unless a manual reconnect requires replacement."""
         if not self.can_recover(session):
             return False
         self._discard_refused_run(session)
@@ -327,13 +321,15 @@ class SessionPlayback:
             async with player.operations:
                 if not self.can_recover(session):
                     return False
-                retained = await self._retain_binding(session, player)
+                retained = await self._retain_binding(
+                    session, player, force_reconnect=force_reconnect
+                )
                 if not retained:
                     if not self.can_recover(session):
                         return False
                     session.detach()
                     await self.connection.invalidate_player(
-                        player, context="music_recovery"
+                        player, context=None if force_reconnect else "music_recovery"
                     )
             if retained:
                 resumed = session.recovery_deadline is None
@@ -350,8 +346,18 @@ class SessionPlayback:
                 )
         return await self._rebuild(session, ui)
 
-    async def _retain_binding(self, session: MusicSession, player: MusicPlayer) -> bool:
+    async def _retain_binding(
+        self,
+        session: MusicSession,
+        player: MusicPlayer,
+        *,
+        force_reconnect: bool = False,
+    ) -> bool:
         """Keep the binding when the current player and attempt still match."""
+        if force_reconnect:
+            # An in-flight control may have completed since suspension.
+            session.suspend()
+            return False
         node = player.assigned_node
         if node is None or not self._owns_binding(session, player):
             return False

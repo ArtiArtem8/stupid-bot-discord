@@ -6,6 +6,8 @@ from typing import override
 from unittest import IsolatedAsyncioTestCase, TestCase
 from zoneinfo import ZoneInfoNotFoundError
 
+from sqlalchemy import select
+
 from stupidbot.features.preferences.models import (
     PreferenceConflictError,
     Preferences,
@@ -13,6 +15,7 @@ from stupidbot.features.preferences.models import (
 )
 from stupidbot.features.preferences.repository import PreferencesRepository
 from stupidbot.i18n.policy import Language
+from stupidbot.storage.schema import preference_reminders
 from tests.storage.fixtures import temporary_database
 
 
@@ -100,6 +103,19 @@ class PreferencesRepositoryTests(IsolatedAsyncioTestCase):
             1,
         )
 
+    async def _eligible_uses(self) -> int | None:
+        async with self.database.transaction() as connection:
+            return await connection.scalar(
+                select(preference_reminders.c.eligible_uses).where(
+                    preference_reminders.c.user_id == 10
+                )
+            )
+
+    async def test_personal_save_stops_counting_profile_uses(self) -> None:
+        await self.repository.save(self.scope, 10, Preferences())
+        self.assertIsNone(await self.repository.reserve_prompt_if_due(10, self.now))
+        self.assertEqual(await self._eligible_uses(), 0)
+
     async def test_cooldown_and_maximum_survive_new_repository(self) -> None:
         await self.repository.reserve_prompt_if_due(10, self.now)
         first = await self.repository.reserve_prompt_if_due(10, self.now)
@@ -114,6 +130,7 @@ class PreferencesRepositoryTests(IsolatedAsyncioTestCase):
         self.assertIsNone(
             await reopened.reserve_prompt_if_due(10, self.now + timedelta(days=90))
         )
+        self.assertEqual(await self._eligible_uses(), 4)
 
     async def test_never_suppresses_future_prompts(self) -> None:
         await self.repository.reserve_prompt_if_due(10, self.now)
@@ -127,6 +144,7 @@ class PreferencesRepositoryTests(IsolatedAsyncioTestCase):
                 10, self.now + timedelta(days=90)
             )
         )
+        self.assertEqual(await self._eligible_uses(), 2)
 
 
 class PreferencesValidationTests(TestCase):

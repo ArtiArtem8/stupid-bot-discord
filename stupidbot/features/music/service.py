@@ -108,9 +108,16 @@ class CoreMusicService:
             guild_id
         ) or self.voice_lifecycle.is_leaving(guild_id)
 
-    async def heal(self, guild_id: int) -> bool:
-        """Attempt to heal the session for the given guild."""
-        return await self.voice_lifecycle.heal(guild_id)
+    async def reconnect(self, guild_id: int) -> bool:
+        """Replace an existing voice binding while preserving the logical session."""
+        if self._closing or self._voice_transition_in_progress(guild_id):
+            return False
+        session = self.state.get_session(guild_id)
+        if session is None or session.player is None or session.channel is None:
+            return False
+        if not self.playback.can_recover(session):
+            return False
+        return await self.voice_lifecycle.heal(guild_id, force_reconnect=True)
 
     async def join(
         self, guild: discord.Guild, channel: discord.VoiceChannel | discord.StageChannel
@@ -444,13 +451,10 @@ class CoreMusicService:
         requester_id: int | None = None,
         text_channel_id: int | None = None,
     ) -> MusicResult[None]:
-        player = self._operation_player(guild_id, context="stop")
-        if isinstance(player, MusicResult):
-            return player
-
-        session = self.state.get_session(guild_id)
-        if session is None:
-            return self._missing_player_result(guild_id)
+        operation = self._operation_session(guild_id, context="stop")
+        if isinstance(operation, MusicResult):
+            return operation
+        session, player = operation
         ended = None
         try:
             async with player.operations:
@@ -491,13 +495,10 @@ class CoreMusicService:
         *,
         expected: PlaybackAttempt | None = None,
     ) -> MusicResult[SkipTrackData]:
-        player = self._operation_player(guild_id, context="skip")
-        if isinstance(player, MusicResult):
-            return player
-
-        session = self.state.get_session(guild_id)
-        if session is None:
-            return self._missing_player_result(guild_id)
+        operation = self._operation_session(guild_id, context="skip")
+        if isinstance(operation, MusicResult):
+            return operation
+        session, player = operation
         try:
             skipped_attempt, started_attempt = await self.playback.advance(
                 session, player, self.ui.controller, expected=expected
@@ -548,12 +549,10 @@ class CoreMusicService:
         requester_id: int | None = None,
         text_channel_id: int | None = None,
     ) -> MusicResult[None]:
-        player = self._operation_player(guild_id, context="shuffle")
-        if isinstance(player, MusicResult):
-            return player
-        session = self.state.get_session(guild_id)
-        if session is None:
-            return self._missing_player_result(guild_id)
+        operation = self._operation_session(guild_id, context="shuffle")
+        if isinstance(operation, MusicResult):
+            return operation
+        session, _ = operation
         session.shuffle()
 
         self._record_interaction_if_possible(session, requester_id, text_channel_id)
@@ -568,13 +567,10 @@ class CoreMusicService:
         requester_id: int | None = None,
         text_channel_id: int | None = None,
     ) -> MusicResult[RotateTrackData]:
-        player = self._operation_player(guild_id, context="rotate")
-        if isinstance(player, MusicResult):
-            return player
-
-        session = self.state.get_session(guild_id)
-        if session is None:
-            return self._missing_player_result(guild_id)
+        operation = self._operation_session(guild_id, context="rotate")
+        if isinstance(operation, MusicResult):
+            return operation
+        session, player = operation
         try:
             moved_attempt, started_attempt = await self.playback.advance(
                 session, player, self.ui.controller, rotate=True
@@ -634,13 +630,10 @@ class CoreMusicService:
         requester_id: int | None = None,
         text_channel_id: int | None = None,
     ) -> MusicResult[RepeatModeData]:
-        player = self._operation_player(guild_id, context="set_repeat")
-        if isinstance(player, MusicResult):
-            return player
-
-        session = self.state.get_session(guild_id)
-        if session is None:
-            return self._missing_player_result(guild_id)
+        operation = self._operation_session(guild_id, context="set_repeat")
+        if isinstance(operation, MusicResult):
+            return operation
+        session, _ = operation
         updated, previous = session.set_repeat(mode)
 
         self._record_interaction_if_possible(session, requester_id, text_channel_id)
@@ -702,6 +695,17 @@ class CoreMusicService:
         if player is None:
             return self._missing_player_result(guild_id, context=context)
         return player
+
+    def _operation_session(
+        self, guild_id: int, *, context: str
+    ) -> tuple[MusicSession, MusicPlayer] | MusicResult[Never]:
+        player = self._operation_player(guild_id, context=context)
+        if isinstance(player, MusicResult):
+            return player
+        session = self.state.get_session(guild_id)
+        if session is None:
+            return self._missing_player_result(guild_id)
+        return session, player
 
     def _missing_player_result(
         self, guild_id: int | None = None, *, context: str | None = None

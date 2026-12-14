@@ -28,7 +28,7 @@ from stupidbot.features.music.runtime.state import StateManager
 
 logger = logging.getLogger(__name__)
 
-VOICE_TRANSITION_WINDOW_SECONDS = 5.0
+VOICE_TRANSITION_WINDOW_SECONDS = 15.0
 VOICE_TRANSITION_VALIDATION_DELAY_SECONDS = 2.0
 
 
@@ -134,7 +134,10 @@ class VoiceLifecycleHandlers:
                 session.suspend()
             if session.recovery_deadline is not None:
                 guilds.append(session.guild_id)
-        await asyncio.gather(*(self.heal(guild_id) for guild_id in guilds))
+        # A guild's /leave may cancel its own recovery without stopping the monitor.
+        async with asyncio.TaskGroup() as tasks:
+            for guild_id in guilds:
+                tasks.create_task(self.heal(guild_id))
 
     async def _on_websocket_closed(
         self, event: mafic.WebSocketClosedEvent[MusicPlayer]
@@ -285,7 +288,11 @@ class VoiceLifecycleHandlers:
                 self._recent_voice_transitions.pop(guild_id, None)
 
     async def heal(
-        self, guild_id: int, *, expected_player: MusicPlayer | None = None
+        self,
+        guild_id: int,
+        *,
+        expected_player: MusicPlayer | None = None,
+        force_reconnect: bool = False,
     ) -> bool:
         session = self.state.get_session(guild_id)
         if session is None or not self._may_heal(guild_id, session, expected_player):
@@ -296,7 +303,12 @@ class VoiceLifecycleHandlers:
             raise RuntimeError("Healing requires an asyncio task")
         self._healing_tasks[guild_id] = task
         try:
-            return await self.playback.recover(session, self.ui)
+            if force_reconnect:
+                # Suspension closes join admission before we drain earlier joins.
+                await self.connection.drain_join(guild_id)
+            return await self.playback.recover(
+                session, self.ui, force_reconnect=force_reconnect
+            )
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
             logger.warning(
                 "Recovery interrupted guild=%s error=%s", guild_id, type(exc).__name__

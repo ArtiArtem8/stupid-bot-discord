@@ -16,7 +16,7 @@ Historical labels and constrained scope copies are deliberate denormalization.
 | `migration_sources` | `source_name` | Source provenance | Immutable hashes, counts and formats |
 | `user_preferences` | `subject_id` | Personal settings | Nullable language/timezone overrides; revision fences concurrent editors |
 | `guild_preferences` | `subject_id` | Server settings | Independent public-message overrides; revision fences concurrent editors |
-| `preference_reminders` | `user_id` | Optional onboarding | Durable eligible uses, prompt count, last reservation time, dismissal and one-use token; independent of settings revision |
+| `preference_reminders` | `user_id` | Optional onboarding | Stores eligible uses, prompt count, last reservation time, dismissal and one-use token independently of settings revision. Counting stops after dismissal, a personal settings save or the second reservation. |
 | `birthday_settings` | `guild_id` | Current state | Versioned per-feature settings, independent of music |
 | `member_birthdays` | `guild_id, user_id` | Current state | Versioned calendar date and source position; clear retains version |
 | `birthday_history` | `guild_id, user_id, position` | History | Ordered duplicate-preserving markers; removed with birthday profile |

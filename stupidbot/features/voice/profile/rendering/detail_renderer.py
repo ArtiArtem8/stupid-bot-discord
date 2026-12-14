@@ -167,12 +167,15 @@ class DetailCardRenderer:
         root, nodes = self._document("activity", identity, detail.period)
         messages = VoiceMessages(catalog("voice", identity.card.language))
         presence = detail.presence
-        values = (
-            messages.duration(presence.total_seconds, compact=True),
-            messages.duration(presence.group_seconds, compact=True),
-            messages.duration(presence.solo_seconds, compact=True),
-            f"{presence.session_count:,}",
-        )
+        if detail.period.observed_seconds or presence.total_seconds:
+            values = (
+                messages.duration(presence.total_seconds, compact=True),
+                messages.duration(presence.group_seconds, compact=True),
+                messages.duration(presence.solo_seconds, compact=True),
+                f"{presence.session_count:,}",
+            )
+        else:
+            values = ("-",) * 4
         stats = (
             messages.duration(presence.average_session_seconds, compact=True)
             if presence.session_count
@@ -182,8 +185,6 @@ class DetailCardRenderer:
             else "-",
             _hour_label(detail.peak_hours, messages),
         )
-        if not detail.period.observed_seconds and not presence.total_seconds:
-            values = ("-",) * 4
         _labels(nodes, {f"metric-{i}": value for i, value in enumerate(values)})
         _labels(nodes, {f"stat-{i}": value for i, value in enumerate(stats)})
         _activity_chart(nodes, detail, messages)
@@ -218,17 +219,18 @@ class DetailCardRenderer:
             style(nodes["empty-people"], "display", "none")
         for i in range(5):
             _person_row(nodes, presentation, i, messages)
-        summary = (
-            f"{detail.unique_people:,}",
-            messages.duration(detail.presence.group_seconds, compact=True),
-            messages.duration(detail.private_seconds, compact=True),
-            messages.duration(detail.bots.any_bot_seconds, compact=True),
-        )
-        _labels(nodes, {f"summary-{i}": value for i, value in enumerate(summary)})
-        if not detail.presence.total_seconds and not (
+        if detail.presence.total_seconds or (
             detail.lifetime_period and detail.lifetime_period.observed_seconds
         ):
-            _labels(nodes, {f"summary-{i}": "-" for i in range(4)})
+            summary = (
+                f"{detail.unique_people:,}",
+                messages.duration(detail.presence.group_seconds, compact=True),
+                messages.duration(detail.private_seconds, compact=True),
+                messages.duration(detail.bots.any_bot_seconds, compact=True),
+            )
+        else:
+            summary = ("-",) * 4
+        _labels(nodes, {f"summary-{i}": value for i, value in enumerate(summary)})
         top = min(
             detail.bots.by_bot, key=lambda item: (-item[1], item[0]), default=None
         )
@@ -267,6 +269,7 @@ class DetailCardRenderer:
         root, nodes = self._document("xp", identity, detail.period)
         messages = VoiceMessages(catalog("voice", identity.card.language))
         xp = detail.breakdown
+        total = xp.total
         positive = {
             "solo": xp.solo_base,
             "social": xp.social_base,
@@ -288,13 +291,13 @@ class DetailCardRenderer:
         _labels(
             nodes,
             {
-                "xp-total": f"{int(xp.total):,} XP",
+                "xp-total": f"{int(total):,} XP",
                 "xp-estimate": messages.remaining_voice(
                     None if detail.estimate is None else detail.estimate.expected_hours
                 ),
             },
         )
-        if not xp.total and not (
+        if not total and not (
             detail.lifetime_period and detail.lifetime_period.observed_seconds
         ):
             for key in (*positive, *negative):

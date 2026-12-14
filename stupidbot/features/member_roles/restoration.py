@@ -7,7 +7,7 @@ from weakref import WeakValueDictionary
 import discord
 from discord.utils import utcnow
 
-from stupidbot.features.member_roles.models import MemberSnapshot
+from stupidbot.features.member_roles.models import MemberSnapshot, MonitorSettings
 from stupidbot.features.member_roles.repository import MonitorRepository
 
 logger = logging.getLogger(__name__)
@@ -32,16 +32,13 @@ class ServerMonitoringManager:
             self._member_locks[key] = lock
         return lock
 
-    async def is_enabled(self, guild_id: int) -> bool:
-        return (await self.repository.settings(guild_id)).enabled
+    async def get_settings(self, guild_id: int) -> MonitorSettings:
+        return await self.repository.settings(guild_id)
 
     async def set_enabled(
         self, guild_id: int, enabled: bool, ttl_days: int | None = None
     ) -> None:
         await self.repository.set_enabled(guild_id, enabled, ttl_days)
-
-    async def get_ttl(self, guild_id: int) -> int | None:
-        return (await self.repository.settings(guild_id)).ttl_days
 
     async def get_snapshot(self, guild_id: int, user_id: int) -> MemberSnapshot | None:
         rows = await self.repository.snapshots(guild_id, user_id)

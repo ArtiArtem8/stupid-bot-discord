@@ -43,9 +43,12 @@ class MusicPlayer(mafic.Player[discord.Client]):
             return None
         return self._stuck_attempt
 
+    def _is_live_attempt(self, expected: PlaybackAttempt) -> bool:
+        return not self.is_stale and self.current_attempt is expected
+
     def mark_stuck(self, expected: PlaybackAttempt) -> bool:
         """Mark a live current attempt at its last reported Lavalink position."""
-        if self.is_stale or self.current_attempt is not expected:
+        if not self._is_live_attempt(expected):
             return False
         self._stuck_attempt = expected
         self._stuck_position = self.reported_position
@@ -109,20 +112,18 @@ class MusicPlayer(mafic.Player[discord.Client]):
 
     async def seek_attempt(self, expected: PlaybackAttempt, position: int) -> bool:
         async with self.operations:
-            if self.is_stale or self.current_attempt is not expected:
+            if not self._is_live_attempt(expected):
                 return False
             await self.seek(position)
-            return self.current_attempt is expected and not self.is_stale
+            return self._is_live_attempt(expected)
 
     async def toggle_pause_for_attempt(self, expected: PlaybackAttempt) -> bool | None:
         async with self.operations:
-            if self.is_stale or self.current_attempt is not expected:
+            if not self._is_live_attempt(expected):
                 return None
             paused = not self.paused
             await self.update(pause=paused)
-            if self.is_stale or self.current_attempt is not expected:
-                return None
-            return paused
+            return paused if self._is_live_attempt(expected) else None
 
 
 def music_player_factory(

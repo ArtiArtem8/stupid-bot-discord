@@ -110,16 +110,16 @@ class ReportRepository:
                 ):
                     raise ValueError("Conflicting report interaction payload")
                 return previous, None
-            await ensure_user(connection, report["user"]["id"])
-            await observe_username(
-                connection, report["user"]["id"], report["user"]["name"], created
-            )
+            user_id = report["user"]["id"]
             guild_id = report["guild"]["id"]
-            if guild_id is not None:
-                await ensure_member(connection, guild_id, report["user"]["id"])
+            if guild_id is None:
+                await ensure_user(connection, user_id)
+            else:
+                await ensure_member(connection, guild_id, user_id)
                 guild_name = report["guild"]["name"]
                 if guild_name is not None:
                     await observe_guild_name(connection, guild_id, guild_name, created)
+            await observe_username(connection, user_id, report["user"]["name"], created)
             channel_id = report["channel"]["id"]
             if channel_id is not None:
                 await ensure_channel(connection, channel_id, guild_id)
@@ -130,7 +130,7 @@ class ReportRepository:
                     ).scalar_subquery(),
                     report_id=report["report_id"],
                     request_key=request_key,
-                    user_id=report["user"]["id"],
+                    user_id=user_id,
                     guild_id=guild_id,
                     channel_id=channel_id,
                     reason=report["reason"],

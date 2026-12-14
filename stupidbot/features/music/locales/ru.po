@@ -294,8 +294,16 @@ msgid "Reconnect after an error"
 msgstr "Переподключиться в случае ошибок"
 
 msgctxt "ui"
+msgid "Reconnecting automatically. You don't need to repeat the command."
+msgstr "Восстанавливаю соединение автоматически. Повторять команду не нужно."
+
+msgctxt "ui"
 msgid "Reconnection attempted"
 msgstr "Попытка переподключения сделана"
+
+msgctxt "ui"
+msgid "Reconnection cancelled."
+msgstr "Переподключение отменено."
 
 msgctxt "ui"
 msgid "Remove"

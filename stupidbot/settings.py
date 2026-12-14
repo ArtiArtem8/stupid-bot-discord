@@ -80,8 +80,6 @@ WOLFRAM_PLOT_MAX_SIZE = (1200, 1200)
 # Fuzzy matching and search
 FUZZY_THRESHOLD_DEFAULT = 90
 """Minimum fuzzy match score to consider a match (0-100)."""
-FUZZY_MATCH_LIMIT = 10
-"""Maximum number of fuzzy search results to return."""
 
 # Questions
 MAX_ANSWER_SAMPLE_SIZE = 8

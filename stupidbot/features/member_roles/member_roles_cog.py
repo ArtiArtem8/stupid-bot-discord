@@ -72,7 +72,7 @@ class ServerMonitorCog(BaseCog):
         if member.bot:
             return
 
-        if not await self.manager.is_enabled(member.guild.id):
+        if not (await self.manager.get_settings(member.guild.id)).enabled:
             return
 
         restored, skipped = await self.manager.restore_snapshot(member)
@@ -178,7 +178,7 @@ class ServerMonitorCog(BaseCog):
         messages = RoleMessages(catalog("member_roles", context.language))
         guild = await self._require_guild(interaction)
 
-        if not await self.manager.is_enabled(guild.id):
+        if not (await self.manager.get_settings(guild.id)).enabled:
             await FeedbackUI.send(
                 interaction,
                 feedback_type=FeedbackType.INFO,
@@ -216,8 +216,7 @@ class ServerMonitorCog(BaseCog):
         messages = RoleMessages(catalog("member_roles", context.language))
         guild = await self._require_guild(interaction)
 
-        enabled = await self.manager.is_enabled(guild.id)
-        ttl = await self.manager.get_ttl(guild.id)
+        settings = await self.manager.get_settings(guild.id)
         snapshots = await self.manager.get_all_snapshots(guild.id)
 
         embed = discord.Embed(
@@ -225,16 +224,16 @@ class ServerMonitorCog(BaseCog):
             color=Color.INFO,
         )
 
-        status_emoji = "✅" if enabled else "❌"
+        status_emoji = "✅" if settings.enabled else "❌"
         status_text = (
             messages.catalog.pgettext("ui", "Enabled")
-            if enabled
+            if settings.enabled
             else messages.catalog.pgettext("ui", "Disabled")
         )
         ttl_text = (
             messages.catalog.pgettext("ui", "unlimited")
-            if ttl is None
-            else messages.days(days=ttl)
+            if settings.ttl_days is None
+            else messages.days(days=settings.ttl_days)
         )
 
         embed.add_field(
@@ -261,7 +260,7 @@ class ServerMonitorCog(BaseCog):
                 snapshot_lines.append(msg)
 
             embed.add_field(
-                name=messages.recent(shown=len(snapshots[:10]), total=len(snapshots)),
+                name=messages.recent(shown=len(snapshot_lines), total=len(snapshots)),
                 value="\n".join(snapshot_lines),
                 inline=False,
             )

@@ -17,7 +17,6 @@ type Command = (
 
 @dataclass(frozen=True)
 class Suggestion:
-    query: str
     key: str
     root_name: str
     is_guild: bool
@@ -67,43 +66,26 @@ def flatten_commands(commands_: Iterable[Command]) -> dict[str, tuple[str, bool]
     return entries
 
 
-def _suggestion(
-    query: str, key: str, score: float, entries: dict[str, tuple[str, bool]]
-) -> Suggestion:
-    root_name, guild_only = entries[key]
-    return Suggestion(query, key, root_name, guild_only, float(score))
-
-
-def _rank_guild_match(
-    item: tuple[str, float], entries: dict[str, tuple[str, bool]]
-) -> tuple[int, float, int]:
-    key, score = item
-    _root_name, guild_only = entries[key]
-    return (1 if guild_only else 0, score, len(key))
+def _rank_guild_match(item: Suggestion) -> tuple[bool, float, int]:
+    return item.is_guild, item.score, len(item.key)
 
 
 def _select_suggestions(
-    query: str,
-    kept: list[tuple[str, float]],
-    entries: dict[str, tuple[str, bool]],
+    kept: list[Suggestion],
     *,
     in_guild: bool,
 ) -> SuggestionPair:
-    top_key, top_score = kept[0]
-    near = [(key, score) for key, score in kept if top_score - score <= 3.0]
-    if in_guild and len(near) >= 2:
-        ranked = sorted(
-            near, key=lambda item: _rank_guild_match(item, entries), reverse=True
-        )
-        primary = _suggestion(query, *ranked[0], entries)
-        alternative = _suggestion(query, *ranked[1], entries)
-        return SuggestionPair(primary, alternative)
-
-    primary = _suggestion(query, top_key, top_score, entries)
-    alternative = None
-    if len(kept) >= 2 and top_score - kept[1][1] <= 8.0:
-        alternative = _suggestion(query, *kept[1], entries)
-    return SuggestionPair(primary, alternative)
+    if not kept:
+        return SuggestionPair()
+    primary = kept[0]
+    if in_guild:
+        near = [item for item in kept if primary.score - item.score <= 3.0]
+        if len(near) >= 2:
+            near.sort(key=_rank_guild_match, reverse=True)
+            return SuggestionPair(near[0], near[1])
+    if len(kept) >= 2 and primary.score - kept[1].score <= 8.0:
+        return SuggestionPair(primary, kept[1])
+    return SuggestionPair(primary)
 
 
 def find_prefix_suggestions(
@@ -122,7 +104,9 @@ def find_prefix_suggestions(
         limit=5,
     )
     cutoff = cutoff_for_query(raw_query)
-    kept = [(key, float(score)) for key, score, _index in matches if score >= cutoff]
-    if not kept:
-        return SuggestionPair()
-    return _select_suggestions(raw_query, kept, entries, in_guild=in_guild)
+    kept: list[Suggestion] = []
+    for key, score, _index in matches:
+        if score >= cutoff:
+            root_name, guild_only = entries[key]
+            kept.append(Suggestion(key, root_name, guild_only, float(score)))
+    return _select_suggestions(kept, in_guild=in_guild)

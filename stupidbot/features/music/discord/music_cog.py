@@ -13,7 +13,6 @@ from stupidbot.app.health import ComponentHealth, TaskHealth
 from stupidbot.discord_ui.base_cog import BaseCog
 from stupidbot.discord_ui.exceptions import CommandFeedbackError
 from stupidbot.discord_ui.feedback import FeedbackUI
-from stupidbot.discord_ui.interaction_flow import defer_command
 from stupidbot.features.music.composition import create_music_components
 from stupidbot.features.music.contracts import TrackExceptionPayload
 from stupidbot.features.music.discord.access import (
@@ -110,7 +109,9 @@ class MusicCog(BaseCog):
             context = await error_context(interaction)
             messages = MusicMessages(catalog("music", context.language))
             raise CommandFeedbackError(
-                messages.failure(MusicResultReason.RECOVERING),
+                messages.reconnecting()
+                if interaction.command.name == "reconnect"
+                else messages.failure(MusicResultReason.RECOVERING),
                 severity="info",
             )
         return await self._check_command_voice(interaction)
@@ -793,40 +794,75 @@ class MusicCog(BaseCog):
         )
         await send_info(interaction, message)
 
+    async def _run_manual_reconnect(
+        self, interaction: Interaction, session: MusicSession
+    ) -> bool:
+        # /leave can cancel recovery, but the command still owes a reply.
+        async def reconnect_session() -> bool:
+            if session.ended:
+                return False
+            await self._check_command_voice(interaction)
+            if self.components.state.get_session(session.guild_id) is not session:
+                return False
+            return await self.service.reconnect(session.guild_id)
+
+        try:
+            return await asyncio.create_task(reconnect_session())
+        except asyncio.CancelledError:
+            command = asyncio.current_task()
+            if (
+                command is None
+                or command.cancelling()
+                or not self.service.voice_lifecycle.is_leaving(session.guild_id)
+            ):
+                raise
+            return False
+
     @app_commands.command(
         name="reconnect",
         description=app_commands.locale_str("Reconnect after an error", domain="music"),
     )
     @app_commands.guild_only()
-    async def heal(self, interaction: Interaction) -> None:
+    async def reconnect(self, interaction: Interaction) -> None:
+        guild_id = interaction.guild_id
+        session = (
+            self.components.state.get_session(guild_id)
+            if guild_id is not None
+            else None
+        )
         context = await interaction_context(interaction, private=True)
         messages = MusicMessages(catalog("music", context.language))
-        if interaction.guild_id is None:
-            await send_warning(
+        if session is None:
+            warning = (
+                messages.catalog.pgettext("ui", "server not found")
+                if guild_id is None
+                else messages.catalog.pgettext("ui", "no player")
+            )
+            await send_warning(interaction, warning, ephemeral=True)
+            return
+
+        restored = await self._run_manual_reconnect(interaction, session)
+        if session.ended:
+            await send_info(
                 interaction,
-                messages.catalog.pgettext("ui", "server not found"),
+                messages.catalog.pgettext("ui", "Reconnection cancelled."),
+                delete_after=None,
                 ephemeral=True,
             )
             return
 
-        if self.components.state.get_session(interaction.guild_id) is None:
-            await send_warning(
-                interaction,
-                messages.catalog.pgettext("ui", "no player"),
-                ephemeral=True,
-            )
-            return
-
-        await defer_command(interaction, ephemeral=True)
-
-        await self._check_command_voice(interaction)
-        restored = await self.service.heal(interaction.guild_id)
         if restored:
             await send_warning(
                 interaction,
                 title=messages.catalog.pgettext("ui", "Restored"),
                 message=messages.catalog.pgettext("ui", "Reconnection attempted"),
                 ephemeral=True,
+            )
+            return
+
+        if self.service.voice_lifecycle.is_healing(session.guild_id):
+            await send_info(
+                interaction, messages.reconnecting(), delete_after=None, ephemeral=True
             )
             return
 

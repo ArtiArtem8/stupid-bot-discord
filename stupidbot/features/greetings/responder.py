@@ -73,7 +73,7 @@ class Greetings:
 
         Args:
             message: Message whose content is compared.
-            quests: Candidate phrases.
+            quests: Non-empty candidate phrases.
             answers: Non-empty answer choices.
             threshold: Minimum fuzzy-match score.
 
@@ -81,13 +81,8 @@ class Greetings:
             A random answer when a candidate meets the threshold, otherwise
             ``None``.
         """
-        fuzzy_results = extract(
-            message.content,
-            quests,
-            limit=config.FUZZY_MATCH_LIMIT,
-            processor=default_process,
-        )
-        _, best_score, _ = max(fuzzy_results, key=lambda x: x[1])
+        (best,) = extract(message.content, quests, limit=1, processor=default_process)
+        _, best_score, _ = best
         if best_score >= threshold:
             if config.MESSAGE_LOG_ENABLED:
                 logger.info(

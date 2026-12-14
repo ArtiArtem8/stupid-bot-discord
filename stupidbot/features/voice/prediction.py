@@ -1,15 +1,10 @@
 """Conditional voice-hour estimates, separate from exact credited progression."""
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date, timedelta, tzinfo
 from fractions import Fraction
 
-from stupidbot.features.voice.metrics.xp import VoiceXpPolicy
-from stupidbot.features.voice.scope import (
-    VoiceScope,
-    credited_rooms,
-    local_calendar_range,
-)
+from stupidbot.features.voice.scope import VoiceScope, credited_rooms
 from stupidbot.features.voice.timeline import RoomInterval, VoiceTimeline
 
 
@@ -35,27 +30,22 @@ def estimate_voice_hours(
     *,
     remaining_xp: Fraction,
     recent_xp: Fraction,
-    xp_policy: VoiceXpPolicy,
 ) -> VoiceHoursEstimate | None:
     """Estimate hours at pooled XP/voice time within the supplied 30-date scope.
 
     The caller supplies exact remaining and recent XP from canonical policies.
-    At least one credited voice hour is required. The latest seven local dates
-    must contain earning voice; neither inactivity nor zero XP falls back to an
-    older pace. Those are availability guards, not guarantees of forecast error.
+    The scope must contain at least one credited voice hour and positive XP.
     The function performs no I/O and never reweights awards by guild coverage.
     """
-    window = scope.time_range
-    if window is None or scope.guild_id is None:
+    if scope.time_range is None or scope.guild_id is None:
         raise ValueError("Voice-hour estimates require a guild and finite window")
+    if recent_xp <= 0:
+        return None
     rooms = tuple(
         room for room in credited_rooms(timeline, scope) if user_id in room.humans
     )
     evidence = Fraction(str(sum(room.seconds for room in rooms))) / 3600
-    if evidence < 1 or recent_xp <= 0:
-        return None
-    week = replace(scope, time_range=local_calendar_range(window.end, timezone, 7))
-    if xp_policy.calculate(timeline, user_id, week) <= 0:
+    if evidence < 1:
         return None
     pace = recent_xp / evidence
     return VoiceHoursEstimate(

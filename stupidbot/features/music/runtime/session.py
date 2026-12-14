@@ -79,14 +79,23 @@ class MusicRun:
         ):
             return
         if player.position_attempt is attempt:
-            track = self.entry.track
-            position = player.reported_position
-            self.position = (
-                position
-                if track.seekable and not track.stream and position < track.length
-                else None
-            )
+            self.position = _resume_position(self.entry.track, player.reported_position)
         self.paused = player.paused
+
+    def launch_position(self, track: mafic.Track) -> int:
+        """Recheck the saved offset because a refreshed source may differ."""
+        return _resume_position(track, self.position) or 0
+
+
+def _resume_position(track: mafic.Track, position: int | None) -> int | None:
+    if (
+        position is None
+        or not track.seekable
+        or track.stream
+        or position >= track.length
+    ):
+        return None
+    return position
 
 
 @dataclass(eq=False)
@@ -245,8 +254,7 @@ class MusicSession:
         queue.
         """
         if self.player is player and player.current_attempt is attempt:
-            player.current_attempt = None
-            player.warm_start = None
+            self._clear_attempt()
             if track_refused and self.current is not None:
                 self.current.launch_refusals += 1
 
@@ -295,11 +303,14 @@ class MusicSession:
         self._settle(skipped=True)
         return True
 
-    def _settle(self, *, skipped: bool) -> None:
-        run, self.current = self.current, None
+    def _clear_attempt(self) -> None:
         if self.player is not None:
             self.player.current_attempt = None
             self.player.warm_start = None
+
+    def _settle(self, *, skipped: bool) -> None:
+        run, self.current = self.current, None
+        self._clear_attempt()
         if run is None or run.started_at is None:
             return
         track = run.entry.track
@@ -332,9 +343,7 @@ class MusicSession:
         return True
 
     def detach(self) -> None:
-        if self.player is not None:
-            self.player.current_attempt = None
-            self.player.warm_start = None
+        self._clear_attempt()
         self.player = None
 
     def retire(self) -> None:

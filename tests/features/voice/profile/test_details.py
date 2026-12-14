@@ -242,16 +242,16 @@ class TestPeopleAndXpDetails(unittest.TestCase):
         result = build_xp_detail(VoiceTimeline((), (), ()), 1, 1, at(0))
         self.assertIsNone(result.estimate)
 
-    def test_inactive_week_does_not_forecast_from_an_old_monthly_rate(self) -> None:
+    def test_inactive_week_keeps_the_30_date_estimate(self) -> None:
         timeline = VoiceTimeline(
             (RoomInterval(1, 10, at(-10 * 86400), at(-10 * 86400 + 3600), (human(),)),),
             (),
             (),
         )
         estimate = build_xp_detail(timeline, 1, 1, at(0)).estimate
-        self.assertIsNone(estimate)
+        self.assertIsNotNone(estimate)
 
-    def test_zero_xp_in_active_week_does_not_forecast_from_old_earning_pace(
+    def test_week_without_xp_still_contributes_voice_hours(
         self,
     ) -> None:
         timeline = VoiceTimeline(
@@ -266,7 +266,9 @@ class TestPeopleAndXpDetails(unittest.TestCase):
         )
         result = build_xp_detail(timeline, 1, 1, at(3600))
         self.assertGreater(result.recent_xp, 0)
-        self.assertIsNone(result.estimate)
+        if result.estimate is None:
+            self.fail("XP earned ten days ago qualifies for an estimate")
+        self.assertEqual(result.estimate.pace_xp_per_hour, result.recent_xp / 2)
 
     def test_lifetime_people_and_xp_keep_recent_summary_separate(self) -> None:
         old_start, old_end = at(-40 * 86400), at(-40 * 86400 + 3600)

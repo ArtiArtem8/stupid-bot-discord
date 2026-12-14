@@ -207,6 +207,29 @@ class TestBirthdayReconciliation(unittest.IsolatedAsyncioTestCase):
         self.assertIn(self.role, self.member.roles)
         self.channel.send.assert_awaited_once()
 
+    async def test_failed_member_lookup_delays_only_that_birthday(self) -> None:
+        self.cfg.birthday_role_id = None
+        self.cfg.users[11] = BirthdayUser(11, "Second", self.user.birthday)
+        self.record.side_effect = None
+        second = MagicMock(spec=discord.Member, id=11, mention="<@11>")
+        self.guild.get_member.side_effect = {11: second}.get
+        self.guild.fetch_member.side_effect = discord.HTTPException(
+            MagicMock(status=503, reason="unavailable"), "retry"
+        )
+        now = _at_noon(date(2028, 2, 29))
+        with (
+            patch.object(asyncio, "sleep", new_callable=AsyncMock),
+            self.assertLogs(birthday_module.logger, level="WARNING"),
+        ):
+            await self.cog.delivery.process_guild(42, now)
+        self.channel.send.assert_awaited_once()
+        self.assertEqual(self.record.await_args_list[0].args[0].user_id, 11)
+
+        self.guild.get_member.side_effect = {10: self.member, 11: second}.get
+        await self.cog.delivery.process_guild(42, now)
+        self.assertEqual(self.channel.send.await_count, 2)
+        self.assertEqual(self.record.await_args_list[1].args[0].user_id, 10)
+
     async def test_missing_channel_does_not_prevent_role_reconciliation(self) -> None:
         self.bot.get_channel.return_value = None
         await self.cog.delivery.process_guild(42, _at_noon(date(2027, 2, 28)))

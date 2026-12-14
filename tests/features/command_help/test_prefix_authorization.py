@@ -9,6 +9,7 @@ from discord.ext import commands
 
 from stupidbot.features.access.operations import BlockManager
 from stupidbot.features.command_help.command_help_cog import PrefixBlockerCog
+from stupidbot.features.member_roles.member_roles_cog import ServerMonitorCog
 
 
 class TestPrefixAuthorization(unittest.IsolatedAsyncioTestCase):
@@ -52,6 +53,45 @@ class TestPrefixAuthorization(unittest.IsolatedAsyncioTestCase):
         bot.tree.get_commands.assert_not_called()
         bot.tree.fetch_commands.assert_not_called()
         message.reply.assert_not_awaited()
+
+    async def test_admin_hint_keeps_the_full_monitor_subcommand(self) -> None:
+        bot = commands.Bot(command_prefix="s!", intents=discord.Intents.none())
+        self.addAsyncCleanup(bot.close)
+        bot.tree.add_command(ServerMonitorCog.monitor)
+        monitor = app_commands.AppCommand(
+            state=MagicMock(),
+            data={
+                "id": 101,
+                "application_id": 1,
+                "version": 1,
+                "contexts": [0],
+                "integration_types": [0],
+                "name": "monitor",
+                "description": "Monitoring",
+                "options": [
+                    {
+                        "type": 1,
+                        "name": "status",
+                        "description": "Status",
+                        "options": [],
+                    }
+                ],
+            },
+        )
+        message = MagicMock(spec=discord.Message, content="s!monitor status")
+        message.author = MagicMock(spec=discord.Member, bot=False)
+        message.author.guild_permissions.administrator = True
+        message.guild = MagicMock(spec=discord.Guild, id=42)
+        manager = MagicMock(spec=BlockManager)
+        manager.is_user_blocked.return_value = False
+        with patch.object(bot.tree, "fetch_commands", return_value=[monitor]):
+            await PrefixBlockerCog(bot, manager).on_message(message)
+            self.assertIn("</monitor status:101>", message.reply.call_args.args[0])
+
+            monitor.options.clear()
+            message.reply.reset_mock()
+            await PrefixBlockerCog(bot, manager).on_message(message)
+            self.assertIn("`/monitor status`", message.reply.call_args.args[0])
 
     async def test_unblocked_guild_and_dm_users_receive_prefix_hints(self) -> None:
         for in_guild in (True, False):

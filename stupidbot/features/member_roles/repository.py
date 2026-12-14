@@ -10,7 +10,7 @@ from stupidbot.storage.database import Database
 from stupidbot.storage.identity import (
     ensure_guild,
     ensure_member,
-    ensure_role,
+    ensure_roles,
     from_microseconds,
     utc_microseconds,
 )
@@ -85,8 +85,7 @@ class MonitorRepository:
             if not enabled:
                 return False
             await ensure_member(connection, guild_id, user_id)
-            for role_id in roles:
-                await ensure_role(connection, role_id, guild_id)
+            await ensure_roles(connection, guild_id, roles)
             await connection.execute(
                 role_snapshots.delete().where(
                     role_snapshots.c.guild_id == guild_id,
@@ -106,14 +105,15 @@ class MonitorRepository:
                     .returning(role_snapshots.c.snapshot_id)
                 )
             ).scalar_one()
-            for position, role_id in enumerate(roles):
+            if roles:
                 await connection.execute(
                     insert(role_snapshot_roles).values(
-                        snapshot_id=snapshot_id,
-                        guild_id=guild_id,
-                        position=position,
-                        role_id=role_id,
-                    )
+                        snapshot_id=snapshot_id, guild_id=guild_id
+                    ),
+                    [
+                        {"position": position, "role_id": role_id}
+                        for position, role_id in enumerate(roles)
+                    ],
                 )
             return True
 

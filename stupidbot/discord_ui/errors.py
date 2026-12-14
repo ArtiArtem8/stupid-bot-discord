@@ -106,50 +106,33 @@ async def _send_rejection(
         return
     context = await error_context(interaction)
     messages = catalog("discord_ui", context.language)
+    title = None
+    feedback_type = FeedbackType.WARNING
     if isinstance(error, AccessCheckUnavailableError):
-        await FeedbackUI.send(
-            interaction,
-            feedback_type=FeedbackType.WARNING,
-            description=messages.pgettext(
-                "access_unavailable", "Could not check access. Please try again."
-            ),
-            ephemeral=True,
+        description = messages.pgettext(
+            "access_unavailable", "Could not check access. Please try again."
         )
-        return
-    if isinstance(error, BlockedUserError):
-        await FeedbackUI.send(
-            interaction,
-            feedback_type=FeedbackType.WARNING,
-            description=messages.pgettext("blocked", "You cannot use commands."),
-            ephemeral=True,
+    elif isinstance(error, BlockedUserError):
+        description = messages.pgettext("blocked", "You cannot use commands.")
+    elif isinstance(error, app_commands.NoPrivateMessage):
+        description = messages.pgettext(
+            "guild_only", "This command can only be used in a server"
         )
-        return
-    if isinstance(error, app_commands.NoPrivateMessage):
-        await FeedbackUI.send(
-            interaction,
-            feedback_type=FeedbackType.WARNING,
-            description=messages.pgettext(
-                "guild_only", "This command can only be used in a server"
-            ),
-            ephemeral=True,
-        )
-        return
-    if isinstance(error, app_commands.CommandOnCooldown):
+    elif isinstance(error, app_commands.CommandOnCooldown):
         expire_at = utcnow() + timedelta(seconds=error.retry_after)
-        await FeedbackUI.send(
-            interaction,
-            feedback_type=FeedbackType.INFO,
-            description=FeedbackMessages(messages).cooldown(
-                relative_time=discord.utils.format_dt(expire_at, "R")
-            ),
-            ephemeral=True,
+        feedback_type = FeedbackType.INFO
+        description = FeedbackMessages(messages).cooldown(
+            relative_time=discord.utils.format_dt(expire_at, "R")
         )
-        return
+    else:
+        title = messages.pgettext("access_title", "Access denied")
+        description = messages.pgettext("access", "The command access check failed.")
+
     await FeedbackUI.send(
         interaction,
-        feedback_type=FeedbackType.WARNING,
-        title=messages.pgettext("access_title", "Access denied"),
-        description=messages.pgettext("access", "The command access check failed."),
+        feedback_type=feedback_type,
+        title=title,
+        description=description,
         ephemeral=True,
     )
 
