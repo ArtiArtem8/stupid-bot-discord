@@ -1,0 +1,192 @@
+# Stylized Russian translations (Древний русъ, ru-x-ded) for StupidBot.
+# Copyright (C) 2026 ArtiArtem8
+# This file is distributed under the same license as the StupidBot project.
+msgid ""
+msgstr ""
+"Project-Id-Version: StupidBot\n"
+"Report-Msgid-Bugs-To: https://github.com/ArtiArtem8/stupid-bot-discord/issues\n"
+"POT-Creation-Date: 2026-10-12 00:00+0000\n"
+"PO-Revision-Date: 2026-12-14 00:00+0000\n"
+"Last-Translator: ArtiArtem8\n"
+"Language: ru\n"
+"Language-Team: ArtiArtem8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && "
+"(n%100<10 || n%100>=20) ? 1 : 2);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.18.0\n"
+
+#, python-brace-format
+msgctxt "skipped"
+msgid ""
+"\n"
+"\n"
+"Skipped {count:d} role (deleted, inaccessible or the request failed). Existing roles"
+" not yet granted have been kept for another attempt."
+msgid_plural ""
+"\n"
+"\n"
+"Skipped {count:d} roles (deleted, inaccessible or the request failed). Existing roles"
+" not yet granted have been kept for another attempt."
+msgstr[0] "\n\nНе выдалъ {count:d} роль. Либо роли ужъ нѣтъ, либо не дали, либо запросъ не прошёлъ. Те, что остались невыданными и ещё существуютъ, записалъ на другой разъ."
+msgstr[1] "\n\nНе выдалъ {count:d} роли. Либо роли ужъ нѣтъ, либо не дали, либо запросъ не прошёлъ. Те, что остались невыданными и ещё существуютъ, записалъ на другой разъ."
+msgstr[2] "\n\nНе выдалъ {count:d} ролей. Либо роли ужъ нѣтъ, либо не дали, либо запросъ не прошёлъ. Те, что остались невыданными и ещё существуютъ, записалъ на другой разъ."
+
+#, python-brace-format
+msgctxt "snapshot"
+msgid "- **{name}** — {count:d} role, left {timestamp}"
+msgid_plural "- **{name}** — {count:d} roles, left {timestamp}"
+msgstr[0] "- **{name}** — {count:d} роль, ушёлъ {timestamp}"
+msgstr[1] "- **{name}** — {count:d} роли, ушёлъ {timestamp}"
+msgstr[2] "- **{name}** — {count:d} ролей, ушёлъ {timestamp}"
+
+msgctxt "command"
+msgid "Days to retain snapshots. Leave empty for unlimited retention"
+msgstr "Сколько дней хранить записи. Пусто — безъ срока (не отображается)"
+
+msgctxt "command"
+msgid "Delete a member's saved role snapshot"
+msgstr "Стереть запись о роляхъ участника (не отображается)"
+
+msgctxt "command"
+msgid "Disable server monitoring"
+msgstr "Перестать следить за ролями на сервере (не отображается)"
+
+msgctxt "ui"
+msgid "Disabled"
+msgstr "Не слежу"
+
+msgctxt "command"
+msgid "Enable server monitoring and automatic role restoration"
+msgstr "Следить за ролями да самому ихъ возвращать (не отображается)"
+
+msgctxt "ui"
+msgid "Enabled"
+msgstr "Слежу"
+
+msgctxt "ui"
+msgid "Insufficient permissions"
+msgstr "Правъ маловато"
+
+msgctxt "command"
+msgid "Manage server monitoring and role restoration"
+msgstr "Вести записи о роляхъ да возвращать роли (не отображается)"
+
+msgctxt "command"
+msgid "Manually restore a member's roles"
+msgstr "Самому вернуть роли участнику (не отображается)"
+
+msgctxt "command"
+msgid "Member whose roles should be restored"
+msgstr "Кому вернуть роли (не отображается)"
+
+msgctxt "command"
+msgid "Member whose snapshot should be deleted"
+msgstr "Чью запись стереть (не отображается)"
+
+msgctxt "ui"
+msgid "Monitoring disabled"
+msgstr "За ролями больше не слежу"
+
+msgctxt "ui"
+msgid "Monitoring enabled"
+msgstr "За ролями нынче слежу"
+
+msgctxt "ui"
+msgid "Monitoring is already disabled on this server."
+msgstr "На этомъ сервере я и такъ за ролями не слежу."
+
+#, python-brace-format
+msgctxt "status"
+msgid "Monitoring status: {guild}"
+msgstr "Какъ слежу за ролями на сервере {guild}"
+
+msgctxt "ui"
+msgid ""
+"No roles to restore: the snapshot is missing or expired, or the roles have already "
+"been granted."
+msgstr "Возвращать нечего. Записи нѣтъ, срокъ ей вышелъ али роли ужъ выданы."
+
+#, python-brace-format
+msgctxt "missing"
+msgid "No saved roles found for {mention}."
+msgstr "Для {mention} ролей не записано."
+
+#, python-brace-format
+msgctxt "recent"
+msgid "Recent members ({shown:d} of {total:d})"
+msgstr "Кто недавно ушёлъ ({shown:d} изъ {total:d})"
+
+#, python-brace-format
+msgctxt "restoration"
+msgid "Role restoration: {name}"
+msgstr "Возвращаю роли для {name}"
+
+#, python-brace-format
+msgctxt "deleted"
+msgid "Role snapshot for {mention} deleted."
+msgstr "Запись о роляхъ для {mention} стёръ."
+
+#, python-brace-format
+msgctxt "restored"
+msgid "Roles restored: {count:d}"
+msgstr "Вернулъ ролей: {count:d}"
+
+msgctxt "ui"
+msgid "Saved role snapshots have been kept. Use `/monitor forget` to delete them."
+msgstr "Записи о роляхъ оставилъ. Стереть ихъ можно черезъ `/monitor forget`."
+
+msgctxt "command"
+msgid "Show monitoring status and saved members"
+msgstr "Какъ слежу за ролями и кого записалъ (не отображается)"
+
+#, python-brace-format
+msgctxt "footer"
+msgid "Showing the first 10 of {total:d} snapshots"
+msgstr "Показываю первые 10 записей изъ {total:d}"
+
+msgctxt "ui"
+msgid "Snapshots saved"
+msgstr "Записей о роляхъ"
+
+msgctxt "ui"
+msgid "Status"
+msgstr "Какъ нынче"
+
+msgctxt "ui"
+msgid "TTL must be positive or left empty (unlimited)."
+msgstr "TTL укажи больше нуля. А оставишь пустымъ, буду хранить безъ срока."
+
+#, python-brace-format
+msgctxt "ttl"
+msgid "TTL: {days:d} day"
+msgid_plural "TTL: {days:d} days"
+msgstr[0] "Срокъ: {days:d} день"
+msgstr[1] "Срокъ: {days:d} дня"
+msgstr[2] "Срокъ: {days:d} дней"
+
+msgctxt "ui"
+msgid "The bot needs the Manage Roles permission."
+msgstr "Дай боту право «Управлять ролями»."
+
+#, python-brace-format
+msgctxt "enabled"
+msgid "The bot will restore members' roles when they rejoin ({retention})."
+msgstr "Какъ человѣкъ вернётся, такъ и роли ему верну ({retention})."
+
+msgctxt "ui"
+msgid "unlimited"
+msgstr "безъ срока"
+
+msgctxt "ui"
+msgid "unlimited retention"
+msgstr "храню безъ срока"
+
+#, python-brace-format
+msgctxt "days"
+msgid "{days:d} day"
+msgid_plural "{days:d} days"
+msgstr[0] "{days:d} день"
+msgstr[1] "{days:d} дня"
+msgstr[2] "{days:d} дней"

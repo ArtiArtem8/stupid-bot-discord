@@ -63,16 +63,14 @@ class PreferencesMigrationTests(IsolatedAsyncioTestCase):
                     await repository.get(PreferenceScope.USER, 11), korean_user
                 )
                 self.assertTrue(await repository.answer_prompt(reservation, never=True))
-                for scope, subject_id, previous in (
-                    (PreferenceScope.USER, 10, user),
-                    (PreferenceScope.GUILD, 20, guild),
+                for scope, subject_id, previous, language in (
+                    (PreferenceScope.USER, 10, user, Language.NASH),
+                    (PreferenceScope.GUILD, 20, guild, Language.DED),
                 ):
                     saved = await repository.save(
                         scope,
                         subject_id,
-                        Preferences(
-                            Language.NASH, previous.timezone, previous.revision
-                        ),
+                        Preferences(language, previous.timezone, previous.revision),
                     )
                     self.assertEqual(saved.revision, previous.revision + 1)
                     self.assertEqual(await repository.get(scope, subject_id), saved)

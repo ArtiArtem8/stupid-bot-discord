@@ -1,9 +1,9 @@
-"""Allow ru-x-nash overrides without changing saved preferences or reminders."""
+"""Allow more languages without changing saved preferences or reminders."""
 
 from alembic import op
 from sqlalchemy import CheckConstraint, Column, Integer, MetaData, String, Table
 
-revision = "0006_nash"
+revision = "0006_languages"
 down_revision = "0005_korean"
 branch_labels = None
 depends_on = None
@@ -22,7 +22,8 @@ def upgrade() -> None:
             Column("timezone", String(), nullable=True),
             Column("revision", Integer(), nullable=False),
             CheckConstraint(
-                "language IS NULL OR language IN ('ru', 'en', 'ko', 'ru-x-nash')"
+                "language IS NULL OR language IN "
+                "('ru', 'en', 'ko', 'ru-x-nash', 'ru-x-ded')"
             ),
             CheckConstraint("revision > 0"),
         )
@@ -36,5 +37,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Require a restore rather than discarding ru-x-nash preferences."""
-    raise NotImplementedError("Restore a backup to downgrade ru-x-nash preferences")
+    """Require a restore rather than discarding language preferences."""
+    raise NotImplementedError("Restore a backup to downgrade language preferences")

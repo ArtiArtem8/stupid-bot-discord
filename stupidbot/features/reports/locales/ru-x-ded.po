@@ -1,0 +1,94 @@
+# Stylized Russian translations (Древний русъ, ru-x-ded) for StupidBot.
+# Copyright (C) 2026 ArtiArtem8
+# This file is distributed under the same license as the StupidBot project.
+msgid ""
+msgstr ""
+"Project-Id-Version: StupidBot\n"
+"Report-Msgid-Bugs-To: https://github.com/ArtiArtem8/stupid-bot-discord/issues\n"
+"POT-Creation-Date: 2026-10-12 00:00+0000\n"
+"PO-Revision-Date: 2026-12-14 00:00+0000\n"
+"Last-Translator: ArtiArtem8\n"
+"Language: ru\n"
+"Language-Team: ArtiArtem8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && "
+"(n%100<10 || n%100>=20) ? 1 : 2);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.18.0\n"
+
+#, python-brace-format
+msgctxt "channel"
+msgid "**Channel:** {name}"
+msgstr "**Каналъ:** {name}"
+
+#, python-brace-format
+msgctxt "guild"
+msgid "**Server:** {name}"
+msgstr "**Серверъ:** {name}"
+
+#, python-brace-format
+msgctxt "receipt"
+msgid "-# Your personal ID: `{report_id}`"
+msgstr "-# Номеръ грамоты: `{report_id}`"
+
+msgctxt "ui"
+msgid "Could not finish processing the report. Details have been logged."
+msgstr "Не управился съ жалобой. Подробности въ журналъ записалъ."
+
+msgctxt "ui"
+msgid "Describe what happened..."
+msgstr "Напиши, что приключилось..."
+
+msgctxt "ui"
+msgid "Description"
+msgstr "Что было"
+
+msgctxt "ui"
+msgid "Direct messages"
+msgstr "Съ глазу на глазъ"
+
+msgctxt "ui"
+msgid "Location"
+msgstr "Гдѣ приключилось"
+
+msgctxt "ui"
+msgid "Problem description"
+msgstr "Про бѣду"
+
+msgctxt "ui"
+msgid "Report"
+msgstr "Жалоба"
+
+msgctxt "command"
+msgid "Report a bug or problem"
+msgstr "Послать грамоту о бѣдѣ (не отображается)"
+
+msgctxt "command"
+msgid "Report channel"
+msgstr "Каналъ для жалобъ (не отображается)"
+
+#, python-brace-format
+msgctxt "destination"
+msgid "Report channel set to {mention}"
+msgstr "Жалобы нынѣ слать въ {mention}"
+
+msgctxt "ui"
+msgid "Sender"
+msgstr "Отъ кого"
+
+msgctxt "command"
+msgid "Set the report channel (developers only)"
+msgstr "Куда слать жалобы (для разработчиковъ) (не отображается)"
+
+msgctxt "ui"
+msgid "Submit a bug report"
+msgstr "Послать грамоту о бѣдѣ"
+
+msgctxt "ui"
+msgid "Thank you for the report!"
+msgstr "Грамоту получилъ. Добро."
+
+msgctxt "ui"
+msgid "Unknown channel"
+msgstr "Невѣдомый каналъ"

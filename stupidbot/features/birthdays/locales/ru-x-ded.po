@@ -1,0 +1,282 @@
+# Stylized Russian translations (Древний русъ, ru-x-ded) for StupidBot.
+# Copyright (C) 2026 ArtiArtem8
+# This file is distributed under the same license as the StupidBot project.
+msgid ""
+msgstr ""
+"Project-Id-Version: StupidBot\n"
+"Report-Msgid-Bugs-To: https://github.com/ArtiArtem8/stupid-bot-discord/issues\n"
+"POT-Creation-Date: 2026-10-12 00:00+0000\n"
+"PO-Revision-Date: 2026-12-14 00:00+0000\n"
+"Last-Translator: ArtiArtem8\n"
+"Language: ru\n"
+"Language-Team: ArtiArtem8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && "
+"(n%100<10 || n%100>=20) ? 1 : 2);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.18.0\n"
+
+#, python-brace-format
+msgctxt "role"
+msgid ""
+"\n"
+"- Role: {mention}"
+msgstr "\n- Роль: {mention}"
+
+msgctxt "wish"
+msgid ""
+"A heartfelt happy birthday! Wishing you lots of love and happiness, and many pleasant"
+" surprises. May your life be interesting and full, with all the strength you need to "
+"reach your goals!"
+msgstr "Поклонъ отъ всего двора! Съ днёмъ рождения! Чтобъ дома любили, въ дороге ждали, а за доброй вестью далеко ходить не пришлось."
+
+msgctxt "month"
+msgid "April"
+msgstr "апреля"
+
+msgctxt "ui"
+msgid "Are you sure you want to remove your birthday?"
+msgstr "Вычеркнуть твой день рождения изъ книги?"
+
+msgctxt "month"
+msgid "August"
+msgstr "августа"
+
+msgctxt "command"
+msgid "Birthday (e.g. 15-05-2000 or 2000-05-15)"
+msgstr "Когда родился (къ примеру, 15-05-2000 или 2000-05-15) (не отображается)"
+
+msgctxt "command"
+msgid "Birthday role (optional)"
+msgstr "Роль имениннику (можно безъ неё) (не отображается)"
+
+msgctxt "ui"
+msgid "Birthdays have not been configured on this server"
+msgstr "На этомъ сервере ещё не завели порядка для поздравлений."
+
+#, python-brace-format
+msgctxt "title"
+msgid "Birthdays on {guild}"
+msgstr "Дни рождения на сервере {guild}"
+
+msgctxt "ui"
+msgid "Cancelled"
+msgstr "Ладно, оставилъ какъ было."
+
+msgctxt "command"
+msgid "Channel for birthday wishes"
+msgstr "Куда слать поздравления (не отображается)"
+
+msgctxt "command"
+msgid "Configure birthdays for this server"
+msgstr "Завести поздравления на сервере (не отображается)"
+
+msgctxt "month"
+msgid "December"
+msgstr "декабря"
+
+msgctxt "month"
+msgid "February"
+msgstr "февраля"
+
+msgctxt "wish"
+msgid ""
+"Happy birthday to you! Wishing you a wonderful, amazing life, an ocean of love, "
+"endless happy times, good health and a great mood!"
+msgstr "Съ днёмъ рождения! Здоровья тебѣ крепкого, любви большой да такого веселья, чтобъ на другомъ берегу слыхать было!"
+
+msgctxt "wish"
+msgid "Happy birthday!"
+msgstr "Съ днёмъ рождения!"
+
+msgctxt "wish"
+msgid ""
+"Happy birthday! An ocean of happiness and smiles, and inspiration to achieve your "
+"goals. May life's colours and surprises delight you. Enjoy every day and share those "
+"feelings with others. Stay yourself: you are one of the best people on the planet!"
+msgstr "Съ днёмъ рождения! Ужъ какой ты есть, такой намъ и любъ. Затевай, что душа проситъ, а мы подсобимъ."
+
+msgctxt "wish"
+msgid ""
+"Happy birthday! May you always live in joy, surrounded by peace and lasting "
+"happiness. Wishing you a little of everything, and may even ordinary days sometimes "
+"fill with magical events."
+msgstr "Съ днёмъ рождения! Пусть и въ будний день найдётся чему порадоваться. То яблоко поспело, то добрый человѣкъ зашёлъ."
+
+msgctxt "wish"
+msgid ""
+"Happy birthday! May your wildest wishes come true, with bright, unforgettable "
+"experiences and success in everything you start. May your days be sunny and bright, "
+"filled with smiles and happiness. Positivity in everything!"
+msgstr "Съ днёмъ рождения! Желаю, чтобъ утромъ вставалось охотно, днёмъ всё ладилось, а вечеромъ было кому про то рассказать."
+
+msgctxt "wish"
+msgid ""
+"Happy birthday! Wishing you a positive mood and plenty of joyful days. May you greet "
+"every morning with a smile and hope for the best. May your dreams have wings, and "
+"your plans come true!"
+msgstr "Съ днёмъ рождения! О чёмъ съ вечера мечталось, за то съ утра и берись. Пусть хватитъ и силъ, и удачи!"
+
+msgctxt "wish"
+msgid ""
+"Happy birthday! Wishing you a wonderful day surrounded by the people who love and "
+"appreciate you most, and lots of fun. Smile, enjoy being together, and may happiness "
+"fill your life."
+msgstr "Съ днёмъ рождения! Пусть нынче за столомъ всѣ твои усядутся. А не поместятся, такъ мы ещё лавку принесёмъ."
+
+msgctxt "wish"
+msgid ""
+"Happy birthday! Wishing you more inspiration and energy this year. May everything you"
+" take on end in success. And plenty of good health, because with it you can do "
+"anything!"
+msgstr "Съ днёмъ рождения! Здоровья тебѣ да охоты къ дѣлу. За что ни возьмёшься, пусть въ рукахъ спорится!"
+
+msgctxt "ui"
+msgid "Invalid date format. Use DD-MM-YYYY / YYYY-MM-DD"
+msgstr "Дата написана не такъ. Пиши DD-MM-YYYY либо YYYY-MM-DD."
+
+msgctxt "month"
+msgid "January"
+msgstr "января"
+
+msgctxt "month"
+msgid "July"
+msgstr "июля"
+
+msgctxt "month"
+msgid "June"
+msgstr "июня"
+
+msgctxt "command"
+msgid "List server birthdays, with the nearest first"
+msgstr "У кого когда день рождения, начиная съ ближайшего (не отображается)"
+
+msgctxt "month"
+msgid "March"
+msgstr "марта"
+
+msgctxt "month"
+msgid "May"
+msgstr "мая"
+
+msgctxt "wish"
+msgid ""
+"May happiness always be in your hands and all sorrows pass you by! May your cherished"
+" dreams come true easily, and every moment bring joy and positivity! Discover new "
+"horizons, stride forward confidently and achieve all your goals!"
+msgstr "Счастья тебѣ! А коли оно и вправду птица, оставь окошко открытымъ. Само дорогу найдётъ."
+
+msgctxt "ui"
+msgid "No"
+msgstr "Нѣтъ"
+
+msgctxt "ui"
+msgid "No birthdays have been added."
+msgstr "Дней рождения никто не записалъ."
+
+msgctxt "month"
+msgid "November"
+msgstr "ноября"
+
+msgctxt "month"
+msgid "October"
+msgstr "октября"
+
+msgctxt "wish"
+msgid ""
+"On your birthday, I wish you a life full of happy, joyful moments, a heart warmed by "
+"kind and loving words, and loyal friends by your side!"
+msgstr "Въ день твоего рождения желаю добрыхъ словъ отъ верныхъ друзей. Да почаще, а то разъ въ годъ маловато будетъ."
+
+msgctxt "command"
+msgid "Remove your saved birthday"
+msgstr "Вычеркнуть свой день рождения (не отображается)"
+
+msgctxt "month"
+msgid "September"
+msgstr "сентября"
+
+msgctxt "ui"
+msgid "Server configuration not found"
+msgstr "Не сыскалъ, какъ на сервере заведено."
+
+msgctxt "command"
+msgid "Set your birthday (DD-MM-YYYY or YYYY-MM-DD)"
+msgstr "Запиши, когда родился (DD-MM-YYYY либо YYYY-MM-DD) (не отображается)"
+
+#, python-brace-format
+msgctxt "channel"
+msgid ""
+"Settings updated:\n"
+"- Channel: {mention}"
+msgstr "Отнынѣ такъ:\n- Каналъ: {mention}"
+
+msgctxt "command"
+msgid "Show the response only to you"
+msgstr "Показать ответъ токмо тебѣ (не отображается)"
+
+msgctxt "ui"
+msgid "The date has already changed or been removed. Open a new confirmation."
+msgstr "Дату ужъ переменили али стёрли. Открой подтверждение заново."
+
+msgctxt "ui"
+msgid "There are no saved birthdays on this server."
+msgstr "На этомъ сервере ни одного дня рождения не записано."
+
+#, python-brace-format
+msgctxt "total"
+msgid "Total birthdays: {count:d}"
+msgstr "Дней рождения въ книге: {count:d}"
+
+msgctxt "ui"
+msgid "Upcoming birthdays"
+msgstr "Кого скоро поздравлять"
+
+#, python-brace-format
+msgctxt "page"
+msgid "Upcoming birthdays (page {page:d})"
+msgstr "Кого скоро поздравлять (листъ {page:d})"
+
+msgctxt "ui"
+msgid "Yes"
+msgstr "Да"
+
+msgctxt "ui"
+msgid "You cannot perform this action"
+msgstr "Не велѣно тебѣ это дѣлать."
+
+msgctxt "ui"
+msgid "You have not set your birthday"
+msgstr "А когда родился, ты мнѣ не сказалъ."
+
+msgctxt "ui"
+msgid "Your birthday has been removed"
+msgstr "Вычеркнулъ твой день рождения."
+
+msgctxt "remove_failed"
+msgid "Could not remove the birthday. Open /remove-birthday to try again."
+msgstr "Не вышло вычеркнуть. Открой /remove-birthday да попробуй ещё."
+
+msgctxt "remove_expired"
+msgid "Confirmation expired. Open /remove-birthday to try again."
+msgstr "Время вышло. Открой /remove-birthday да подтверди ещё разъ."
+
+#, python-brace-format
+msgctxt "saved"
+msgid "Your birthday has been saved: {date}"
+msgstr "День рождения записалъ: {date}"
+
+msgctxt "ui"
+msgid "today"
+msgstr "нынче"
+
+#, python-brace-format
+msgctxt "date"
+msgid "{month} {day:d}"
+msgstr "{day:d} {month}"
+
+#, python-brace-format
+msgctxt "congratulations"
+msgid "🎉 HAPPY BIRTHDAY {name}"
+msgstr "🎉 ПОКЛОНЪ ДА ПОЗДРАВЛЕНИЯ, {name}!"

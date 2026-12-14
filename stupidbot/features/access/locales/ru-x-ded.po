@@ -1,0 +1,244 @@
+# Stylized Russian translations (Древний русъ, ru-x-ded) for StupidBot.
+# Copyright (C) 2026 ArtiArtem8
+# This file is distributed under the same license as the StupidBot project.
+msgid ""
+msgstr ""
+"Project-Id-Version: StupidBot\n"
+"Report-Msgid-Bugs-To: https://github.com/ArtiArtem8/stupid-bot-discord/issues\n"
+"POT-Creation-Date: 2026-10-12 00:00+0000\n"
+"PO-Revision-Date: 2026-12-14 00:00+0000\n"
+"Last-Translator: ArtiArtem8\n"
+"Language: ru\n"
+"Language-Team: ArtiArtem8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && "
+"(n%100<10 || n%100>=20) ? 1 : 2);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.18.0\n"
+
+msgctxt "ui"
+msgid " • Detailed block information"
+msgstr " • Подробно о томъ, кого не пускаемъ"
+
+#, python-brace-format
+msgctxt "blocked_status"
+msgid ""
+"**Blocked**\n"
+"• Administrator: <@{admin_id:d}>\n"
+"• Date: {timestamp}\n"
+"• Reason: {reason}\n"
+msgstr "**Не пускаемъ**\n• Кто велелъ: <@{admin_id:d}>\n• Когда: {timestamp}\n• За что: {reason}\n"
+
+#, python-brace-format
+msgctxt "user"
+msgid "**User:** {identity}"
+msgstr "**Человѣкъ:** {identity}"
+
+msgctxt "ui"
+msgid "Block"
+msgstr "Не пускать"
+
+msgctxt "command"
+msgid "Block a user from using the bot"
+msgstr "Не пускать человека къ боту (не отображается)"
+
+#, python-brace-format
+msgctxt "list_title"
+msgid "Blocked users ({count:d})"
+msgstr "Кого не пускаемъ ({count:d})"
+
+msgctxt "ui"
+msgid "Current status"
+msgstr "Какъ нынче"
+
+msgctxt "ui"
+msgid "Full block history"
+msgstr "Кого когда не пускали"
+
+msgctxt "ui"
+msgid "Name history"
+msgstr "Какъ прежде звали"
+
+msgctxt "ui"
+msgid "Not blocked"
+msgstr "Входъ воленъ"
+
+msgctxt "ui"
+msgid "Not specified"
+msgstr "Не сказано"
+
+msgctxt "ui"
+msgid "Only the command author can use these pages."
+msgstr "Кто просилъ, тому и листать."
+
+#, python-brace-format
+msgctxt "list_footer"
+msgid "Page {page:d}/{pages:d}{detail}"
+msgstr "Листъ {page:d}/{pages:d}{detail}"
+
+msgctxt "ui"
+msgid "Reason"
+msgstr "За что"
+
+msgctxt "command"
+msgid "Reason for blocking"
+msgstr "За что не пускаемъ (не отображается)"
+
+msgctxt "command"
+msgid "Reason for unblocking"
+msgstr "Отчего опять пускаемъ (не отображается)"
+
+msgctxt "ui"
+msgid "Recent events"
+msgstr "Что недавно было"
+
+#, python-brace-format
+msgctxt "danger"
+msgid "Risk level: {level}"
+msgstr "Насколько подозрителенъ: {level}"
+
+msgctxt "command"
+msgid "Show additional information"
+msgstr "Показать подробности (не отображается)"
+
+msgctxt "command"
+msgid "Show all blocked users"
+msgstr "Показать всѣхъ, кого не пускаемъ (не отображается)"
+
+msgctxt "command"
+msgid "Show detailed block information for a user"
+msgstr "Рассказать подробно, за что не пускали (не отображается)"
+
+msgctxt "command"
+msgid "Show this message only to you"
+msgstr "Укрыть грамоту отъ чужихъ глазъ (не отображается)"
+
+msgctxt "ui"
+msgid "Statistics"
+msgstr "Счётъ"
+
+msgctxt "ui"
+msgid "There are no blocked users."
+msgstr "Всѣхъ пускаемъ."
+
+msgctxt "ui"
+msgid "Unblock"
+msgstr "Вновь пускать"
+
+msgctxt "command"
+msgid "Unblock a user from using the bot"
+msgstr "Вновь пустить къ боту (не отображается)"
+
+#, python-brace-format
+msgctxt "departed"
+msgid "User has left the server `{user_id:d}`"
+msgstr "Ушёлъ съ сервера, остался номеръ `{user_id:d}`"
+
+msgctxt "command"
+msgid "User to block from this bot"
+msgstr "Кого не пускать (не отображается)"
+
+msgctxt "command"
+msgid "User to show information for"
+msgstr "Про кого разузнать (не отображается)"
+
+msgctxt "command"
+msgid "User to unblock"
+msgstr "Кого опять пустить (не отображается)"
+
+#, python-brace-format
+msgctxt "event"
+msgid ""
+"{icon} **{action}** {timestamp}\n"
+"• Admin: <@{admin_id:d}>\n"
+"• Reason: {reason}"
+msgstr "{icon} **{action}** {timestamp}\n• Кто велелъ: <@{admin_id:d}>\n• За что: {reason}"
+
+#, python-brace-format
+msgctxt "blocked"
+msgid "{mention} has been blocked"
+msgstr "{mention} отнынѣ не пускаемъ"
+
+#, python-brace-format
+msgctxt "unblocked"
+msgid "{mention} has been unblocked"
+msgstr "{mention} опять пускаемъ"
+
+#, python-brace-format
+msgctxt "no_history"
+msgid "{mention} has no block history."
+msgstr "Про запреты для {mention} записей нѣтъ."
+
+#, python-brace-format
+msgctxt "already_blocked"
+msgid "{mention} is already blocked."
+msgstr "{mention} и такъ не пускаемъ."
+
+#, python-brace-format
+msgctxt "not_blocked"
+msgid "{mention} is not blocked."
+msgstr "{mention} и безъ того пускаемъ."
+
+#, python-brace-format
+msgctxt "name_event"
+msgid ""
+"{timestamp}:\n"
+"• Name: {name}"
+msgstr "{timestamp}:\n• Звали: {name}"
+
+#, python-brace-format
+msgctxt "admin"
+msgid "• Administrator: <@{admin_id:d}>"
+msgstr "• Кто велелъ: <@{admin_id:d}>"
+
+#, python-brace-format
+msgctxt "current_name"
+msgid "• Current name: {name}"
+msgstr "• Нынче зовутъ: {name}"
+
+#, python-brace-format
+msgctxt "first_block"
+msgid "• First block: {timestamp}"
+msgstr "• Впервые запретили: {timestamp}"
+
+#, python-brace-format
+msgctxt "last_block"
+msgid "• Last block: {timestamp}"
+msgstr "• Въ последний разъ запретили: {timestamp}"
+
+#, python-brace-format
+msgctxt "last_unblock"
+msgid "• Last unblock: {timestamp}"
+msgstr "• Въ последний разъ дозволили: {timestamp}"
+
+msgctxt "ui"
+msgid "• No block history."
+msgstr "• Про запреты записей нѣтъ."
+
+#, python-brace-format
+msgctxt "reason"
+msgid "• Reason: {reason}"
+msgstr "• За что: {reason}"
+
+#, python-brace-format
+msgctxt "blocks"
+msgid "• Total blocks: {count:d}"
+msgstr "• Сколько разъ запрещали: {count:d}"
+
+#, python-brace-format
+msgctxt "unblocks"
+msgid "• Total unblocks: {count:d}"
+msgstr "• Сколько разъ дозволяли вновь: {count:d}"
+
+msgctxt "ui"
+msgid "🔴 High"
+msgstr "🔴 Очень"
+
+msgctxt "ui"
+msgid "🟠 Medium"
+msgstr "🟠 Въ меру"
+
+msgctxt "ui"
+msgid "🟢 Low"
+msgstr "🟢 Самую малость"

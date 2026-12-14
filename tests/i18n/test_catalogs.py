@@ -65,6 +65,10 @@ class CatalogTests(TestCase):
             loaded["music", Language.NASH].pgettext("ui", "Added to the queue"),
             "закинул в очередь",
         )
+        self.assertEqual(
+            loaded["music", Language.DED].pgettext("ui", "The queue is empty"),
+            "Чередъ пустъ.",
+        )
 
     def test_korean_uses_one_plural_form(self) -> None:
         validate_message(

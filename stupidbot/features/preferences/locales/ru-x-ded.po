@@ -1,0 +1,162 @@
+# Stylized Russian translations (Древний русъ, ru-x-ded) for StupidBot.
+# Copyright (C) 2026 ArtiArtem8
+# This file is distributed under the same license as the StupidBot project.
+msgid ""
+msgstr ""
+"Project-Id-Version: StupidBot\n"
+"Report-Msgid-Bugs-To: https://github.com/ArtiArtem8/stupid-bot-discord/issues\n"
+"POT-Creation-Date: 2026-10-12 00:00+0000\n"
+"PO-Revision-Date: 2026-12-14 00:00+0000\n"
+"Last-Translator: ArtiArtem8\n"
+"Language: ru\n"
+"Language-Team: ArtiArtem8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && "
+"(n%100<10 || n%100>=20) ? 1 : 2);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.18.0\n"
+
+msgctxt "discord"
+msgid "As in Discord"
+msgstr "Какъ въ Discord"
+
+msgctxt "cancel"
+msgid "Cancel"
+msgstr "Не надо"
+
+msgctxt "cancelled"
+msgid "Changes cancelled."
+msgstr "Оставилъ какъ было."
+
+#, python-brace-format
+msgctxt "reminder"
+msgid ""
+"Choose a language and timezone for personal replies and your voice profile in "
+"{command}."
+msgstr "Скажи, на какомъ языке тебѣ отвечать да по какимъ часамъ вести твой голосовой профиль. Всё это въ {command}."
+
+msgctxt "never"
+msgid "Do not remind me"
+msgstr "Не поминай больше"
+
+msgctxt "zone_help"
+msgid "For example Europe/Moscow. Leave blank to use the default timezone."
+msgstr "Къ примеру, Europe/Moscow. Оставь пустымъ, и пойдётъ по общимъ часамъ."
+
+#, python-brace-format
+msgctxt "reminder_disabled"
+msgid "I will not remind you again. Settings are available in {command}."
+msgstr "Поминать больше не стану. Настройки найдёшь въ {command}."
+
+msgctxt "zone_id"
+msgid "IANA timezone"
+msgstr "Часовой поясъ IANA"
+
+msgctxt "command"
+msgid "Server language and default profile timezone"
+msgstr "Языкъ сервера да общий часовой поясъ профилей (не отображается)"
+
+#, python-brace-format
+msgctxt "preview"
+msgid ""
+"Language: **{language}**\n"
+"Timezone: **{timezone}**\n"
+"Current time: {local_time}"
+msgstr "Языкъ: **{language}**\nЧасовой поясъ: **{timezone}**\nНынче: {local_time}"
+
+msgctxt "later"
+msgid "Later"
+msgstr "Опосля"
+
+#, python-brace-format
+msgctxt "reminder_later"
+msgid "Okay. Settings are available in {command} whenever you need them."
+msgstr "Добро. Когда надумаешь, открой {command}."
+
+msgctxt "personal_title"
+msgid "Your settings"
+msgstr "Какъ у тебя заведено"
+
+msgctxt "save"
+msgid "Save"
+msgstr "Сохранить"
+
+msgctxt "server_title"
+msgid "Server settings"
+msgstr "Какъ на сервере заведено"
+
+msgctxt "open_settings"
+msgid "Set up"
+msgstr "Настроить"
+
+#, python-brace-format
+msgctxt "conflict"
+msgid "Settings have changed. Current values: {language}, {timezone}. Open the panel again."
+msgstr "Порядокъ ужъ переменили. Нынче такъ: {language}, {timezone}. Открой настройки заново."
+
+msgctxt "saved"
+msgid "Settings saved."
+msgstr "Такъ и оставилъ."
+
+msgctxt "expired"
+msgid "This editor has expired. Open settings again."
+msgstr "Время вышло. Открой настройки заново."
+
+msgctxt "owner_only"
+msgid "This panel belongs to someone else. Open /customize-me."
+msgstr "Здѣсь другой человѣкъ распоряжается. Открой /customize-me."
+
+msgctxt "closed"
+msgid "This panel is closed or saving. Open settings again."
+msgstr "Тутъ ужъ закрыто либо я ещё записываю. Открой настройки заново."
+
+msgctxt "reminder_expired"
+msgid "This reminder has already been handled."
+msgstr "На это ужъ ответили."
+
+msgctxt "timezone"
+msgid "Timezone"
+msgstr "Часовой поясъ"
+
+msgctxt "invalid_zone"
+msgid "Unknown IANA timezone. Examples: Europe/Moscow or UTC."
+msgstr "Такого пояса въ IANA не сыскалъ. Пиши, къ примеру, Europe/Moscow или UTC."
+
+msgctxt "permission"
+msgid "You need Manage Server permission to change server settings."
+msgstr "Чтобы менять порядокъ на сервере, надобно право «Управлять сервером»."
+
+msgctxt "command"
+msgid "Your language and timezone for replies and your profile"
+msgstr "Твой языкъ да часовой поясъ для ответовъ и профиля (не отображается)"
+
+msgctxt "fixed_offset"
+msgid "Fixed offset, no daylight saving time"
+msgstr "Часы по сезонамъ не переводимъ"
+
+msgctxt "zone_other"
+msgid "Other…"
+msgstr "Иной…"
+
+msgctxt "reset"
+msgid "Reset settings"
+msgstr "Вернуть какъ сперва"
+
+msgctxt "personal_scope"
+msgid ""
+"Your language for personal replies and all your profiles, including public ones, "
+"across all servers.\n"
+"Timezone changes dates and charts, not XP or time in voice. If unset, profiles "
+"use the server timezone."
+msgstr "На этомъ языке отвечаю лично тебѣ и показываю всѣ твои профили, даже общедоступные, на всѣхъ серверахъ.\nОтъ пояса зависятъ даты и графики. XP и время въ голосе остаются прежними. Свой поясъ не выберешь, возьму серверный."
+
+msgctxt "server_scope"
+msgid ""
+"Language for shared messages. Timezone for profiles without a personal timezone. "
+"Birthday schedules stay unchanged."
+msgstr "На этомъ языке пишу для всѣхъ. По этимъ часамъ веду профили, у кого своихъ часовъ нѣтъ. Поздравляю въ прежнее время."
+
+msgctxt "zone_inherit"
+msgid "Default timezone"
+msgstr "Общий часовой поясъ"

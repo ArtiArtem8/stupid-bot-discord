@@ -19,7 +19,7 @@ from sqlalchemy.pool import AsyncAdaptedQueuePool, ConnectionPoolEntry
 from stupidbot.common.asyncio import wait_for_completion
 from stupidbot.storage.schema import storage_state
 
-SCHEMA_REVISION = "0006_nash"
+SCHEMA_REVISION = "0006_languages"
 
 
 @dataclass(frozen=True, slots=True)

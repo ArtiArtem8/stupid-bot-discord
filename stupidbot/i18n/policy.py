@@ -12,6 +12,7 @@ class Language(StrEnum):
     EN = "en"
     KO = "ko"
     NASH = "ru-x-nash"
+    DED = "ru-x-ded"
 
     @property
     def native_name(self) -> str:
@@ -21,6 +22,7 @@ class Language(StrEnum):
             Language.EN: "English",
             Language.KO: "한국어",
             Language.NASH: "Наш",
+            Language.DED: "Древний русъ",
         }[self]
 
 

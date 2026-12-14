@@ -67,6 +67,9 @@ class SettingsViewTests(IsolatedAsyncioTestCase):
         self.assertIn(
             ("Наш", "ru-x-nash"), [(o.label, o.value) for o in selector.options]
         )
+        self.assertIn(
+            ("Древний русъ", "ru-x-ded"), [(o.label, o.value) for o in selector.options]
+        )
         self.assertIn(("한국어", "ko"), [(o.label, o.value) for o in selector.options])
         with patch.object(
             LanguageSelect, "values", new_callable=PropertyMock, return_value=["ko"]
