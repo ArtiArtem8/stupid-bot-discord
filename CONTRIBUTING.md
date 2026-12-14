@@ -48,9 +48,7 @@ Translations live in each owner's `locales/` directory. Runtime uses stdlib
 gettext; Babel is a development dependency. Use readable English `msgid` text
 and stable English `msgctxt` values describing meaning, not filenames or classes.
 English translations equal their source text; Russian and Korean translations
-live in `ru.po` and `ko.po`. The opt-in colloquial Russian variant «Наш» has
-its own complete `ru-x-nash.po` in each domain and uses Russian plural forms.
-Korean uses one plural form. Keep catalog creation
+live in `ru.po` and `ko.po`. Korean uses one plural form. Keep catalog creation
 and revision dates explicit so compilation is reproducible.
 Translate complete phrases, with plural forms for counts and named placeholders
 for values; keep user content, external answers and technical identifiers intact.
