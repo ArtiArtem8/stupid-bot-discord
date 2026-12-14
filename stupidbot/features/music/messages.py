@@ -98,7 +98,6 @@ class MusicMessages:
         ).format(count=count)
 
     def reconnecting(self) -> str:
-        """Explain why a second manual reconnect is unnecessary."""
         return self.catalog.pgettext(
             "ui", "Reconnecting automatically. You don't need to repeat the command."
         )

@@ -797,8 +797,7 @@ class MusicCog(BaseCog):
     async def _run_manual_reconnect(
         self, interaction: Interaction, session: MusicSession
     ) -> bool:
-        # /leave cancels the registered recovery task. Keep the deferred reply
-        # with the command and recheck access inside the child before admission.
+        # /leave can cancel recovery, but the command still owes a reply.
         async def reconnect_session() -> bool:
             if session.ended:
                 return False

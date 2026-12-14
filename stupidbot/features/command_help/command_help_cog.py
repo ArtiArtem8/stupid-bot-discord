@@ -93,7 +93,6 @@ class PrefixBlockerCog(commands.Cog):
             return mapping
 
     async def _format_suggestion(self, message: Message, suggestion: Suggestion) -> str:
-        """Link the registered command or show its full local name."""
         guild_id = message.guild.id if message.guild else None
         fallback = f"`/{suggestion.key}`"
         try:
