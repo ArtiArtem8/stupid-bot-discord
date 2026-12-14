@@ -49,7 +49,7 @@ msgstr "всё уже решили"
 
 msgctxt "command"
 msgid "Magic 8-ball: ask any question"
-msgstr "Магический шар, задай любой вопрос"
+msgstr "Магический шар, или два (не отображается)"
 
 msgctxt "answer"
 msgid "Maybe"
@@ -69,7 +69,7 @@ msgstr "вряд ли"
 
 msgctxt "answer"
 msgid "Sorry, I am too busy for pointless conversation today"
-msgstr "я щас занят. сижу"
+msgstr "я щас занят. курю"
 
 msgctxt "answer"
 msgid "Yes!"
@@ -81,8 +81,8 @@ msgstr "ну всё давай"
 
 msgctxt "answer"
 msgid "You are one of those people who are a pleasure to talk to"
-msgstr "с тобой бы ещё посидеть"
+msgstr "с тобой бы ещё посидеть, пупс"
 
 msgctxt "answer"
 msgid "You should not have asked"
-msgstr "зря ты это спросил"
+msgstr "ох зря"

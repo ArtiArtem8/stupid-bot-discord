@@ -55,15 +55,15 @@ msgstr[2] "- **{name}** — {count:d} ролей, вышел {timestamp}"
 
 msgctxt "command"
 msgid "Days to retain snapshots. Leave empty for unlimited retention"
-msgstr "Количество дней хранения снимков. Пусто = бесконечно"
+msgstr "Количество дней хранения снимков. Пусто = бесконечно (не отображается)"
 
 msgctxt "command"
 msgid "Delete a member's saved role snapshot"
-msgstr "Удалить сохранённый снимок ролей участника"
+msgstr "Удалить сохранённый снимок ролей участника (не отображается)"
 
 msgctxt "command"
 msgid "Disable server monitoring"
-msgstr "Отключить мониторинг сервера"
+msgstr "Отключить мониторинг сервера (не отображается)"
 
 msgctxt "ui"
 msgid "Disabled"
@@ -71,7 +71,7 @@ msgstr "Отключён"
 
 msgctxt "command"
 msgid "Enable server monitoring and automatic role restoration"
-msgstr "Включить мониторинг сервера и автовосстановление ролей"
+msgstr "Включить мониторинг сервера и автовосстановление ролей (не отображается)"
 
 msgctxt "ui"
 msgid "Enabled"
@@ -83,19 +83,19 @@ msgstr "прав не хватает"
 
 msgctxt "command"
 msgid "Manage server monitoring and role restoration"
-msgstr "Управление мониторингом сервера и восстановлением ролей"
+msgstr "Управление мониторингом сервера и восстановлением ролей (не отображается)"
 
 msgctxt "command"
 msgid "Manually restore a member's roles"
-msgstr "Вручную восстановить роли участнику"
+msgstr "Вручную восстановить роли участнику (не отображается)"
 
 msgctxt "command"
 msgid "Member whose roles should be restored"
-msgstr "Участник, которому нужно восстановить роли"
+msgstr "Участник, которому нужно восстановить роли (не отображается)"
 
 msgctxt "command"
 msgid "Member whose snapshot should be deleted"
-msgstr "Участник, чей снимок нужно удалить"
+msgstr "Участник, чей снимок нужно удалить (не отображается)"
 
 msgctxt "ui"
 msgid "Monitoring disabled"
@@ -151,7 +151,7 @@ msgstr "старые снимки оставил. удалить можно че
 
 msgctxt "command"
 msgid "Show monitoring status and saved members"
-msgstr "Показать статус мониторинга и список сохранённых участников"
+msgstr "Показать статус мониторинга и список сохранённых участников (не отображается)"
 
 #, python-brace-format
 msgctxt "footer"

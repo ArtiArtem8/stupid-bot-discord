@@ -51,11 +51,11 @@ msgstr "всё, больше не напоминаю. настройки в {com
 
 msgctxt "zone_id"
 msgid "IANA timezone"
-msgstr "Часовой пояс IANA"
+msgstr "Часовой пояс IANA, что значит IANA"
 
 msgctxt "command"
 msgid "Server language and default profile timezone"
-msgstr "Язык сервера и часовой пояс профилей по умолчанию"
+msgstr "Язык сервера и часовой пояс профилей по умолчанию (не отображается)"
 
 #, python-brace-format
 msgctxt "preview"
@@ -108,7 +108,7 @@ msgstr "поздно. открой настройки заново"
 
 msgctxt "owner_only"
 msgid "This panel belongs to someone else. Open /customize-me."
-msgstr "это чужие настройки. твои в /customize-me"
+msgstr "Не положено"
 
 msgctxt "closed"
 msgid "This panel is closed or saving. Open settings again."
@@ -132,7 +132,7 @@ msgstr "для этого нужно право «Управлять серве�
 
 msgctxt "command"
 msgid "Your language and timezone for replies and your profile"
-msgstr "Ваш язык и часовой пояс для ответов и профиля"
+msgstr "Ваш язык и часовой пояс для ответов и профиля (не отображается)"
 
 msgctxt "fixed_offset"
 msgid "Fixed offset, no daylight saving time"

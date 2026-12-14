@@ -24,19 +24,19 @@ msgstr "* Смена часов"
 #, python-brace-format
 msgctxt "recent_coverage"
 msgid "30-day coverage {percentage}"
-msgstr "За 30 дней: {percentage}"
+msgstr "месяц: {percentage}"
 
 msgctxt "xp.label"
 msgid "5+ people"
-msgstr "5+ человек"
+msgstr "команда+"
 
 msgctxt "estimate_short"
 msgid "<1 min in voice to next level"
-msgstr "до уровня <1 мин в войсе"
+msgstr "до уровня хуйня осталась"
 
 msgctxt "under_minute"
 msgid "<1m"
-msgstr "<1м"
+msgstr "меньше минуты"
 
 msgctxt "tier"
 msgid "ASCENDANT"
@@ -48,11 +48,11 @@ msgstr "Активность"
 
 msgctxt "all_day"
 msgid "All day"
-msgstr "Весь день"
+msgstr "задрот"
 
 msgctxt "all_days"
 msgid "All days"
-msgstr "Все дни"
+msgstr "всегда задрот"
 
 msgctxt "month"
 msgid "Apr"
@@ -93,11 +93,11 @@ msgstr "карточка не обновилась. попробуй ещё ра
 #, python-brace-format
 msgctxt "coverage"
 msgid "Coverage {percentage}"
-msgstr "Наблюдение {percentage}"
+msgstr "слежу {percentage}"
 
 msgctxt "activity.label"
 msgid "Daily activity"
-msgstr "Активность по дням"
+msgstr "Дрочка по дням"
 
 msgctxt "xp.label"
 msgid "Deafened"
@@ -203,7 +203,7 @@ msgstr "Понедельник"
 
 msgctxt "people.label"
 msgid "Most time together"
-msgstr "с кем дольше всего"
+msgstr "Топ совместной дрочки"
 
 msgctxt "multiple_peaks"
 msgid "Multiple peaks"
@@ -248,7 +248,7 @@ msgstr "на этом сервере · пока не наблюдал"
 
 msgctxt "people.label"
 msgid "One-on-one"
-msgstr "Вдвоём"
+msgstr "пара"
 
 msgctxt "activity.label"
 msgid "Peak hours"
@@ -272,7 +272,7 @@ msgstr "СЕССИИ"
 
 msgctxt "tier"
 msgid "STARTER"
-msgstr "ЗАШЁЛ"
+msgstr "МАЛЕНЬКИЙ"
 
 msgctxt "weekday_short"
 msgid "Sat"
@@ -292,7 +292,7 @@ msgstr "Сессии"
 
 msgctxt "command"
 msgid "Show the card only to you"
-msgstr "Показать карточку только вам"
+msgstr "Показать карточку только вам (не отображается)"
 
 msgctxt "activity.label"
 msgid "Solo"
@@ -304,7 +304,7 @@ msgstr "соло"
 
 msgctxt "xp.label"
 msgid "Streaming"
-msgstr "Трансляция"
+msgstr "Стрим"
 
 msgctxt "weekday_short"
 msgid "Sun"
@@ -316,7 +316,7 @@ msgstr "Воскресенье"
 
 msgctxt "tier"
 msgid "TRANSCENDENT"
-msgstr "ТУТ ЖИВЁТ"
+msgstr "ЖИВЁТ В ВОЙСЕ"
 
 msgctxt "already_refreshing"
 msgid "The card is already refreshing."
@@ -328,7 +328,7 @@ msgstr "это только на сервере работает"
 
 msgctxt "not_your_card"
 msgid "This is not your card."
-msgstr "карточка чужая"
+msgstr "это не твоя карточка"
 
 msgctxt "weekday_short"
 msgid "Thu"
@@ -352,11 +352,11 @@ msgstr "Чаще всего с ботом"
 
 msgctxt "activity.label"
 msgid "Top days"
-msgstr "Активные дни"
+msgstr "Эти дни"
 
 msgctxt "activity.label"
 msgid "Total voice"
-msgstr "всего в войсе"
+msgstr "Всего в войсе"
 
 msgctxt "weekday_short"
 msgid "Tue"
@@ -417,7 +417,7 @@ msgstr "С людьми"
 
 msgctxt "command"
 msgid "Your voice profile on this server"
-msgstr "Ваш голосовой профиль на этом сервере"
+msgstr "Ваш голосовой профиль на этом сервере (не отображается)"
 
 #, python-brace-format
 msgctxt "recent_people"

@@ -35,7 +35,7 @@ msgstr "мне сюда картинку не отправить"
 
 msgctxt "command"
 msgid "Equation to solve (e.g. x^2 + 2x + 1 = 0)"
-msgstr "Уравнение для решения (например, x^2 + 2x + 1 = 0)"
+msgstr "Уравнение для решения (например, x^2 + 2x + 1 = 0) (не отображается)"
 
 msgctxt "ui"
 msgid "Expression:"
@@ -47,7 +47,7 @@ msgstr "с картинкой графика не вышло"
 
 msgctxt "command"
 msgid "Function to plot (e.g. sin(x)/x)"
-msgstr "Функция для графика (например, sin(x)/x)"
+msgstr "Функция для графика (например, sin(x)/x) (не отображается)"
 
 #, python-brace-format
 msgctxt "graph"
@@ -90,7 +90,7 @@ msgstr "ничего не нашёл"
 
 msgctxt "command"
 msgid "Plot a mathematical function"
-msgstr "Построить график функции"
+msgstr "Построить график функции (не отображается)"
 
 msgctxt "ui"
 msgid "Query empty or too long."
@@ -112,11 +112,11 @@ msgstr "Сессия не инициализирована."
 
 msgctxt "command"
 msgid "Solve a mathematical equation"
-msgstr "Решить математическое уравнение"
+msgstr "Решить математическое уравнение (не отображается)"
 
 msgctxt "command"
 msgid "Solve with Wolfram"
-msgstr "Решить с Wolfram"
+msgstr "Решить с Wolfram (не отображается)"
 
 msgctxt "ui"
 msgid "The API key is not set."

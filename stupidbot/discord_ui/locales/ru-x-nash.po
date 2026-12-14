@@ -24,52 +24,52 @@ msgstr "-# исчезнет {relative_time}"
 
 msgctxt "access_title"
 msgid "Access denied"
-msgstr "тебе нельзя"
+msgstr "Не положено"
 
 msgctxt "access_unavailable"
 msgid "Could not check access. Please try again."
-msgstr "не разобрался, можно тебе или нет. попробуй ещё раз"
+msgstr "Ни тебе ни мне не положено, иди нах*й"
 
 msgctxt "private_response"
 msgid "Your response is shown privately."
-msgstr "это только тебе видно"
+msgstr "Я вижу, а остальным не положено"
 
 msgctxt "discord_error"
 msgid "Could not complete the action in Discord. Please try again."
-msgstr "с Discord не вышло. попробуй ещё раз"
+msgstr "Discord - шляпа, заходите в телеграм"
 
 msgctxt "internal_error"
 msgid "Could not complete the command. Details were logged."
-msgstr "с командой не вышло. записал в лог, что случилось"
+msgstr "Ошибка, лог уже записан деву."
 
 msgctxt "discord_title"
 msgid "Discord error"
-msgstr "что-то с Discord"
+msgstr "Дискорд 👹"
 
 msgctxt "internal_title"
 msgid "Internal error"
-msgstr "а вот это плохо"
+msgstr "Во мне дырка"
 
 #, python-brace-format
 msgctxt "cooldown"
 msgid "Please wait: {relative_time}"
-msgstr "можно будет {relative_time}"
+msgstr "Положено {relative_time}"
 
 msgctxt "report"
 msgid "Report a problem"
-msgstr "рассказать, что сломалось"
+msgstr "Сообщение в ФСБ"
 
 msgctxt "access"
 msgid "The command access check failed."
-msgstr "проверку доступа к команде не прошли"
+msgstr "проверка не положена"
 
 msgctxt "guild_only"
 msgid "This command can only be used in a server"
-msgstr "это только на сервере работает"
+msgstr "Ты на сервер та зайди, сладкий"
 
 msgctxt "not_yours"
 msgid "This is not your message."
-msgstr "не тебе"
+msgstr "Тебе не положено 🖕"
 
 #, python-brace-format
 msgctxt "page"
@@ -78,4 +78,4 @@ msgstr "{name} (стр. {page:d})"
 
 msgctxt "blocked"
 msgid "You cannot use commands."
-msgstr "тебе команды недоступны"
+msgstr "ой, а почему ты в бане?"

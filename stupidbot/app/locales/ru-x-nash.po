@@ -19,11 +19,11 @@ msgstr ""
 
 msgctxt "ui"
 msgid "Cannot delete messages in this channel."
-msgstr "я тут сообщения удалять не могу"
+msgstr "Мои полномочия, всё"
 
 msgctxt "command"
 msgid "Delete a message by ID (owner only)"
-msgstr "Удалить сообщение по ID (только владелец)."
+msgstr "Удалить сообщение по ID, только деву. (не отображается)"
 
 msgctxt "ui"
 msgid "Deleted."
@@ -31,7 +31,7 @@ msgstr "убрал"
 
 msgctxt "command"
 msgid "ID of the message to delete"
-msgstr "ID сообщения для удаления"
+msgstr "ID сообщения для удаления (не отображается)"
 
 msgctxt "ui"
 msgid "Insufficient permissions."
@@ -43,7 +43,7 @@ msgstr "уже нет сообщения"
 
 msgctxt "command"
 msgid "Test error handling"
-msgstr "Тестирование ошибок"
+msgstr "Тестирование ошибок (не отображается)"
 
 #, python-brace-format
 msgctxt "presence"
@@ -113,11 +113,11 @@ msgstr "{first} и {last}"
 
 msgctxt "command"
 msgid "Show runtime health (owner only)"
-msgstr "Показать состояние бота (только владелец)"
+msgstr "Показать состояние бота, только **МНЕ** (не отображается)"
 
 msgctxt "ui"
 msgid "Runtime health"
-msgstr "как я там"
+msgstr "Кровь, или хп, х*й его знает"
 
 msgctxt "ui"
 msgid "Local state; no external checks are performed."
@@ -125,4 +125,4 @@ msgstr "это только про меня. остальные сервисы �
 
 msgctxt "ui"
 msgid "Status"
-msgstr "как дела"
+msgstr "Как дела?"

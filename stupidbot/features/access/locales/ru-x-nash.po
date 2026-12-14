@@ -45,7 +45,7 @@ msgstr "Блокировка"
 
 msgctxt "command"
 msgid "Block a user from using the bot"
-msgstr "Запретить пользователю пользоваться ботом."
+msgstr "Запретить пользователю пользоваться ботом. (не отображается)"
 
 #, python-brace-format
 msgctxt "list_title"
@@ -58,11 +58,11 @@ msgstr "как сейчас"
 
 msgctxt "ui"
 msgid "Full block history"
-msgstr "Полная история блокировок"
+msgstr "Полная история СССР"
 
 msgctxt "ui"
 msgid "Name history"
-msgstr "как раньше звали"
+msgstr "Личности"
 
 msgctxt "ui"
 msgid "Not blocked"
@@ -74,7 +74,7 @@ msgstr "не сказали"
 
 msgctxt "ui"
 msgid "Only the command author can use these pages."
-msgstr "листает тот, кто вызвал команду"
+msgstr "Не положено"
 
 #, python-brace-format
 msgctxt "list_footer"
@@ -87,11 +87,11 @@ msgstr "Причина"
 
 msgctxt "command"
 msgid "Reason for blocking"
-msgstr "Причина блокировки"
+msgstr "Причина остановки (не отображается)"
 
 msgctxt "command"
 msgid "Reason for unblocking"
-msgstr "Причина снятия блокировки"
+msgstr "Причина снятия блокировки (не отображается)"
 
 msgctxt "ui"
 msgid "Recent events"
@@ -104,19 +104,19 @@ msgstr "Уровень проблемности: {level}"
 
 msgctxt "command"
 msgid "Show additional information"
-msgstr "Показать дополнительную информацию"
+msgstr "Показать дополнительную информацию (не отображается)"
 
 msgctxt "command"
 msgid "Show all blocked users"
-msgstr "Показать всех заблокированных пользователей"
+msgstr "Показать всех дебиков пользователей (не отображается)"
 
 msgctxt "command"
 msgid "Show detailed block information for a user"
-msgstr "Показать подробную информацию о блокировках пользователя."
+msgstr "Показать подробную информацию о статьях пользователя. (не отображается)"
 
 msgctxt "command"
 msgid "Show this message only to you"
-msgstr "Скрыть сообщение от других пользователей"
+msgstr "Скрыть сообщение от ФСБ (не отображается)"
 
 msgctxt "ui"
 msgid "Statistics"
@@ -124,7 +124,7 @@ msgstr "Статистика"
 
 msgctxt "ui"
 msgid "There are no blocked users."
-msgstr "пока никого не заблокировали"
+msgstr "пока все на свободе"
 
 msgctxt "ui"
 msgid "Unblock"
@@ -132,24 +132,24 @@ msgstr "Разблокировка"
 
 msgctxt "command"
 msgid "Unblock a user from using the bot"
-msgstr "Снять запрет на использование бота."
+msgstr "внести залог (не отображается)"
 
 #, python-brace-format
 msgctxt "departed"
 msgid "User has left the server `{user_id:d}`"
-msgstr "Пользователь покинул сервер `{user_id:d}`"
+msgstr "Пользователь сьебался `{user_id:d}`"
 
 msgctxt "command"
 msgid "User to block from this bot"
-msgstr "Пользователь, которого надо лишить доступа к этому боту"
+msgstr "Пользователь, которого надо посадить (не отображается)"
 
 msgctxt "command"
 msgid "User to show information for"
-msgstr "Пользователь для просмотра информации"
+msgstr "Пользователь для просмотра информации (не отображается)"
 
 msgctxt "command"
 msgid "User to unblock"
-msgstr "Пользователь, с которого снимается блокировка"
+msgstr "Пользователь, с которого снимается обвинения (не отображается)"
 
 #, python-brace-format
 msgctxt "event"
@@ -165,7 +165,7 @@ msgstr ""
 #, python-brace-format
 msgctxt "blocked"
 msgid "{mention} has been blocked"
-msgstr "заблокировал {mention}"
+msgstr "{mention} присел"
 
 #, python-brace-format
 msgctxt "unblocked"
@@ -204,17 +204,17 @@ msgstr "• Администратор: <@{admin_id:d}>"
 #, python-brace-format
 msgctxt "current_name"
 msgid "• Current name: {name}"
-msgstr "• сейчас зовут: {name}"
+msgstr "• сейчас именуют: {name}"
 
 #, python-brace-format
 msgctxt "first_block"
 msgid "• First block: {timestamp}"
-msgstr "• Первая блокировка: {timestamp}"
+msgstr "• Первая нара: {timestamp}"
 
 #, python-brace-format
 msgctxt "last_block"
 msgid "• Last block: {timestamp}"
-msgstr "• Последняя блокировка: {timestamp}"
+msgstr "• Последняя нара: {timestamp}"
 
 #, python-brace-format
 msgctxt "last_unblock"
@@ -223,7 +223,7 @@ msgstr "• Последняя разблокировка: {timestamp}"
 
 msgctxt "ui"
 msgid "• No block history."
-msgstr "• блокировок не было"
+msgstr "• блокировок не было ы"
 
 #, python-brace-format
 msgctxt "reason"
@@ -242,12 +242,12 @@ msgstr "• Всего разблокировок: {count:d}"
 
 msgctxt "ui"
 msgid "🔴 High"
-msgstr "🔴 Высокий"
+msgstr "Ахуел"
 
 msgctxt "ui"
 msgid "🟠 Medium"
-msgstr "🟠 Средний"
+msgstr "Наш"
 
 msgctxt "ui"
 msgid "🟢 Low"
-msgstr "🟢 Низкий"
+msgstr "Маленький"

@@ -38,7 +38,7 @@ msgstr "не получилось обработать отчёт до конц�
 
 msgctxt "ui"
 msgid "Describe what happened..."
-msgstr "расскажи, что случилось…"
+msgstr "сегодня я твой психолог, что случилось?"
 
 msgctxt "ui"
 msgid "Description"
@@ -46,7 +46,7 @@ msgstr "Описание"
 
 msgctxt "ui"
 msgid "Direct messages"
-msgstr "Личные сообщения"
+msgstr "ЛС"
 
 msgctxt "ui"
 msgid "Location"
@@ -62,11 +62,11 @@ msgstr "Отчёт"
 
 msgctxt "command"
 msgid "Report a bug or problem"
-msgstr "Отправить отчет о баге или проблеме"
+msgstr "Отправить отчет о баге или проблеме (не отображается)"
 
 msgctxt "command"
 msgid "Report channel"
-msgstr "Канал для отчётов"
+msgstr "Канал для отчётов (не отображается)"
 
 #, python-brace-format
 msgctxt "destination"
@@ -79,7 +79,7 @@ msgstr "от кого"
 
 msgctxt "command"
 msgid "Set the report channel (developers only)"
-msgstr "Настроить канал для отчётов (для разработчиков)"
+msgstr "Настроить канал для отчётов (для разработчиков) (не отображается)"
 
 msgctxt "ui"
 msgid "Submit a bug report"
