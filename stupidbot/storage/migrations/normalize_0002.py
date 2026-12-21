@@ -16,23 +16,23 @@ from sqlalchemy import (
 
 
 class OldGuildColumns(TypedColumns):
-    guild_id = Column(Integer, primary_key=True)
-    server_name = Column(String, nullable=False)
-    channel_id = Column(Integer, nullable=False)
+    guild_id = Column(Integer(), primary_key=True)
+    server_name = Column(String(), nullable=False)
+    channel_id = Column(Integer(), nullable=False)
     birthday_role_id: Column[int | None] = Column(nullable=True)
 
 
 class OldUserColumns(TypedColumns):
-    guild_id = Column(Integer, primary_key=True)
-    user_id = Column(Integer, primary_key=True)
-    name = Column(String, nullable=False)
-    birthday = Column(String, nullable=False)
-    position = Column(Integer, nullable=False)
+    guild_id = Column(Integer(), primary_key=True)
+    user_id = Column(Integer(), primary_key=True)
+    name = Column(String(), nullable=False)
+    birthday = Column(String(), nullable=False)
+    position = Column(Integer(), nullable=False)
 
 
 class OldVolumeColumns(TypedColumns):
-    guild_id = Column(Integer, primary_key=True)
-    volume = Column(Integer, nullable=False)
+    guild_id = Column(Integer(), primary_key=True)
+    volume = Column(Integer(), nullable=False)
 
 
 _old = MetaData()

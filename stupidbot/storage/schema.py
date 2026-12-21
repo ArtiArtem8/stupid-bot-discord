@@ -1,4 +1,8 @@
-"""Normalized durable application tables; all identities are positive integers."""
+"""Normalized durable application tables; all identities are positive integers.
+
+Pass type instances for inferred columns to avoid T | property in ty
+(astral-sh/ty#5044).
+"""
 
 from sqlalchemy import (
     Boolean,
@@ -19,10 +23,10 @@ metadata = MetaData()
 
 
 class PreferencesColumns(TypedColumns):
-    subject_id = Column(Integer, primary_key=True, autoincrement=False)
+    subject_id = Column(Integer(), primary_key=True, autoincrement=False)
     language: Column[str | None] = Column(nullable=True)
     timezone: Column[str | None] = Column(nullable=True)
-    revision = Column(Integer, nullable=False)
+    revision = Column(Integer(), nullable=False)
 
 
 user_preferences = Table(
@@ -50,11 +54,11 @@ guild_preferences = Table(
 
 
 class PreferenceRemindersColumns(TypedColumns):
-    user_id = Column(Integer, primary_key=True, autoincrement=False)
-    eligible_uses = Column(Integer, nullable=False)
-    prompt_count = Column(Integer, nullable=False)
+    user_id = Column(Integer(), primary_key=True, autoincrement=False)
+    eligible_uses = Column(Integer(), nullable=False)
+    prompt_count = Column(Integer(), nullable=False)
     last_prompt_us: Column[int | None] = Column(nullable=True)
-    dismissed = Column(Boolean, nullable=False)
+    dismissed: Column[bool] = Column(Boolean, nullable=False)
     token: Column[str | None] = Column(nullable=True)
 
 
@@ -70,7 +74,7 @@ preference_reminders = Table(
 
 
 class UsersColumns(TypedColumns):
-    user_id = Column(Integer, primary_key=True, autoincrement=False)
+    user_id = Column(Integer(), primary_key=True, autoincrement=False)
     username: Column[str | None] = Column(nullable=True)
     global_name: Column[str | None] = Column(nullable=True)
     is_bot: Column[bool | None] = Column(nullable=True)
@@ -87,7 +91,7 @@ users = Table(
 
 
 class GuildsColumns(TypedColumns):
-    guild_id = Column(Integer, primary_key=True, autoincrement=False)
+    guild_id = Column(Integer(), primary_key=True, autoincrement=False)
     name: Column[str | None] = Column(nullable=True)
     observed_us: Column[int | None] = Column(nullable=True)
 
@@ -101,8 +105,8 @@ guilds = Table(
 
 
 class GuildMembersColumns(TypedColumns):
-    guild_id = Column(Integer, primary_key=True, autoincrement=False)
-    user_id = Column(Integer, primary_key=True, autoincrement=False)
+    guild_id = Column(Integer(), primary_key=True, autoincrement=False)
+    user_id = Column(Integer(), primary_key=True, autoincrement=False)
     nickname: Column[str | None] = Column(nullable=True)
     observed_us: Column[int | None] = Column(nullable=True)
 
@@ -118,7 +122,7 @@ Index("ix_members_user_guild", guild_members.c.user_id, guild_members.c.guild_id
 
 
 class ChannelsColumns(TypedColumns):
-    channel_id = Column(Integer, primary_key=True, autoincrement=False)
+    channel_id = Column(Integer(), primary_key=True, autoincrement=False)
     guild_id: Column[int | None] = Column(nullable=True)
     name: Column[str | None] = Column(nullable=True)
     kind: Column[str | None] = Column(nullable=True)
@@ -136,8 +140,8 @@ channels = Table(
 
 
 class RolesColumns(TypedColumns):
-    role_id = Column(Integer, primary_key=True, autoincrement=False)
-    guild_id = Column(Integer, nullable=False)
+    role_id = Column(Integer(), primary_key=True, autoincrement=False)
+    guild_id = Column(Integer(), nullable=False)
     name: Column[str | None] = Column(nullable=True)
     deleted_us: Column[int | None] = Column(nullable=True)
 
@@ -154,10 +158,10 @@ Index("ix_roles_guild", roles.c.guild_id)
 
 
 class StorageStateColumns(TypedColumns):
-    singleton = Column(Integer, primary_key=True, autoincrement=False)
-    status = Column(String, nullable=False)
+    singleton = Column(Integer(), primary_key=True, autoincrement=False)
+    status = Column(String(), nullable=False)
     manifest_hash: Column[str | None] = Column(nullable=True)
-    origin = Column(String, nullable=False)
+    origin = Column(String(), nullable=False)
 
 
 storage_state = Table(
@@ -170,10 +174,10 @@ storage_state = Table(
 
 
 class MigrationSourcesColumns(TypedColumns):
-    source_name = Column(String, primary_key=True)
-    digest = Column(String, nullable=False)
-    record_count = Column(Integer, nullable=False)
-    schema_version = Column(String, nullable=False)
+    source_name = Column(String(), primary_key=True)
+    digest = Column(String(), nullable=False)
+    record_count = Column(Integer(), nullable=False)
+    schema_version = Column(String(), nullable=False)
     bounds_hint: Column[str | None] = Column(nullable=True)
 
 
@@ -186,11 +190,11 @@ migration_sources = Table(
 
 
 class BirthdaySettingsColumns(TypedColumns):
-    guild_id = Column(Integer, primary_key=True, autoincrement=False)
+    guild_id = Column(Integer(), primary_key=True, autoincrement=False)
     channel_id: Column[int | None] = Column(nullable=True)
     birthday_role_id: Column[int | None] = Column(nullable=True)
-    guild_name_hint = Column(String, nullable=False)
-    version = Column(Integer, nullable=False)
+    guild_name_hint = Column(String(), nullable=False)
+    version = Column(Integer(), nullable=False)
 
 
 birthday_settings = Table(
@@ -209,12 +213,12 @@ birthday_settings = Table(
 
 
 class MemberBirthdaysColumns(TypedColumns):
-    guild_id = Column(Integer, primary_key=True, autoincrement=False)
-    user_id = Column(Integer, primary_key=True, autoincrement=False)
+    guild_id = Column(Integer(), primary_key=True, autoincrement=False)
+    user_id = Column(Integer(), primary_key=True, autoincrement=False)
     birth_date: Column[str | None] = Column(nullable=True)
-    position = Column(Integer, nullable=False)
-    display_name_hint = Column(String, nullable=False)
-    version = Column(Integer, nullable=False)
+    position = Column(Integer(), nullable=False)
+    display_name_hint = Column(String(), nullable=False)
+    version = Column(Integer(), nullable=False)
 
 
 member_birthdays = Table(
@@ -238,11 +242,11 @@ Index(
 
 
 class BirthdayHistoryColumns(TypedColumns):
-    guild_id = Column(Integer, primary_key=True, autoincrement=False)
-    user_id = Column(Integer, primary_key=True, autoincrement=False)
-    position = Column(Integer, primary_key=True, autoincrement=False)
-    value = Column(String, nullable=False)
-    origin = Column(String, nullable=False)
+    guild_id = Column(Integer(), primary_key=True, autoincrement=False)
+    user_id = Column(Integer(), primary_key=True, autoincrement=False)
+    position = Column(Integer(), primary_key=True, autoincrement=False)
+    value = Column(String(), nullable=False)
+    origin = Column(String(), nullable=False)
 
 
 birthday_history = Table(
@@ -259,15 +263,15 @@ birthday_history = Table(
 
 
 class BirthdayDeliveriesColumns(TypedColumns):
-    guild_id = Column(Integer, primary_key=True, autoincrement=False)
-    user_id = Column(Integer, primary_key=True, autoincrement=False)
-    calendar_date = Column(String, primary_key=True)
-    operation_id = Column(String, nullable=False)
-    settings_version = Column(Integer, nullable=False)
-    birthday_version = Column(Integer, nullable=False)
-    status = Column(String, nullable=False)
+    guild_id = Column(Integer(), primary_key=True, autoincrement=False)
+    user_id = Column(Integer(), primary_key=True, autoincrement=False)
+    calendar_date = Column(String(), primary_key=True)
+    operation_id = Column(String(), nullable=False)
+    settings_version = Column(Integer(), nullable=False)
+    birthday_version = Column(Integer(), nullable=False)
+    status = Column(String(), nullable=False)
     message_id: Column[int | None] = Column(nullable=True)
-    updated_us = Column(Integer, nullable=False)
+    updated_us = Column(Integer(), nullable=False)
 
 
 birthday_deliveries = Table(
@@ -284,9 +288,9 @@ birthday_deliveries = Table(
 
 
 class MusicSettingsColumns(TypedColumns):
-    guild_id = Column(Integer, primary_key=True, autoincrement=False)
-    volume = Column(Integer, nullable=False)
-    version = Column(Integer, nullable=False)
+    guild_id = Column(Integer(), primary_key=True, autoincrement=False)
+    volume = Column(Integer(), nullable=False)
+    version = Column(Integer(), nullable=False)
 
 
 music_settings = Table(
@@ -300,12 +304,12 @@ music_settings = Table(
 
 
 class MemberBlocksColumns(TypedColumns):
-    guild_id = Column(Integer, primary_key=True, autoincrement=False)
-    user_id = Column(Integer, primary_key=True, autoincrement=False)
-    blocked = Column(Boolean, nullable=False)
-    display_name_hint = Column(String, nullable=False)
+    guild_id = Column(Integer(), primary_key=True, autoincrement=False)
+    user_id = Column(Integer(), primary_key=True, autoincrement=False)
+    blocked: Column[bool] = Column(Boolean, nullable=False)
+    display_name_hint = Column(String(), nullable=False)
     username_hint: Column[str | None] = Column(nullable=True)
-    version = Column(Integer, nullable=False)
+    version = Column(Integer(), nullable=False)
 
 
 member_blocks = Table(
@@ -321,15 +325,15 @@ member_blocks = Table(
 
 
 class BlockEventsColumns(TypedColumns):
-    event_id = Column(Integer, primary_key=True, autoincrement=True)
-    guild_id = Column(Integer, nullable=False)
-    user_id = Column(Integer, nullable=False)
-    action = Column(String, nullable=False)
-    ordinal = Column(Integer, nullable=False)
-    admin_id = Column(Integer, nullable=False)
+    event_id = Column(Integer(), primary_key=True, autoincrement=True)
+    guild_id = Column(Integer(), nullable=False)
+    user_id = Column(Integer(), nullable=False)
+    action = Column(String(), nullable=False)
+    ordinal = Column(Integer(), nullable=False)
+    admin_id = Column(Integer(), nullable=False)
     reason: Column[str | None] = Column(nullable=True)
-    created_us = Column(Integer, nullable=False)
-    origin = Column(String, nullable=False)
+    created_us = Column(Integer(), nullable=False)
+    origin = Column(String(), nullable=False)
 
 
 block_events = Table(
@@ -354,11 +358,11 @@ Index("ix_block_events_admin", block_events.c.admin_id)
 
 
 class MemberNameObservationsColumns(TypedColumns):
-    guild_id = Column(Integer, primary_key=True, autoincrement=False)
-    user_id = Column(Integer, primary_key=True, autoincrement=False)
-    ordinal = Column(Integer, primary_key=True, autoincrement=False)
-    display_name = Column(String, nullable=False)
-    created_us = Column(Integer, nullable=False)
+    guild_id = Column(Integer(), primary_key=True, autoincrement=False)
+    user_id = Column(Integer(), primary_key=True, autoincrement=False)
+    ordinal = Column(Integer(), primary_key=True, autoincrement=False)
+    display_name = Column(String(), nullable=False)
+    created_us = Column(Integer(), nullable=False)
 
 
 member_name_observations = Table(
@@ -372,9 +376,9 @@ member_name_observations = Table(
 
 
 class ReportSettingsColumns(TypedColumns):
-    singleton = Column(Integer, primary_key=True, autoincrement=False)
+    singleton = Column(Integer(), primary_key=True, autoincrement=False)
     channel_id: Column[int | None] = Column(nullable=True)
-    version = Column(Integer, nullable=False)
+    version = Column(Integer(), nullable=False)
 
 
 report_settings = Table(
@@ -388,20 +392,20 @@ report_settings = Table(
 
 
 class ReportsColumns(TypedColumns):
-    report_id = Column(String, primary_key=True)
-    position = Column(Integer, nullable=False, unique=True)
+    report_id = Column(String(), primary_key=True)
+    position = Column(Integer(), nullable=False, unique=True)
     request_key: Column[str | None] = Column(nullable=True)
-    user_id = Column(Integer, nullable=False)
+    user_id = Column(Integer(), nullable=False)
     guild_id: Column[int | None] = Column(nullable=True)
     channel_id: Column[int | None] = Column(nullable=True)
-    reason = Column(String, nullable=False)
+    reason = Column(String(), nullable=False)
     created_us: Column[int | None] = Column(nullable=True)
     created_text: Column[str | None] = Column(nullable=True)
-    user_name_at_event = Column(String, nullable=False)
+    user_name_at_event = Column(String(), nullable=False)
     avatar_at_event: Column[str | None] = Column(nullable=True)
     guild_name_at_event: Column[str | None] = Column(nullable=True)
     channel_name_at_event: Column[str | None] = Column(nullable=True)
-    provenance = Column(String, nullable=False)
+    provenance = Column(String(), nullable=False)
 
 
 reports = Table(
@@ -420,9 +424,9 @@ Index("ix_reports_channel", reports.c.channel_id)
 
 
 class QuestionAnswersColumns(TypedColumns):
-    user_id = Column(Integer, primary_key=True, autoincrement=False)
-    normalized_question = Column(String, primary_key=True)
-    answer = Column(String, nullable=False)
+    user_id = Column(Integer(), primary_key=True, autoincrement=False)
+    normalized_question = Column(String(), primary_key=True)
+    answer = Column(String(), nullable=False)
 
 
 question_answers = Table(
@@ -434,10 +438,10 @@ question_answers = Table(
 
 
 class MonitorSettingsColumns(TypedColumns):
-    guild_id = Column(Integer, primary_key=True, autoincrement=False)
-    enabled = Column(Boolean, nullable=False)
+    guild_id = Column(Integer(), primary_key=True, autoincrement=False)
+    enabled: Column[bool] = Column(Boolean, nullable=False)
     ttl_days: Column[int | None] = Column(nullable=True)
-    version = Column(Integer, nullable=False)
+    version = Column(Integer(), nullable=False)
 
 
 monitor_settings = Table(
@@ -452,12 +456,12 @@ monitor_settings = Table(
 
 
 class RoleSnapshotsColumns(TypedColumns):
-    snapshot_id = Column(Integer, primary_key=True, autoincrement=True)
-    guild_id = Column(Integer, nullable=False)
-    user_id = Column(Integer, nullable=False)
-    left_us = Column(Integer, nullable=False)
-    username_at_leave = Column(String, nullable=False)
-    version = Column(Integer, nullable=False)
+    snapshot_id = Column(Integer(), primary_key=True, autoincrement=True)
+    guild_id = Column(Integer(), nullable=False)
+    user_id = Column(Integer(), nullable=False)
+    left_us = Column(Integer(), nullable=False)
+    username_at_leave = Column(String(), nullable=False)
+    version = Column(Integer(), nullable=False)
 
 
 role_snapshots = Table(
@@ -475,10 +479,10 @@ role_snapshots = Table(
 
 
 class RoleSnapshotRolesColumns(TypedColumns):
-    snapshot_id = Column(Integer, primary_key=True, autoincrement=False)
-    guild_id = Column(Integer, nullable=False)
-    role_id = Column(Integer, nullable=False)
-    position = Column(Integer, primary_key=True, autoincrement=False)
+    snapshot_id = Column(Integer(), primary_key=True, autoincrement=False)
+    guild_id = Column(Integer(), nullable=False)
+    role_id = Column(Integer(), nullable=False)
+    position = Column(Integer(), primary_key=True, autoincrement=False)
 
 
 role_snapshot_roles = Table(
@@ -500,13 +504,13 @@ Index(
 
 
 class UptimePeriodsColumns(TypedColumns):
-    period_id = Column(Integer, primary_key=True, autoincrement=True)
+    period_id = Column(Integer(), primary_key=True, autoincrement=True)
     started_us: Column[int | None] = Column(nullable=True)
-    accumulated_us = Column(Integer, nullable=False)
-    last_checkpoint_us = Column(Integer, nullable=False)
+    accumulated_us = Column(Integer(), nullable=False)
+    last_checkpoint_us = Column(Integer(), nullable=False)
     archived_us: Column[int | None] = Column(nullable=True)
     reset_reason: Column[str | None] = Column(nullable=True)
-    origin = Column(String, nullable=False)
+    origin = Column(String(), nullable=False)
 
 
 uptime_periods = Table(
@@ -520,12 +524,12 @@ uptime_periods = Table(
 
 
 class RuntimeCheckpointColumns(TypedColumns):
-    singleton = Column(Integer, primary_key=True, autoincrement=False)
-    checkpoint_us = Column(Integer, nullable=False)
-    accumulated_us = Column(Integer, nullable=False)
-    origin = Column(String, nullable=False)
+    singleton = Column(Integer(), primary_key=True, autoincrement=False)
+    checkpoint_us = Column(Integer(), nullable=False)
+    accumulated_us = Column(Integer(), nullable=False)
+    origin = Column(String(), nullable=False)
     boot_id: Column[str | None] = Column(nullable=True)
-    period_id = Column(Integer, nullable=False)
+    period_id = Column(Integer(), nullable=False)
 
 
 runtime_checkpoint = Table(
@@ -540,10 +544,10 @@ runtime_checkpoint = Table(
 
 
 class VoiceBatchesColumns(TypedColumns):
-    batch_id = Column(String, primary_key=True)
-    fingerprint = Column(String, nullable=False)
-    record_count = Column(Integer, nullable=False)
-    revision = Column(Integer, nullable=False)
+    batch_id = Column(String(), primary_key=True)
+    fingerprint = Column(String(), nullable=False)
+    record_count = Column(Integer(), nullable=False)
+    revision = Column(Integer(), nullable=False)
 
 
 voice_batches = Table(
@@ -556,14 +560,14 @@ voice_batches = Table(
 
 
 class VoiceRecordsColumns(TypedColumns):
-    record_id = Column(Integer, primary_key=True, autoincrement=True)
-    batch_id = Column(String, nullable=False)
-    ordinal = Column(Integer, nullable=False)
-    boot_id = Column(String, nullable=False)
-    sequence = Column(Integer, nullable=False)
-    observed_us = Column(Integer, nullable=False)
+    record_id = Column(Integer(), primary_key=True, autoincrement=True)
+    batch_id = Column(String(), nullable=False)
+    ordinal = Column(Integer(), nullable=False)
+    boot_id = Column(String(), nullable=False)
+    sequence = Column(Integer(), nullable=False)
+    observed_us = Column(Integer(), nullable=False)
     monotonic: Column[float] = Column(Float, nullable=False)
-    kind = Column(String, nullable=False)
+    kind = Column(String(), nullable=False)
     guild_id: Column[int | None] = Column(nullable=True)
     authoritative: Column[bool | None] = Column(nullable=True)
     stopped: Column[bool | None] = Column(nullable=True)
@@ -609,12 +613,12 @@ Index(
 
 
 class VoiceRecordStatesColumns(TypedColumns):
-    record_id = Column(Integer, primary_key=True, autoincrement=False)
-    position = Column(Integer, primary_key=True, autoincrement=False)
-    guild_id = Column(Integer, nullable=False)
-    user_id = Column(Integer, nullable=False)
+    record_id = Column(Integer(), primary_key=True, autoincrement=False)
+    position = Column(Integer(), primary_key=True, autoincrement=False)
+    guild_id = Column(Integer(), nullable=False)
+    user_id = Column(Integer(), nullable=False)
     channel_id: Column[int | None] = Column(nullable=True)
-    channel_known = Column(Boolean, nullable=False)
+    channel_known: Column[bool] = Column(Boolean, nullable=False)
     is_bot: Column[bool | None] = Column(nullable=True)
     self_mute: Column[bool | None] = Column(nullable=True)
     self_deaf: Column[bool | None] = Column(nullable=True)
@@ -677,8 +681,8 @@ Index(
 
 
 class VoiceRevisionsColumns(TypedColumns):
-    guild_id = Column(Integer, primary_key=True, autoincrement=False)
-    revision = Column(Integer, nullable=False)
+    guild_id = Column(Integer(), primary_key=True, autoincrement=False)
+    revision = Column(Integer(), nullable=False)
 
 
 voice_revisions = Table(
@@ -691,9 +695,9 @@ voice_revisions = Table(
 
 
 class VoiceSharedRevisionColumns(TypedColumns):
-    singleton = Column(Integer, primary_key=True, autoincrement=False)
-    revision = Column(Integer, nullable=False)
-    global_revision = Column(Integer, nullable=False)
+    singleton = Column(Integer(), primary_key=True, autoincrement=False)
+    revision = Column(Integer(), nullable=False)
+    global_revision = Column(Integer(), nullable=False)
 
 
 voice_shared_revision = Table(
