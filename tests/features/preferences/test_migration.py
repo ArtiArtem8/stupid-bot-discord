@@ -1,5 +1,7 @@
 """Preserve feature data and settings across explicit presentation migrations."""
 
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,16 +23,24 @@ from stupidbot.storage.database import Database, migrate, open_engine, validate_
 from stupidbot.storage.schema import guild_preferences, user_preferences
 
 
+@asynccontextmanager
+async def _database_at(path: Path, revision: str = "head") -> AsyncGenerator[Database]:
+    await run_in_thread(lambda: migrate(path, revision))
+    database = Database(open_engine(path))
+    try:
+        yield database
+    finally:
+        await database.close()
+
+
 class PreferencesMigrationTests(IsolatedAsyncioTestCase):
-    async def test_korean_upgrade_preserves_overrides_revisions_and_reminders(
+    async def test_language_upgrade_preserves_overrides_revisions_and_reminders(
         self,
     ) -> None:
         with TemporaryDirectory() as directory:
             path = Path(directory) / "old.sqlite"
-            await run_in_thread(lambda: migrate(path, "0004_preferences"))
-            old = Database(open_engine(path))
             now = datetime(2026, 10, 13, tzinfo=UTC)
-            try:
+            async with _database_at(path, "0004_preferences") as old:
                 repository = PreferencesRepository(old)
                 user = await repository.save(
                     PreferenceScope.USER, 10, Preferences(Language.EN, "Asia/Seoul")
@@ -42,29 +52,42 @@ class PreferencesMigrationTests(IsolatedAsyncioTestCase):
                 reservation = await repository.reserve_prompt_if_due(30, now)
                 if reservation is None:
                     self.fail("Second use must reserve a reminder")
-            finally:
-                await old.close()
-            await run_in_thread(lambda: migrate(path))
-            upgraded = Database(open_engine(path))
-            try:
+            async with _database_at(path, "0005_korean") as korean:
+                korean_user = await PreferencesRepository(korean).save(
+                    PreferenceScope.USER, 11, Preferences(Language.KO, "Asia/Seoul")
+                )
+            async with _database_at(path) as upgraded:
                 await validate_schema(upgraded)
                 repository = PreferencesRepository(upgraded)
                 self.assertEqual(await repository.get(PreferenceScope.USER, 10), user)
                 self.assertEqual(await repository.get(PreferenceScope.GUILD, 20), guild)
+                self.assertEqual(
+                    await repository.get(PreferenceScope.USER, 11), korean_user
+                )
                 self.assertTrue(await repository.answer_prompt(reservation, never=True))
-                for scope, subject_id, previous in (
-                    (PreferenceScope.USER, 10, user),
-                    (PreferenceScope.GUILD, 20, guild),
+                for scope, subject_id, previous, language in (
+                    (PreferenceScope.USER, 10, user, Language.NASH),
+                    (PreferenceScope.GUILD, 20, guild, Language.DED),
                 ):
                     saved = await repository.save(
                         scope,
                         subject_id,
-                        Preferences(Language.KO, previous.timezone, previous.revision),
+                        Preferences(language, previous.timezone, previous.revision),
                     )
                     self.assertEqual(saved.revision, previous.revision + 1)
                     self.assertEqual(await repository.get(scope, subject_id), saved)
                     with self.assertRaises(PreferenceConflictError):
                         await repository.save(scope, subject_id, previous)
+                for scope in (PreferenceScope.USER, PreferenceScope.GUILD):
+                    for subject_id, variant in (
+                        (30, Language.UWU),
+                        (31, Language.MRINGLISH),
+                    ):
+                        saved = await repository.save(
+                            scope, subject_id, Preferences(variant)
+                        )
+                        self.assertEqual(saved.language, variant)
+                        self.assertEqual(await repository.get(scope, subject_id), saved)
                 for table in (user_preferences, guild_preferences):
                     with self.assertRaises(IntegrityError):
                         async with upgraded.transaction() as connection:
@@ -86,25 +109,17 @@ class PreferencesMigrationTests(IsolatedAsyncioTestCase):
                         text("PRAGMA foreign_key_check")
                     )
                     self.assertEqual(violations.all(), [])
-            finally:
-                await upgraded.close()
 
     async def test_upgrade_preserves_volume_and_adds_no_implicit_overrides(
         self,
     ) -> None:
         with TemporaryDirectory() as directory:
             path = Path(directory) / "old.sqlite"
-            await run_in_thread(lambda: migrate(path, "0003_application"))
-            old = Database(open_engine(path))
-            try:
+            async with _database_at(path, "0003_application") as old:
                 await VolumeRepository(old).save(VolumeData(10, 42))
                 with self.assertRaisesRegex(RuntimeError, "Unsupported SQLite schema"):
                     await validate_schema(old)
-            finally:
-                await old.close()
-            await run_in_thread(lambda: migrate(path))
-            upgraded = Database(open_engine(path))
-            try:
+            async with _database_at(path) as upgraded:
                 await validate_schema(upgraded)
                 self.assertEqual(await VolumeRepository(upgraded).get_volume(10), 42)
                 self.assertEqual(
@@ -113,5 +128,3 @@ class PreferencesMigrationTests(IsolatedAsyncioTestCase):
                     ),
                     Preferences(),
                 )
-            finally:
-                await upgraded.close()

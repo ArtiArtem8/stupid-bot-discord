@@ -1,0 +1,174 @@
+# Stylized English translations (Мринглиш, en-x-uwu) for StupidBot.
+# Copyright (C) 2026 ArtiArtem8
+# This file is distributed under the same license as the StupidBot project.
+msgid ""
+msgstr ""
+"Project-Id-Version: StupidBot\n"
+"Report-Msgid-Bugs-To: https://github.com/ArtiArtem8/stupid-bot-discord/issues\n"
+"POT-Creation-Date: 2026-10-12 00:00+0000\n"
+"PO-Revision-Date: 2026-12-21 00:00+0000\n"
+"Last-Translator: ArtiArtem8\n"
+"Language: en\n"
+"Language-Team: ArtiArtem8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+msgctxt "discord"
+msgid "As in Discord"
+msgstr "Same as Discord"
+
+msgctxt "cancel"
+msgid "Cancel"
+msgstr "Cancel"
+
+msgctxt "cancelled"
+msgid "Changes cancelled."
+msgstr "Changes cancelled."
+
+#, python-brace-format
+msgctxt "reminder"
+msgid ""
+"Choose a language and timezone for personal replies and your voice profile in "
+"{command}."
+msgstr ""
+"Want to pick a language and time zone for personal replies and your voice profile? "
+"Pop into {command}."
+
+msgctxt "never"
+msgid "Do not remind me"
+msgstr "Don't remind me again"
+
+msgctxt "zone_help"
+msgid "For example Europe/Moscow. Leave blank to use the default timezone."
+msgstr "Try Europe/Moscow, for example. Leave it blank for the default time zone."
+
+#, python-brace-format
+msgctxt "reminder_disabled"
+msgid "I will not remind you again. Settings are available in {command}."
+msgstr "I won't nudge you again. Your settings are in {command} if you need them."
+
+msgctxt "zone_id"
+msgid "IANA timezone"
+msgstr "IANA timezone"
+
+msgctxt "command"
+msgid "Server language and default profile timezone"
+msgstr "Server language and default time zone for profiles"
+
+#, python-brace-format
+msgctxt "preview"
+msgid ""
+"Language: **{language}**\n"
+"Timezone: **{timezone}**\n"
+"Current time: {local_time}"
+msgstr ""
+"Language: **{language}**\n"
+"Time zone: **{timezone}**\n"
+"Local time: {local_time}"
+
+msgctxt "later"
+msgid "Later"
+msgstr "Maybe later"
+
+#, python-brace-format
+msgctxt "reminder_later"
+msgid "Okay. Settings are available in {command} whenever you need them."
+msgstr "No rush. Your settings are in {command} whenever you're ready."
+
+msgctxt "personal_title"
+msgid "Your settings"
+msgstr "Your settings"
+
+msgctxt "save"
+msgid "Save"
+msgstr "Save"
+
+msgctxt "server_title"
+msgid "Server settings"
+msgstr "Server settings"
+
+msgctxt "open_settings"
+msgid "Set up"
+msgstr "Set up"
+
+#, python-brace-format
+msgctxt "conflict"
+msgid "Settings have changed. Current values: {language}, {timezone}. Open the panel again."
+msgstr ""
+"The settings have changed. They're now {language} and {timezone}. Open the panel "
+"again."
+
+msgctxt "saved"
+msgid "Settings saved."
+msgstr "All saved :3"
+
+msgctxt "expired"
+msgid "This editor has expired. Open settings again."
+msgstr "That editor timed out. Open settings again."
+
+msgctxt "owner_only"
+msgid "This panel belongs to someone else. Open /customize-me."
+msgstr "These are someone else's settings. Yours are in /customize-me :3"
+
+msgctxt "closed"
+msgid "This panel is closed or saving. Open settings again."
+msgstr "This panel's closed or still saving. Open settings again."
+
+msgctxt "reminder_expired"
+msgid "This reminder has already been handled."
+msgstr "That reminder's already been handled."
+
+msgctxt "timezone"
+msgid "Timezone"
+msgstr "Timezone"
+
+msgctxt "invalid_zone"
+msgid "Unknown IANA timezone. Examples: Europe/Moscow or UTC."
+msgstr "I don't recognise that IANA time zone. Try Europe/Moscow or UTC."
+
+msgctxt "permission"
+msgid "You need Manage Server permission to change server settings."
+msgstr "You'll need Manage Server permission to change these settings."
+
+msgctxt "command"
+msgid "Your language and timezone for replies and your profile"
+msgstr "Your language and time zone for replies and your profile"
+
+msgctxt "fixed_offset"
+msgid "Fixed offset, no daylight saving time"
+msgstr "Fixed offset, no daylight saving time"
+
+msgctxt "zone_other"
+msgid "Other…"
+msgstr "Other…"
+
+msgctxt "reset"
+msgid "Reset settings"
+msgstr "Reset settings"
+
+msgctxt "personal_scope"
+msgid ""
+"Your language for personal replies and all your profiles, including public ones, "
+"across all servers.\n"
+"Timezone changes dates and charts, not XP or time in voice. If unset, profiles use "
+"the server timezone."
+msgstr ""
+"I'll use this language for private replies and all your profiles, even public ones, "
+"across every server.\n"
+"Your time zone changes dates and charts. Your XP and voice time stay the same. "
+"Without a personal time zone, profiles use the server's."
+
+msgctxt "server_scope"
+msgid ""
+"Language for shared messages. Timezone for profiles without a personal timezone. "
+"Birthday schedules stay unchanged."
+msgstr ""
+"I'll use this language for shared messages. Profiles without a personal time zone use"
+" this one. Birthday schedules stay the same."
+
+msgctxt "zone_inherit"
+msgid "Default timezone"
+msgstr "Default timezone"

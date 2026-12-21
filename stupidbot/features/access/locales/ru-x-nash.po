@@ -1,0 +1,253 @@
+# Colloquial Russian translations (Наш, ru-x-nash) for StupidBot.
+# Copyright (C) 2026 ArtiArtem8
+# This file is distributed under the same license as the StupidBot project.
+msgid ""
+msgstr ""
+"Project-Id-Version: StupidBot\n"
+"Report-Msgid-Bugs-To: https://github.com/ArtiArtem8/stupid-bot-discord/issues\n"
+"POT-Creation-Date: 2026-10-12 00:00+0000\n"
+"PO-Revision-Date: 2026-12-14 00:00+0000\n"
+"Last-Translator: ArtiArtem8\n"
+"Language: ru\n"
+"Language-Team: ArtiArtem8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && "
+"(n%100<10 || n%100>=20) ? 1 : 2);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.18.0\n"
+
+msgctxt "ui"
+msgid " • Detailed block information"
+msgstr " • материалы дела"
+
+#, python-brace-format
+msgctxt "blocked_status"
+msgid ""
+"**Blocked**\n"
+"• Administrator: <@{admin_id:d}>\n"
+"• Date: {timestamp}\n"
+"• Reason: {reason}\n"
+msgstr ""
+"**Заблокирован**\n"
+"• Администратор: <@{admin_id:d}>\n"
+"• Дата: {timestamp}\n"
+"• Причина: {reason}\n"
+
+#, python-brace-format
+msgctxt "user"
+msgid "**User:** {identity}"
+msgstr "**Фигурант:** {identity}"
+
+msgctxt "ui"
+msgid "Block"
+msgstr "Блокировка"
+
+msgctxt "command"
+msgid "Block a user from using the bot"
+msgstr "Запретить пользователю пользоваться ботом. (не отображается)"
+
+#, python-brace-format
+msgctxt "list_title"
+msgid "Blocked users ({count:d})"
+msgstr "кто сидит ({count:d})"
+
+msgctxt "ui"
+msgid "Current status"
+msgstr "как сейчас"
+
+msgctxt "ui"
+msgid "Full block history"
+msgstr "Полная история СССР"
+
+msgctxt "ui"
+msgid "Name history"
+msgstr "как раньше звали"
+
+msgctxt "ui"
+msgid "Not blocked"
+msgstr "на свободе"
+
+msgctxt "ui"
+msgid "Not specified"
+msgstr "не сказали"
+
+msgctxt "ui"
+msgid "Only the command author can use these pages."
+msgstr "дай человеку самому полистать"
+
+#, python-brace-format
+msgctxt "list_footer"
+msgid "Page {page:d}/{pages:d}{detail}"
+msgstr "Страница {page:d}/{pages:d}{detail}"
+
+msgctxt "ui"
+msgid "Reason"
+msgstr "за что"
+
+msgctxt "command"
+msgid "Reason for blocking"
+msgstr "Причина остановки (не отображается)"
+
+msgctxt "command"
+msgid "Reason for unblocking"
+msgstr "Причина снятия блокировки (не отображается)"
+
+msgctxt "ui"
+msgid "Recent events"
+msgstr "последние события"
+
+#, python-brace-format
+msgctxt "danger"
+msgid "Risk level: {level}"
+msgstr "диагноз: {level}"
+
+msgctxt "command"
+msgid "Show additional information"
+msgstr "Показать дополнительную информацию (не отображается)"
+
+msgctxt "command"
+msgid "Show all blocked users"
+msgstr "Показать всех дебиков пользователей (не отображается)"
+
+msgctxt "command"
+msgid "Show detailed block information for a user"
+msgstr "Показать подробную информацию о статьях пользователя. (не отображается)"
+
+msgctxt "command"
+msgid "Show this message only to you"
+msgstr "Скрыть сообщение от ФСБ (не отображается)"
+
+msgctxt "ui"
+msgid "Statistics"
+msgstr "сухие цифры"
+
+msgctxt "ui"
+msgid "There are no blocked users."
+msgstr "все на свободе. я и сам только тогда свободен, когда вы все свободны"
+
+msgctxt "ui"
+msgid "Unblock"
+msgstr "Разблокировка"
+
+msgctxt "command"
+msgid "Unblock a user from using the bot"
+msgstr "внести залог (не отображается)"
+
+#, python-brace-format
+msgctxt "departed"
+msgid "User has left the server `{user_id:d}`"
+msgstr "съебался с сервера. остался только айди `{user_id:d}`"
+
+msgctxt "command"
+msgid "User to block from this bot"
+msgstr "Пользователь, которого надо посадить (не отображается)"
+
+msgctxt "command"
+msgid "User to show information for"
+msgstr "Пользователь для просмотра информации (не отображается)"
+
+msgctxt "command"
+msgid "User to unblock"
+msgstr "Пользователь, с которого снимается обвинения (не отображается)"
+
+#, python-brace-format
+msgctxt "event"
+msgid ""
+"{icon} **{action}** {timestamp}\n"
+"• Admin: <@{admin_id:d}>\n"
+"• Reason: {reason}"
+msgstr ""
+"{icon} **{action}** {timestamp}\n"
+"• Админ: <@{admin_id:d}>\n"
+"• Причина: {reason}"
+
+#, python-brace-format
+msgctxt "blocked"
+msgid "{mention} has been blocked"
+msgstr "{mention} присел"
+
+#, python-brace-format
+msgctxt "unblocked"
+msgid "{mention} has been unblocked"
+msgstr "{mention} теперь на свободе"
+
+#, python-brace-format
+msgctxt "no_history"
+msgid "{mention} has no block history."
+msgstr "на {mention} у нас дел нет"
+
+#, python-brace-format
+msgctxt "already_blocked"
+msgid "{mention} is already blocked."
+msgstr "{mention} уже сидит, куда ещё"
+
+#, python-brace-format
+msgctxt "not_blocked"
+msgid "{mention} is not blocked."
+msgstr "{mention} и так на свободе"
+
+#, python-brace-format
+msgctxt "name_event"
+msgid ""
+"{timestamp}:\n"
+"• Name: {name}"
+msgstr ""
+"{timestamp}:\n"
+"• Имя: {name}"
+
+#, python-brace-format
+msgctxt "admin"
+msgid "• Administrator: <@{admin_id:d}>"
+msgstr "• Администратор: <@{admin_id:d}>"
+
+#, python-brace-format
+msgctxt "current_name"
+msgid "• Current name: {name}"
+msgstr "• ныне известен как {name}"
+
+#, python-brace-format
+msgctxt "first_block"
+msgid "• First block: {timestamp}"
+msgstr "• первая ходка: {timestamp}"
+
+#, python-brace-format
+msgctxt "last_block"
+msgid "• Last block: {timestamp}"
+msgstr "• последняя ходка: {timestamp}"
+
+#, python-brace-format
+msgctxt "last_unblock"
+msgid "• Last unblock: {timestamp}"
+msgstr "• последний выход на свободу: {timestamp}"
+
+msgctxt "ui"
+msgid "• No block history."
+msgstr "• ни одной ходки"
+
+#, python-brace-format
+msgctxt "reason"
+msgid "• Reason: {reason}"
+msgstr "• Причина: {reason}"
+
+#, python-brace-format
+msgctxt "blocks"
+msgid "• Total blocks: {count:d}"
+msgstr "• Всего блокировок: {count:d}"
+
+#, python-brace-format
+msgctxt "unblocks"
+msgid "• Total unblocks: {count:d}"
+msgstr "• Всего разблокировок: {count:d}"
+
+msgctxt "ui"
+msgid "🔴 High"
+msgstr "🔴 охуел"
+
+msgctxt "ui"
+msgid "🟠 Medium"
+msgstr "🟠 наш"
+
+msgctxt "ui"
+msgid "🟢 Low"
+msgstr "🟢 маленький"

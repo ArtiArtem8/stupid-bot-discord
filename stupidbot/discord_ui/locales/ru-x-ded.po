@@ -1,0 +1,81 @@
+# Stylized Russian translations (Древний русъ, ru-x-ded) for StupidBot.
+# Copyright (C) 2026 ArtiArtem8
+# This file is distributed under the same license as the StupidBot project.
+msgid ""
+msgstr ""
+"Project-Id-Version: StupidBot\n"
+"Report-Msgid-Bugs-To: https://github.com/ArtiArtem8/stupid-bot-discord/issues\n"
+"POT-Creation-Date: 2026-10-12 00:00+0000\n"
+"PO-Revision-Date: 2026-12-14 00:00+0000\n"
+"Last-Translator: ArtiArtem8\n"
+"Language: ru\n"
+"Language-Team: ArtiArtem8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && "
+"(n%100<10 || n%100>=20) ? 1 : 2);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.18.0\n"
+
+#, python-brace-format
+msgctxt "deletion"
+msgid "-# Deletes {relative_time}"
+msgstr "-# Грамота исчезнетъ {relative_time}"
+
+msgctxt "access_title"
+msgid "Access denied"
+msgstr "Не велѣно"
+
+msgctxt "access_unavailable"
+msgid "Could not check access. Please try again."
+msgstr "Печать расплылась. Не разберу, пускать ли тебя. Спроси ещё разокъ."
+
+msgctxt "private_response"
+msgid "Your response is shown privately."
+msgstr "Тебѣ одному на ушко."
+
+msgctxt "discord_error"
+msgid "Could not complete the action in Discord. Please try again."
+msgstr "Нёсъ вѣсточку, да воротили съ порога. Попробуй сызнова."
+
+msgctxt "internal_error"
+msgid "Could not complete the command. Details were logged."
+msgstr "Напортачилъ я. Ужъ и въ книгу записалъ, что натворилъ."
+
+msgctxt "discord_title"
+msgid "Discord error"
+msgstr "Гонецъ воротился"
+
+msgctxt "internal_title"
+msgid "Internal error"
+msgstr "Эхъ, голова садовая"
+
+#, python-brace-format
+msgctxt "cooldown"
+msgid "Please wait: {relative_time}"
+msgstr "Дай духъ перевести. Сызнова можно {relative_time}."
+
+msgctxt "report"
+msgid "Report a problem"
+msgstr "Повѣдать о бѣдѣ"
+
+msgctxt "access"
+msgid "The command access check failed."
+msgstr "На то у тебя воли нѣтъ."
+
+msgctxt "guild_only"
+msgid "This command can only be used in a server"
+msgstr "На людяхъ проси, наедине не управлюсь."
+
+msgctxt "not_yours"
+msgid "This is not your message."
+msgstr "Не твоя грамота."
+
+#, python-brace-format
+msgctxt "page"
+msgid "{name} (page {page:d})"
+msgstr "{name} (листъ {page:d})"
+
+msgctxt "blocked"
+msgid "You cannot use commands."
+msgstr "Мнѣ съ тобой водиться запретили."

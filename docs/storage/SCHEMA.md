@@ -91,11 +91,11 @@ compare-and-swap revision checks; a stale editor conflicts even if its proposed
 values happen to match. Explicit no-op saves preserve revision. Clearing a
 language override leaves the timezone untouched.
 
-Revision `0005_korean` expands the user/guild language constraints to accept `ko`.
-It rebuilds only those two leaf tables, preserving nullable overrides, revisions
-and foreign keys. Reminder state and saved answers remain unchanged. Databases
-older than `0005_korean` need an explicit migration. A prepared database already
-at that revision needs only the maintenance check.
+Language constraint upgrades rebuild only the user and guild preference tables.
+They preserve nullable overrides, revisions and foreign keys. Reminder state
+and saved answers remain unchanged. Databases behind the current schema
+revision require an explicit migration. Up-to-date databases need only the
+maintenance check.
 
 Reminder reservation commits before sending and consumes its allowance even
 when Discord delivery is uncertain. After two successful personal profile uses,

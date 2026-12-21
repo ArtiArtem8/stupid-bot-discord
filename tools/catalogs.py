@@ -9,7 +9,6 @@ from pathlib import Path
 from string import Formatter
 from unicodedata import name
 
-from babel import Locale
 from babel.messages.catalog import Catalog, Message
 from babel.messages.extract import extract
 from babel.messages.mofile import write_mo
@@ -50,13 +49,13 @@ def _message_forms(value: str | Sequence[str] | None) -> tuple[str, ...]:
     return tuple(value or ())
 
 
-def validate_message(message: Message, catalog: Catalog) -> None:
+def validate_message(message: Message, catalog: Catalog, language: Language) -> None:
     """Validate all forms against the same source template contract."""
     if not message.id:
         return
     if message.fuzzy:
         raise ValueError(f"Fuzzy message: {message.id}")
-    validate_source(message, catalog)
+    validate_source(message, language)
     original = message.id if isinstance(message.id, str) else message.id[0]
     translations = _message_forms(message.string)
     if not translations:
@@ -67,7 +66,7 @@ def validate_message(message: Message, catalog: Catalog) -> None:
         validate_template(original, translated)
 
 
-def validate_source(message: Message, catalog: Catalog) -> None:
+def validate_source(message: Message, language: Language) -> None:
     """Keep English source text canonical and plural placeholder contracts equal."""
     sources = _message_forms(message.id)
     for source in sources:
@@ -76,8 +75,7 @@ def validate_source(message: Message, catalog: Catalog) -> None:
         validate_template(sources[0], source)
     if message.context and not message.context.isascii():
         raise ValueError(f"Use an English context: {message.context!r}")
-    locale = catalog.locale
-    if isinstance(locale, Locale) and locale.language == "en":
+    if language is Language.EN:
         translations = _message_forms(message.string)
         if sources != translations:
             raise ValueError(f"English translation differs from source: {message.id!r}")
@@ -122,13 +120,11 @@ def compile_owner(directory: Path, *, check: bool) -> None:
     _publish(directory / "index.json", index, check=check)
     for language in Language:
         source = directory / f"{language}.po"
-        catalog = _read_catalog(source, language, expected)
+        catalog, source_bytes = _read_catalog(source, language, expected)
         output = BytesIO()
         write_mo(output, catalog)
         compiled = output.getvalue()
-        digest = (
-            sha256(source.read_bytes() + compiled + index).hexdigest() + "\n"
-        ).encode()
+        digest = (sha256(source_bytes + compiled + index).hexdigest() + "\n").encode()
         for target, content in (
             (source.with_suffix(".mo"), compiled),
             (source.with_suffix(".sha256"), digest),
@@ -140,12 +136,15 @@ def _read_catalog(
     source: Path,
     language: Language,
     expected: set[tuple[str | None, str | tuple[str, ...]]],
-) -> Catalog:
-    with source.open("rb") as stream:
-        catalog = read_po(stream, locale=language, abort_invalid=True)
+) -> tuple[Catalog, bytes]:
+    source_bytes = source.read_bytes()
+    # Private-use variants use the plural rules of the base language.
+    catalog = read_po(
+        BytesIO(source_bytes), locale=language.partition("-x-")[0], abort_invalid=True
+    )
     declarations = sum(
         line.lstrip().startswith("msgid ")
-        for line in source.read_text(encoding="utf-8").splitlines()
+        for line in source_bytes.decode("utf-8").splitlines()
     )
     if declarations != len(catalog) + 1:
         raise ValueError(f"Duplicate message or missing catalog header: {source}")
@@ -155,8 +154,8 @@ def _read_catalog(
     if list(catalog.check()):
         raise ValueError(f"Invalid catalog: {source}")
     for message in catalog:
-        validate_message(message, catalog)
-    return catalog
+        validate_message(message, catalog, language)
+    return catalog, source_bytes
 
 
 def _publish(target: Path, content: bytes, *, check: bool) -> None:

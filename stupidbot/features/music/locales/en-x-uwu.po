@@ -1,0 +1,510 @@
+# Stylized English translations (Мринглиш, en-x-uwu) for StupidBot.
+# Copyright (C) 2026 ArtiArtem8
+# This file is distributed under the same license as the StupidBot project.
+msgid ""
+msgstr ""
+"Project-Id-Version: StupidBot\n"
+"Report-Msgid-Bugs-To: https://github.com/ArtiArtem8/stupid-bot-discord/issues\n"
+"POT-Creation-Date: 2026-10-12 00:00+0000\n"
+"PO-Revision-Date: 2026-12-21 00:00+0000\n"
+"Last-Translator: ArtiArtem8\n"
+"Language: en\n"
+"Language-Team: ArtiArtem8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+#, python-brace-format
+msgctxt "session_requester"
+msgid ""
+"\n"
+"**Requester:** <@{user_id:d}>"
+msgstr ""
+"\n"
+"**Requested by:** <@{user_id:d}>"
+
+#, python-brace-format
+msgctxt "session_people"
+msgid ""
+"\n"
+"**Requesters:** {count:d}"
+msgstr ""
+"\n"
+"**Requesters:** {count:d}"
+
+#, python-brace-format
+msgctxt "session_skips"
+msgid " (skipped: {count:d})"
+msgstr " (skipped: {count:d})"
+
+msgctxt "ui"
+msgid "*(empty)*"
+msgstr "*(empty for now)*"
+
+#, python-brace-format
+msgctxt "session_tracks"
+msgid "**Tracks:** {count:d}"
+msgstr "**Tracks:** {count:d}"
+
+msgctxt "ui"
+msgid "*The same track*"
+msgstr "*Same track again*"
+
+msgctxt "command"
+msgid "Add a track or playlist to the front of the queue"
+msgstr "Put a track or playlist first in line"
+
+#, python-brace-format
+msgctxt "playlist_added"
+msgid "Added playlist **{name}**"
+msgstr "Tucked the playlist **{name}** at the tail of the queue"
+
+msgctxt "ui"
+msgid "Added to the front of the queue"
+msgstr "First in line :3"
+
+msgctxt "ui"
+msgid "Added to the queue"
+msgstr "Queued it up"
+
+#, python-brace-format
+msgctxt "already_connected"
+msgid "Already connected to {destination}"
+msgstr "I'm already in {destination}. Over here!"
+
+msgctxt "internal_error"
+msgid "An internal music error occurred. Details have been logged."
+msgstr "Something went wrong in my music player. I've logged the details."
+
+msgctxt "command"
+msgid "Connect to a voice channel"
+msgstr "Join a voice channel"
+
+#, python-brace-format
+msgctxt "joined"
+msgid "Connected to {destination}"
+msgstr "I'm in {destination} :3"
+
+#, python-brace-format
+msgctxt "join_timeout"
+msgid ""
+"Connection to {destination} **timed out**\n"
+"*Try changing this channel's region!*"
+msgstr ""
+"I **timed out** joining {destination}.\n"
+"*Try changing the channel's region.*"
+
+msgctxt "connection_failed"
+msgid "Could not connect"
+msgstr "I couldn't connect"
+
+#, python-brace-format
+msgctxt "join_failed"
+msgid "Could not connect to {destination}"
+msgstr "I couldn't join {destination}"
+
+msgctxt "disconnect_failed"
+msgid "Could not disconnect from the voice channel."
+msgstr "I couldn't leave the voice channel."
+
+msgctxt "source_unavailable"
+msgid "Could not load the track. The source is temporarily unavailable or did not respond."
+msgstr "I couldn't load that track. The source is temporarily unavailable or didn't respond."
+
+msgctxt "ui"
+msgid "Could not play the track"
+msgstr "I couldn't play that track"
+
+msgctxt "ui"
+msgid "Could not refresh the queue"
+msgstr "I couldn't refresh the queue"
+
+msgctxt "ui"
+msgid "Could not restore the music session. Please try again."
+msgstr "I couldn't restore our music session. Please try again."
+
+msgctxt "command"
+msgid "Disconnect"
+msgstr "Leave the voice channel"
+
+msgctxt "ui"
+msgid "Disconnected"
+msgstr "Disconnected"
+
+msgctxt "ui"
+msgid "Duration"
+msgstr "Duration"
+
+msgctxt "ui"
+msgid "Empty"
+msgstr "Empty"
+
+msgctxt "command"
+msgid "Enable or disable repeat"
+msgstr "Enable or disable repeat"
+
+msgctxt "ui"
+msgid "Enter a track title or link."
+msgstr "What are we looking for? Send me a track title or a link."
+
+msgctxt "ui"
+msgid "Full history"
+msgstr "Full history"
+
+msgctxt "ui"
+msgid "Goodbye ❤️"
+msgstr "See you around ❤️"
+
+msgctxt "ui"
+msgid "History"
+msgstr "History"
+
+msgctxt "ui"
+msgid "How did you manage that?"
+msgstr "mrrp? how'd that happen?"
+
+msgctxt "not_member"
+msgid "Invalid user type"
+msgstr "Invalid user type"
+
+msgctxt "command"
+msgid "Leave empty to check the volume"
+msgstr "Leave blank to see how loud it is"
+
+msgctxt "command"
+msgid "Move the current track to the end of the queue"
+msgstr "Move the current track to the tail of the queue"
+
+#, python-brace-format
+msgctxt "moved"
+msgid "Moved {origin} -> {destination}"
+msgstr "Hopped from {origin} to {destination}"
+
+msgctxt "no_player"
+msgid "No player"
+msgstr "No player"
+
+msgctxt "stale_queue"
+msgid ""
+"No tracks from this request are still waiting in the queue. They may have started "
+"playing or the queue may have changed."
+msgstr ""
+"None of those tracks are still waiting. They may have started playing, or the queue "
+"may have changed."
+
+msgctxt "not_connected"
+msgid "Not connected"
+msgstr "Not connected"
+
+msgctxt "ui"
+msgid "Not restored"
+msgstr "Not restored"
+
+msgctxt "nothing_found"
+msgid "Nothing found. Please try again."
+msgstr "Couldn't find anything. Give it another go."
+
+msgctxt "ui"
+msgid "Nothing found. Please try again."
+msgstr "Couldn't find anything. Give it another go."
+
+msgctxt "ui"
+msgid "Nothing is playing."
+msgstr "Nothing's playing right now."
+
+msgctxt "ui"
+msgid "Nothing to move"
+msgstr "Nothing to move"
+
+msgctxt "ui"
+msgid "Nothing to skip"
+msgstr "Nothing to skip"
+
+msgctxt "ui"
+msgid "Now playing"
+msgstr "Now playing"
+
+msgctxt "ui"
+msgid "Only the requester can remove these tracks from the queue."
+msgstr "Only the person who requested these tracks can take them out of the queue."
+
+#, python-brace-format
+msgctxt "queue_footer"
+msgid "Page {page:d}/{pages:d} • Queued: {count:d} • Repeat: {repeat}"
+msgstr "Page {page:d}/{pages:d} • Queued: {count:d} • Repeat: {repeat}"
+
+#, python-brace-format
+msgctxt "history_footer"
+msgid "Page {page:d}/{pages:d} • Tracks: {count:d}"
+msgstr "Page {page:d}/{pages:d} • Tracks: {count:d}"
+
+msgctxt "command"
+msgid "Pause playback"
+msgstr "Pause the music"
+
+msgctxt "command"
+msgid "Play music from YT, SoundCloud, Y.Music and VK"
+msgstr "Play mewsic from YT, SoundCloud, Y.Music or VK"
+
+msgctxt "ui"
+msgid "Playback paused"
+msgstr "Pawsed :3"
+
+msgctxt "ui"
+msgid "Playback queue"
+msgstr "What's in the queue"
+
+msgctxt "ui"
+msgid "Playback resumed"
+msgstr "Aaand we're back"
+
+msgctxt "ui"
+msgid "Playback stopped"
+msgstr "Music stopped"
+
+msgctxt "ui"
+msgid "Playlist added to the front of the queue"
+msgstr "Playlist's first in line"
+
+msgctxt "ui"
+msgid "Playlist started"
+msgstr "Playlist started"
+
+msgctxt "ui"
+msgid "Please leave this alone; it is not your message."
+msgstr "That's someone else's message. Let's leave it as it is."
+
+msgctxt "command"
+msgid "Queue"
+msgstr "See what's in the queue"
+
+msgctxt "ui"
+msgid "Queue repeat is **on**"
+msgstr "Queue repeat is **on**"
+
+msgctxt "ui"
+msgid "Recent tracks:"
+msgstr "Last few tracks:"
+
+msgctxt "command"
+msgid "Reconnect after an error"
+msgstr "Reconnect after an error"
+
+msgctxt "ui"
+msgid "Reconnecting automatically. You don't need to repeat the command."
+msgstr "I'm reconnecting on my own. No need to run the command again."
+
+msgctxt "ui"
+msgid "Reconnection attempted"
+msgstr "Tried reconnecting"
+
+msgctxt "ui"
+msgid "Reconnection cancelled."
+msgstr "Reconnection cancelled."
+
+msgctxt "ui"
+msgid "Remove"
+msgstr "Remove"
+
+msgctxt "ui"
+msgid "Removed from the queue"
+msgstr "Took it out of the queue"
+
+msgctxt "ui"
+msgid "Repeat is **off**"
+msgstr "Repeat is **off**"
+
+msgctxt "ui"
+msgid "Repeat mode"
+msgstr "Repeat mode"
+
+msgctxt "ui"
+msgid "Repeat mode is **unknown**"
+msgstr "Repeat mode is **unknown**"
+
+#, python-brace-format
+msgctxt "requester"
+msgid "Requested by: {name}"
+msgstr "Requested by: {name}"
+
+msgctxt "ui"
+msgid "Restored"
+msgstr "Restored"
+
+msgctxt "recovering"
+msgid "Restoring the connection. Try again once recovery finishes."
+msgstr "I'm getting the connection back. Try again once I'm done."
+
+msgctxt "command"
+msgid "Resume playback"
+msgstr "Resume the music"
+
+msgctxt "ui"
+msgid "Session ended"
+msgstr "That's a wrap. Glad we got to hang out :3"
+
+msgctxt "command"
+msgid "Set volume (0-200)"
+msgstr "Set volume (0-200)"
+
+msgctxt "command"
+msgid "Show this message only to you"
+msgstr "Show this message only to you"
+
+msgctxt "command"
+msgid "Shuffle the queue"
+msgstr "Shuffle the tracks in the queue"
+
+msgctxt "ui"
+msgid "Shuffled"
+msgstr "Gave the queue a little shuffle"
+
+msgctxt "command"
+msgid "Skip the current track"
+msgstr "Skip the current track"
+
+msgctxt "command"
+msgid "Stop playback and clear the queue"
+msgstr "Stop the music and clear the queue"
+
+msgctxt "ui"
+msgid "Stopped"
+msgstr "Stopped"
+
+msgctxt "ui"
+msgid "Summary:"
+msgstr "Our session:"
+
+msgctxt "unavailable"
+msgid "The music service is currently unavailable. Please try again later."
+msgstr "The music service is down for now. Please try again in a bit."
+
+msgctxt "player_changed"
+msgid "The player changed during the search. Try playing the track again."
+msgstr "The player changed while I was looking. Try playing that track again."
+
+msgctxt "player_disconnected"
+msgid "The player lost its connection. Try playing the track again."
+msgstr "The player lost its connection. Try playing that track again."
+
+msgctxt "player_lost"
+msgid "The player lost its connection. Try playing the track again."
+msgstr "The player lost its connection. Try playing that track again."
+
+msgctxt "ui"
+msgid "The queue is empty"
+msgstr "Queue's empty. Any requests?"
+
+msgctxt "ui"
+msgid "There are no tracks in this session."
+msgstr "No tracks in this session."
+
+msgctxt "ui"
+msgid "Track moved to the end"
+msgstr "Moved the track to the tail of the queue"
+
+msgctxt "ui"
+msgid "Track repeat is **on**"
+msgstr "Track repeat is **on**. Again, again!"
+
+msgctxt "ui"
+msgid "Track skipped"
+msgstr "Skipped that track"
+
+#, python-brace-format
+msgctxt "stuck"
+msgid "Track stalled, waiting to resume • {requester}"
+msgstr "Track stalled. Waiting for it to resume • {requester}"
+
+msgctxt "ui"
+msgid "Track:"
+msgstr "Track:"
+
+#, python-brace-format
+msgctxt "track_count"
+msgid "Tracks: {count:d}"
+msgstr "Tracks: {count:d}"
+
+msgctxt "command"
+msgid "URL or title"
+msgstr "URL or title"
+
+msgctxt "unknown_channel"
+msgid "Unknown channel"
+msgstr "Unknown channel"
+
+msgctxt "ui"
+msgid "Up next"
+msgstr "Up next"
+
+#, python-brace-format
+msgctxt "channel_empty"
+msgid "Voice channel {destination} is empty!"
+msgstr "Hellooo? No one's in {destination} yet."
+
+#, python-brace-format
+msgctxt "volume"
+msgid "Volume: {percent:d}%"
+msgstr "Volume: {percent:d}%"
+
+msgctxt "not_in_voice"
+msgid "You must be in a voice channel!"
+msgstr "Hop into a voice channel first."
+
+msgctxt "ui"
+msgid "You must be in a voice channel!"
+msgstr "Hop into a voice channel first."
+
+msgctxt "ui"
+msgid "no player"
+msgstr "no player"
+
+msgctxt "ui"
+msgid "off"
+msgstr "off"
+
+msgctxt "command"
+msgid "off: no repeat, queue: repeat queue, track: repeat track"
+msgstr "off: no repeat, queue: repeat queue, track: repeat track"
+
+msgctxt "repeat_mode"
+msgid "queue"
+msgstr "queue"
+
+msgctxt "repeat_mode"
+msgid "track"
+msgstr "track"
+
+msgctxt "ui"
+msgid "server not found"
+msgstr "server not found"
+
+#, python-brace-format
+msgctxt "days"
+msgid "{count:d} day"
+msgid_plural "{count:d} days"
+msgstr[0] "{count:d} day"
+msgstr[1] "{count:d} days"
+
+#, python-brace-format
+msgctxt "track_exception"
+msgid ""
+"{link}\n"
+"**Reason:** The source is temporarily unavailable or did not respond."
+msgstr ""
+"{link}\n"
+"**Reason:** The source is temporarily unavailable or did not respond."
+
+msgctxt "voice_control"
+msgid "Join the bot's voice channel to use this control."
+msgstr "Join me in voice to use this control."
+
+msgctxt "other_channel"
+msgid "The bot is already in another voice channel. Join it there."
+msgstr "I'm already in another voice channel. Come join me there."
+
+msgctxt "play"
+msgid "Request accepted. Playback has not been confirmed."
+msgstr "Got your request. I can't tell yet if playback started."

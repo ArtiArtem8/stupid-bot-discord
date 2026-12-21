@@ -1,0 +1,93 @@
+# Stylized English translations (Мринглиш, en-x-uwu) for StupidBot.
+# Copyright (C) 2026 ArtiArtem8
+# This file is distributed under the same license as the StupidBot project.
+msgid ""
+msgstr ""
+"Project-Id-Version: StupidBot\n"
+"Report-Msgid-Bugs-To: https://github.com/ArtiArtem8/stupid-bot-discord/issues\n"
+"POT-Creation-Date: 2026-10-12 00:00+0000\n"
+"PO-Revision-Date: 2026-12-21 00:00+0000\n"
+"Last-Translator: ArtiArtem8\n"
+"Language: en\n"
+"Language-Team: ArtiArtem8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+#, python-brace-format
+msgctxt "channel"
+msgid "**Channel:** {name}"
+msgstr "**Channel:** {name}"
+
+#, python-brace-format
+msgctxt "guild"
+msgid "**Server:** {name}"
+msgstr "**Server:** {name}"
+
+#, python-brace-format
+msgctxt "receipt"
+msgid "-# Your personal ID: `{report_id}`"
+msgstr "-# Your personal ID: `{report_id}`"
+
+msgctxt "ui"
+msgid "Could not finish processing the report. Details have been logged."
+msgstr "I couldn't finish processing the report. I've logged the details."
+
+msgctxt "ui"
+msgid "Describe what happened..."
+msgstr "Tell me what happened…"
+
+msgctxt "ui"
+msgid "Description"
+msgstr "Description"
+
+msgctxt "ui"
+msgid "Direct messages"
+msgstr "Direct messages"
+
+msgctxt "ui"
+msgid "Location"
+msgstr "Where it happened"
+
+msgctxt "ui"
+msgid "Problem description"
+msgstr "Problem description"
+
+msgctxt "ui"
+msgid "Report"
+msgstr "Report"
+
+msgctxt "command"
+msgid "Report a bug or problem"
+msgstr "Report a bug or problem"
+
+msgctxt "command"
+msgid "Report channel"
+msgstr "Report channel"
+
+#, python-brace-format
+msgctxt "destination"
+msgid "Report channel set to {mention}"
+msgstr "Reports will now go to {mention}"
+
+msgctxt "ui"
+msgid "Sender"
+msgstr "Sender"
+
+msgctxt "command"
+msgid "Set the report channel (developers only)"
+msgstr "Set the report channel (developers only)"
+
+msgctxt "ui"
+msgid "Submit a bug report"
+msgstr "Report a bug"
+
+msgctxt "ui"
+msgid "Thank you for the report!"
+msgstr "Thanks for helping out! I've saved your report."
+
+msgctxt "ui"
+msgid "Unknown channel"
+msgstr "Unknown channel"

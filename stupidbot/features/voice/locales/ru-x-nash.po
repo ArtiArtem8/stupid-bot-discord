@@ -1,0 +1,468 @@
+# Colloquial Russian translations (Наш, ru-x-nash) for StupidBot.
+# Copyright (C) 2026 ArtiArtem8
+# This file is distributed under the same license as the StupidBot project.
+msgid ""
+msgstr ""
+"Project-Id-Version: StupidBot\n"
+"Report-Msgid-Bugs-To: https://github.com/ArtiArtem8/stupid-bot-discord/issues\n"
+"POT-Creation-Date: 2026-10-12 00:00+0000\n"
+"PO-Revision-Date: 2026-12-14 00:00+0000\n"
+"Last-Translator: ArtiArtem8\n"
+"Language: ru\n"
+"Language-Team: ArtiArtem8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && "
+"(n%100<10 || n%100>=20) ? 1 : 2);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.18.0\n"
+
+msgctxt "activity.label"
+msgid "* DST"
+msgstr "* Перевод часов"
+
+#, python-brace-format
+msgctxt "recent_coverage"
+msgid "30-day coverage {percentage}"
+msgstr "за 30 дней: {percentage}"
+
+msgctxt "xp.label"
+msgid "5+ people"
+msgstr "толпа 5+"
+
+msgctxt "estimate_short"
+msgid "<1 min in voice to next level"
+msgstr "до уровня <1 мин, не ливай"
+
+msgctxt "under_minute"
+msgid "<1m"
+msgstr "меньше минуты"
+
+msgctxt "tier"
+msgid "ASCENDANT"
+msgstr "ПРОПИСАЛСЯ"
+
+msgctxt "activity.label"
+msgid "Activity"
+msgstr "Активность"
+
+msgctxt "all_day"
+msgid "All day"
+msgstr "круглые сутки"
+
+msgctxt "all_days"
+msgid "All days"
+msgstr "без выходных"
+
+msgctxt "month"
+msgid "Apr"
+msgstr "апр."
+
+msgctxt "month"
+msgid "Aug"
+msgstr "авг."
+
+msgctxt "activity.label"
+msgid "Average session"
+msgstr "Средняя сессия"
+
+msgctxt "xp.label"
+msgid "Base"
+msgstr "База"
+
+msgctxt "xp.label"
+msgid "Bonus limit"
+msgstr "Лимит бонусов"
+
+msgctxt "xp.label"
+msgid "Bonuses"
+msgstr "Баффы"
+
+msgctxt "xp.label"
+msgid "Camera"
+msgstr "Камера"
+
+msgctxt "busy"
+msgid "Cards are busy right now. Please try again later."
+msgstr "щас не могу карточку собрать. попробуй чуть позже"
+
+msgctxt "refresh_failed"
+msgid "Could not refresh the card. Please try again."
+msgstr "не обновил. тыкни ещё раз"
+
+#, python-brace-format
+msgctxt "coverage"
+msgid "Coverage {percentage}"
+msgstr "учтено {percentage}"
+
+msgctxt "activity.label"
+msgid "Daily activity"
+msgstr "Дрочка по дням"
+
+msgctxt "xp.label"
+msgid "Deafened"
+msgstr "Звук выкл."
+
+msgctxt "month"
+msgid "Dec"
+msgstr "дек."
+
+msgctxt "tier"
+msgid "EPIC"
+msgstr "СВОЙ"
+
+msgctxt "month"
+msgid "Feb"
+msgstr "февр."
+
+msgctxt "weekday_short"
+msgid "Fri"
+msgstr "Пт"
+
+msgctxt "weekday"
+msgid "Friday"
+msgstr "Пятница"
+
+#, python-brace-format
+msgctxt "history"
+msgid "History since {date}"
+msgstr "помню с {date}"
+
+msgctxt "month"
+msgid "Jan"
+msgstr "янв."
+
+msgctxt "month"
+msgid "Jul"
+msgstr "июл."
+
+msgctxt "month"
+msgid "Jun"
+msgstr "июн."
+
+msgctxt "tier"
+msgid "LEGENDARY"
+msgstr "СТАРОЖИЛ"
+
+msgctxt "profile.label"
+msgid "LEVEL PROGRESS"
+msgstr "ПРОГРЕСС УРОВНЯ"
+
+msgctxt "profile.label"
+msgid "LVL"
+msgstr "УР."
+
+msgctxt "activity.label"
+msgid "Last 30 days"
+msgstr "Последние 30 дней"
+
+msgctxt "people.label"
+msgid "Last 30 days"
+msgstr "Последние 30 дней"
+
+msgctxt "xp.label"
+msgid "Last 30 days"
+msgstr "Последние 30 дней"
+
+msgctxt "people.label"
+msgid "Lifetime"
+msgstr "За всё время"
+
+msgctxt "xp.label"
+msgid "Lifetime"
+msgstr "За всё время"
+
+#, python-brace-format
+msgctxt "lifetime_coverage"
+msgid "Lifetime coverage {percentage}"
+msgstr "За всё время: {percentage}"
+
+msgctxt "tier"
+msgid "MYTHIC"
+msgstr "ЗАВСЕГДАТАЙ"
+
+msgctxt "month"
+msgid "Mar"
+msgstr "мар."
+
+msgctxt "month"
+msgid "May"
+msgstr "мая"
+
+msgctxt "activity.label"
+msgid "Median session"
+msgstr "Медианная сессия"
+
+msgctxt "weekday_short"
+msgid "Mon"
+msgstr "Пн"
+
+msgctxt "weekday"
+msgid "Monday"
+msgstr "Понедельник"
+
+msgctxt "people.label"
+msgid "Most time together"
+msgstr "Топ совместной дрочки"
+
+msgctxt "multiple_peaks"
+msgid "Multiple peaks"
+msgstr "Несколько пиков"
+
+msgctxt "xp.label"
+msgid "Muted"
+msgstr "Микрофон выкл."
+
+msgctxt "activity.label"
+msgid "No data"
+msgstr "данных нет"
+
+msgctxt "no_observations"
+msgid "No observations"
+msgstr "не наблюдал"
+
+msgctxt "history_empty"
+msgid "No observed history"
+msgstr "не наблюдал"
+
+msgctxt "people.label"
+msgid "No observed time together"
+msgstr "пока не знаю, с кем ты сидел"
+
+msgctxt "month"
+msgid "Nov"
+msgstr "ноя."
+
+msgctxt "month"
+msgid "Oct"
+msgstr "окт."
+
+#, python-brace-format
+msgctxt "scope"
+msgid "On this server · history since {date}"
+msgstr "на этом сервере · помню с {date}"
+
+msgctxt "scope_empty"
+msgid "On this server · no observed history"
+msgstr "на этом сервере · пока не наблюдал"
+
+msgctxt "people.label"
+msgid "One-on-one"
+msgstr "пара"
+
+msgctxt "activity.label"
+msgid "Peak hours"
+msgstr "Часы пик"
+
+msgctxt "people.label"
+msgid "People"
+msgstr "Люди"
+
+msgctxt "tier"
+msgid "RARE"
+msgstr "ЗНАКОМЫЙ"
+
+msgctxt "xp.label"
+msgid "Reductions"
+msgstr "Дебаффы"
+
+msgctxt "profile.label"
+msgid "SESSIONS"
+msgstr "СЕССИИ"
+
+msgctxt "tier"
+msgid "STARTER"
+msgstr "МАЛЕНЬКИЙ"
+
+msgctxt "weekday_short"
+msgid "Sat"
+msgstr "Сб"
+
+msgctxt "weekday"
+msgid "Saturday"
+msgstr "Суббота"
+
+msgctxt "month"
+msgid "Sep"
+msgstr "сен."
+
+msgctxt "activity.label"
+msgid "Sessions"
+msgstr "Заходы"
+
+msgctxt "command"
+msgid "Show the card only to you"
+msgstr "Показать карточку только вам (не отображается)"
+
+msgctxt "activity.label"
+msgid "Solo"
+msgstr "соло"
+
+msgctxt "xp.label"
+msgid "Solo"
+msgstr "соло"
+
+msgctxt "xp.label"
+msgid "Streaming"
+msgstr "Стрим"
+
+msgctxt "weekday_short"
+msgid "Sun"
+msgstr "Вс"
+
+msgctxt "weekday"
+msgid "Sunday"
+msgstr "Воскресенье"
+
+msgctxt "tier"
+msgid "TRANSCENDENT"
+msgstr "ЖИВЁТ В ВОЙСЕ"
+
+msgctxt "already_refreshing"
+msgid "The card is already refreshing."
+msgstr "да обновляю я, не долби"
+
+msgctxt "guild_only"
+msgid "This command is only available in a server."
+msgstr "это только на сервере работает"
+
+msgctxt "not_your_card"
+msgid "This is not your card."
+msgstr "это не твоя карточка"
+
+msgctxt "weekday_short"
+msgid "Thu"
+msgstr "Чт"
+
+msgctxt "weekday"
+msgid "Thursday"
+msgstr "Четверг"
+
+msgctxt "today"
+msgid "Today"
+msgstr "Сегодня"
+
+msgctxt "people.label"
+msgid "Together"
+msgstr "Вместе"
+
+msgctxt "people.label"
+msgid "Top bot"
+msgstr "Чаще всего с ботом"
+
+msgctxt "activity.label"
+msgid "Top days"
+msgstr "Любимые дни"
+
+msgctxt "activity.label"
+msgid "Total voice"
+msgstr "Всего в войсе"
+
+msgctxt "weekday_short"
+msgid "Tue"
+msgstr "Вт"
+
+msgctxt "weekday"
+msgid "Tuesday"
+msgstr "Вторник"
+
+msgctxt "tier"
+msgid "UNCOMMON"
+msgstr "ОСВОИЛСЯ"
+
+msgctxt "unknown_user"
+msgid "Unknown user"
+msgstr "кто-то"
+
+msgctxt "profile.label"
+msgid "VOICE TIME"
+msgstr "ВРЕМЯ В ВОЙСЕ"
+
+msgctxt "activity.label"
+msgid "Voice"
+msgstr "в войсе"
+
+msgctxt "xp.label"
+msgid "Voice XP"
+msgstr "Опыт за войс"
+
+#, python-brace-format
+msgctxt "attachment"
+msgid "Voice profile of {display_name} on {guild_name}"
+msgstr "{display_name} в войсе на сервере {guild_name}"
+
+msgctxt "unavailable"
+msgid "Voice profiles are temporarily unavailable."
+msgstr "голосовые профили пока недоступны"
+
+msgctxt "weekday_short"
+msgid "Wed"
+msgstr "Ср"
+
+msgctxt "weekday"
+msgid "Wednesday"
+msgstr "Среда"
+
+msgctxt "people.label"
+msgid "With bots"
+msgstr "С ботами"
+
+msgctxt "activity.label"
+msgid "With people"
+msgstr "С людьми"
+
+msgctxt "xp.label"
+msgid "With people"
+msgstr "С людьми"
+
+msgctxt "command"
+msgid "Your voice profile on this server"
+msgstr "Ваш голосовой профиль на этом сервере (не отображается)"
+
+#, python-brace-format
+msgctxt "recent_people"
+msgid "{duration} together · {count:,d} person"
+msgid_plural "{duration} together · {count:,d} people"
+msgstr[0] "{duration} вместе · {count:,d} человек"
+msgstr[1] "{duration} вместе · {count:,d} человека"
+msgstr[2] "{duration} вместе · {count:,d} человек"
+
+#, python-brace-format
+msgctxt "duration"
+msgid "{hours:,d}h {minutes:02d}m"
+msgstr "{hours:,d}ч {minutes:02d}м"
+
+#, python-brace-format
+msgctxt "million_hours"
+msgid "{hours:.1f}M h"
+msgstr "{hours:.1f} млн ч"
+
+#, python-brace-format
+msgctxt "thousand_hours"
+msgid "{hours:.1f}k h"
+msgstr "{hours:.1f} тыс ч"
+
+#, python-brace-format
+msgctxt "short_date"
+msgid "{month} {day:02d}"
+msgstr "{day:02d} {month}"
+
+#, python-brace-format
+msgctxt "date"
+msgid "{month} {day:02d}, {year:d}"
+msgstr "{day:02d} {month} {year:d}"
+
+#, python-brace-format
+msgctxt "estimate_hours"
+msgid "~{hours:,d} h in voice to next level"
+msgstr "до уровня ~{hours:,d} ч в войсе"
+
+#, python-brace-format
+msgctxt "estimate_fractional"
+msgid "~{hours:.1f} h in voice to next level"
+msgstr "до уровня ~{hours:.1f} ч в войсе"
+
+#, python-brace-format
+msgctxt "estimate_minutes"
+msgid "~{minutes:d} min in voice to next level"
+msgstr "до уровня ~{minutes:d} мин в войсе"
