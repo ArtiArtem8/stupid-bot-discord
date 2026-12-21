@@ -1,0 +1,87 @@
+# Stylized English translations (Мринглиш, en-x-uwu) for StupidBot.
+# Copyright (C) 2026 ArtiArtem8
+# This file is distributed under the same license as the StupidBot project.
+msgid ""
+msgstr ""
+"Project-Id-Version: StupidBot\n"
+"Report-Msgid-Bugs-To: https://github.com/ArtiArtem8/stupid-bot-discord/issues\n"
+"POT-Creation-Date: 2026-10-12 00:00+0000\n"
+"PO-Revision-Date: 2026-12-21 00:00+0000\n"
+"Last-Translator: ArtiArtem8\n"
+"Language: en\n"
+"Language-Team: ArtiArtem8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+msgctxt "answer"
+msgid "..."
+msgstr "mrrp?"
+
+msgctxt "answer"
+msgid "Almost certainly"
+msgstr "pretty sure. i'd bet a paw on it"
+
+msgctxt "answer"
+msgid "Highly debatable"
+msgstr "mrrp? i'm not so sure about that"
+
+msgctxt "answer"
+msgid "I do not know"
+msgstr "all ears, no clue"
+
+msgctxt "answer"
+msgid "I do not want to answer"
+msgstr "nope, not telling :3"
+
+msgctxt "answer"
+msgid ""
+"Insanity is doing the exact same thing over and over again, expecting things to "
+"change. That is insanity."
+msgstr "maybe it's not raining at the back door. better check again. fifth time's the charm"
+
+msgctxt "answer"
+msgid "It is decided"
+msgstr "decided. you have my paw of approval"
+
+msgctxt "command"
+msgid "Magic 8-ball: ask any question"
+msgstr "Ask the magic 8 ball a question. I'll bat it around a bit."
+
+msgctxt "answer"
+msgid "Maybe"
+msgstr "purrhaps :3"
+
+msgctxt "answer"
+msgid "More likely yes"
+msgstr "leaning yes uwu"
+
+msgctxt "answer"
+msgid "No!"
+msgstr "nope!"
+
+msgctxt "answer"
+msgid "Probably not"
+msgstr "probably not, honestly"
+
+msgctxt "answer"
+msgid "Sorry, I am too busy for pointless conversation today"
+msgstr "sorry, can't talk. someone's asleep on me"
+
+msgctxt "answer"
+msgid "Yes!"
+msgstr "yes!! *tail goes wild*"
+
+msgctxt "answer"
+msgid "You are one of those people who are a pleasure to say goodbye to"
+msgstr "i love saying bye to you. wanna do it again? :3"
+
+msgctxt "answer"
+msgid "You are one of those people who are a pleasure to talk to"
+msgstr "i like talking to you. wait, can you hear me purring?"
+
+msgctxt "answer"
+msgid "You should not have asked"
+msgstr "oh. can we pretend i didn't hear that?"

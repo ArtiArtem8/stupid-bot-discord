@@ -1,0 +1,80 @@
+# Stylized English translations (Мринглиш, en-x-uwu) for StupidBot.
+# Copyright (C) 2026 ArtiArtem8
+# This file is distributed under the same license as the StupidBot project.
+msgid ""
+msgstr ""
+"Project-Id-Version: StupidBot\n"
+"Report-Msgid-Bugs-To: https://github.com/ArtiArtem8/stupid-bot-discord/issues\n"
+"POT-Creation-Date: 2026-10-12 00:00+0000\n"
+"PO-Revision-Date: 2026-12-21 00:00+0000\n"
+"Last-Translator: ArtiArtem8\n"
+"Language: en\n"
+"Language-Team: ArtiArtem8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+#, python-brace-format
+msgctxt "deletion"
+msgid "-# Deletes {relative_time}"
+msgstr "-# This message disappears {relative_time}"
+
+msgctxt "access_title"
+msgid "Access denied"
+msgstr "Access denied"
+
+msgctxt "access_unavailable"
+msgid "Could not check access. Please try again."
+msgstr "I couldn't check your access. Please try again."
+
+msgctxt "private_response"
+msgid "Your response is shown privately."
+msgstr "Only you can see this reply."
+
+msgctxt "discord_error"
+msgid "Could not complete the action in Discord. Please try again."
+msgstr "I couldn't finish that in Discord. Please try again."
+
+msgctxt "internal_error"
+msgid "Could not complete the command. Details were logged."
+msgstr "I couldn't finish that command. I've logged the details."
+
+msgctxt "discord_title"
+msgid "Discord error"
+msgstr "Discord error"
+
+msgctxt "internal_title"
+msgid "Internal error"
+msgstr "Internal error"
+
+#, python-brace-format
+msgctxt "cooldown"
+msgid "Please wait: {relative_time}"
+msgstr "You can try again {relative_time}."
+
+msgctxt "report"
+msgid "Report a problem"
+msgstr "Report a problem"
+
+msgctxt "access"
+msgid "The command access check failed."
+msgstr "I couldn't check access to that command."
+
+msgctxt "guild_only"
+msgid "This command can only be used in a server"
+msgstr "You'll need to use this command on a server."
+
+msgctxt "not_yours"
+msgid "This is not your message."
+msgstr "This message belongs to someone else."
+
+#, python-brace-format
+msgctxt "page"
+msgid "{name} (page {page:d})"
+msgstr "{name} (page {page:d})"
+
+msgctxt "blocked"
+msgid "You cannot use commands."
+msgstr "You don't have access to commands."

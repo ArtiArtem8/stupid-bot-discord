@@ -1,0 +1,88 @@
+# Stylized Russian translations (Увусский, ru-x-uwu) for StupidBot.
+# Copyright (C) 2026 ArtiArtem8
+# This file is distributed under the same license as the StupidBot project.
+msgid ""
+msgstr ""
+"Project-Id-Version: StupidBot\n"
+"Report-Msgid-Bugs-To: https://github.com/ArtiArtem8/stupid-bot-discord/issues\n"
+"POT-Creation-Date: 2026-10-12 00:00+0000\n"
+"PO-Revision-Date: 2026-12-21 00:00+0000\n"
+"Last-Translator: ArtiArtem8\n"
+"Language: ru\n"
+"Language-Team: ArtiArtem8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && "
+"(n%100<10 || n%100>=20) ? 1 : 2);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+msgctxt "answer"
+msgid "..."
+msgstr "мр?.."
+
+msgctxt "answer"
+msgid "Almost certainly"
+msgstr "почти наверняка. лапу даю"
+
+msgctxt "answer"
+msgid "Highly debatable"
+msgstr "мрр? я бы поспорил"
+
+msgctxt "answer"
+msgid "I do not know"
+msgstr "уши навострил, умнее не стал. не знаю"
+
+msgctxt "answer"
+msgid "I do not want to answer"
+msgstr "не скажу. держу язык за клыками"
+
+msgctxt "answer"
+msgid ""
+"Insanity is doing the exact same thing over and over again, expecting things to "
+"change. That is insanity."
+msgstr "Вот оно, безумие. В пятый раз прошу открыть мне дверь. Вдруг за ней уже нет дождя?"
+
+msgctxt "answer"
+msgid "It is decided"
+msgstr "решено. ставлю лапу"
+
+msgctxt "command"
+msgid "Magic 8-ball: ask any question"
+msgstr "Задай вопрос волшебному шару. Я его покатаю."
+
+msgctxt "answer"
+msgid "Maybe"
+msgstr "может быть :3"
+
+msgctxt "answer"
+msgid "More likely yes"
+msgstr "думаю, да. хвост вон уже согласен"
+
+msgctxt "answer"
+msgid "No!"
+msgstr "не-а!"
+
+msgctxt "answer"
+msgid "Probably not"
+msgstr "вряд ли, если честно"
+
+msgctxt "answer"
+msgid "Sorry, I am too busy for pointless conversation today"
+msgstr "прости, я сейчас очень занят. на мне спят"
+
+msgctxt "answer"
+msgid "Yes!"
+msgstr "да-а-а! я аж замурчал"
+
+msgctxt "answer"
+msgid "You are one of those people who are a pleasure to say goodbye to"
+msgstr "с тобой так приятно прощаться. давай ещё раз :3"
+
+msgctxt "answer"
+msgid "You are one of those people who are a pleasure to talk to"
+msgstr "мне с тобой так хорррошо болтать. ой. это слышно, да?"
+
+msgctxt "answer"
+msgid "You should not have asked"
+msgstr "ой. а можно я этого не слышал?"

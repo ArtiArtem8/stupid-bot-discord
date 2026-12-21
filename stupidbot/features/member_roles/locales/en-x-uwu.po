@@ -1,0 +1,197 @@
+# Stylized English translations (Мринглиш, en-x-uwu) for StupidBot.
+# Copyright (C) 2026 ArtiArtem8
+# This file is distributed under the same license as the StupidBot project.
+msgid ""
+msgstr ""
+"Project-Id-Version: StupidBot\n"
+"Report-Msgid-Bugs-To: https://github.com/ArtiArtem8/stupid-bot-discord/issues\n"
+"POT-Creation-Date: 2026-10-12 00:00+0000\n"
+"PO-Revision-Date: 2026-12-21 00:00+0000\n"
+"Last-Translator: ArtiArtem8\n"
+"Language: en\n"
+"Language-Team: ArtiArtem8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+#, python-brace-format
+msgctxt "skipped"
+msgid ""
+"\n"
+"\n"
+"Skipped {count:d} role (deleted, inaccessible or the request failed). Existing roles "
+"not yet granted have been kept for another attempt."
+msgid_plural ""
+"\n"
+"\n"
+"Skipped {count:d} roles (deleted, inaccessible or the request failed). Existing roles"
+" not yet granted have been kept for another attempt."
+msgstr[0] ""
+"\n"
+"\n"
+"I skipped {count:d} role due to deletion, missing access or a failed request. I kept "
+"any existing roles I couldn't grant for another try."
+msgstr[1] ""
+"\n"
+"\n"
+"I skipped {count:d} roles due to deletion, missing access or a failed request. I kept"
+" any existing roles I couldn't grant for another try."
+
+#, python-brace-format
+msgctxt "snapshot"
+msgid "- **{name}** — {count:d} role, left {timestamp}"
+msgid_plural "- **{name}** — {count:d} roles, left {timestamp}"
+msgstr[0] "- **{name}**, {count:d} role, left {timestamp}"
+msgstr[1] "- **{name}**, {count:d} roles, left {timestamp}"
+
+msgctxt "command"
+msgid "Days to retain snapshots. Leave empty for unlimited retention"
+msgstr "Days to keep snapshots. Leave blank to keep them indefinitely"
+
+msgctxt "command"
+msgid "Delete a member's saved role snapshot"
+msgstr "Delete a member's saved role snapshot"
+
+msgctxt "command"
+msgid "Disable server monitoring"
+msgstr "Disable server monitoring"
+
+msgctxt "ui"
+msgid "Disabled"
+msgstr "Disabled"
+
+msgctxt "command"
+msgid "Enable server monitoring and automatic role restoration"
+msgstr "Enable server monitoring and automatic role restoration"
+
+msgctxt "ui"
+msgid "Enabled"
+msgstr "Enabled"
+
+msgctxt "ui"
+msgid "Insufficient permissions"
+msgstr "Insufficient permissions"
+
+msgctxt "command"
+msgid "Manage server monitoring and role restoration"
+msgstr "Manage server monitoring and role restoration"
+
+msgctxt "command"
+msgid "Manually restore a member's roles"
+msgstr "Manually restore a member's roles"
+
+msgctxt "command"
+msgid "Member whose roles should be restored"
+msgstr "Member whose roles should be restored"
+
+msgctxt "command"
+msgid "Member whose snapshot should be deleted"
+msgstr "Member whose snapshot should be deleted"
+
+msgctxt "ui"
+msgid "Monitoring disabled"
+msgstr "Monitoring disabled"
+
+msgctxt "ui"
+msgid "Monitoring enabled"
+msgstr "Monitoring enabled"
+
+msgctxt "ui"
+msgid "Monitoring is already disabled on this server."
+msgstr "Role monitoring is already off here."
+
+#, python-brace-format
+msgctxt "status"
+msgid "Monitoring status: {guild}"
+msgstr "Role monitoring on {guild}"
+
+msgctxt "ui"
+msgid ""
+"No roles to restore: the snapshot is missing or expired, or the roles have already "
+"been granted."
+msgstr ""
+"Nothing to restore. The snapshot is missing or expired, or all the roles are already "
+"back."
+
+#, python-brace-format
+msgctxt "missing"
+msgid "No saved roles found for {mention}."
+msgstr "I don't have any roles saved for {mention}."
+
+#, python-brace-format
+msgctxt "recent"
+msgid "Recent members ({shown:d} of {total:d})"
+msgstr "Recent members ({shown:d} of {total:d})"
+
+#, python-brace-format
+msgctxt "restoration"
+msgid "Role restoration: {name}"
+msgstr "Role restoration: {name}"
+
+#, python-brace-format
+msgctxt "deleted"
+msgid "Role snapshot for {mention} deleted."
+msgstr "I've deleted the role snapshot for {mention}."
+
+#, python-brace-format
+msgctxt "restored"
+msgid "Roles restored: {count:d}"
+msgstr "Roles given back: {count:d}"
+
+msgctxt "ui"
+msgid "Saved role snapshots have been kept. Use `/monitor forget` to delete them."
+msgstr "I've kept the role snapshots. Use `/monitor forget` to delete them."
+
+msgctxt "command"
+msgid "Show monitoring status and saved members"
+msgstr "Show monitoring status and saved members"
+
+#, python-brace-format
+msgctxt "footer"
+msgid "Showing the first 10 of {total:d} snapshots"
+msgstr "Showing the first 10 of {total:d} snapshots"
+
+msgctxt "ui"
+msgid "Snapshots saved"
+msgstr "Snapshots saved"
+
+msgctxt "ui"
+msgid "Status"
+msgstr "Status"
+
+msgctxt "ui"
+msgid "TTL must be positive or left empty (unlimited)."
+msgstr "Enter a positive number of days or leave it blank to keep snapshots indefinitely."
+
+#, python-brace-format
+msgctxt "ttl"
+msgid "TTL: {days:d} day"
+msgid_plural "TTL: {days:d} days"
+msgstr[0] "TTL: {days:d} day"
+msgstr[1] "TTL: {days:d} days"
+
+msgctxt "ui"
+msgid "The bot needs the Manage Roles permission."
+msgstr "I need the Manage Roles permission."
+
+#, python-brace-format
+msgctxt "enabled"
+msgid "The bot will restore members' roles when they rejoin ({retention})."
+msgstr "I'll restore members' roles when they come back ({retention})."
+
+msgctxt "ui"
+msgid "unlimited"
+msgstr "unlimited"
+
+msgctxt "ui"
+msgid "unlimited retention"
+msgstr "unlimited retention"
+
+#, python-brace-format
+msgctxt "days"
+msgid "{days:d} day"
+msgid_plural "{days:d} days"
+msgstr[0] "{days:d} day"
+msgstr[1] "{days:d} days"

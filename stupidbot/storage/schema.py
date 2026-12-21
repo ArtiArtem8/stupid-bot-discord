@@ -31,7 +31,8 @@ user_preferences = Table(
     PreferencesColumns,
     ForeignKeyConstraint(["subject_id"], ["users.user_id"]),
     CheckConstraint(
-        "language IS NULL OR language IN ('ru', 'en', 'ko', 'ru-x-nash', 'ru-x-ded')"
+        "language IS NULL OR language IN "
+        "('ru', 'en', 'ko', 'ru-x-nash', 'ru-x-ded', 'ru-x-uwu', 'en-x-uwu')"
     ),
     CheckConstraint("revision > 0"),
 )
@@ -41,7 +42,8 @@ guild_preferences = Table(
     PreferencesColumns,
     ForeignKeyConstraint(["subject_id"], ["guilds.guild_id"]),
     CheckConstraint(
-        "language IS NULL OR language IN ('ru', 'en', 'ko', 'ru-x-nash', 'ru-x-ded')"
+        "language IS NULL OR language IN "
+        "('ru', 'en', 'ko', 'ru-x-nash', 'ru-x-ded', 'ru-x-uwu', 'en-x-uwu')"
     ),
     CheckConstraint("revision > 0"),
 )

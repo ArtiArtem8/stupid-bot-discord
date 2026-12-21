@@ -31,13 +31,15 @@ class CatalogTests(TestCase):
             ),
         ):
             with self.subTest(message=message.id), self.assertRaises(ValueError):
-                validate_message(message, BabelCatalog(locale="en"))
+                validate_message(message, BabelCatalog(locale="en"), Language.EN)
 
     def test_english_sources_allow_unicode_symbols_and_russian_plural_forms(
         self,
     ) -> None:
         validate_message(
-            Message("Calculate π →", "Calculate π →"), BabelCatalog(locale="en")
+            Message("Calculate π →", "Calculate π →"),
+            BabelCatalog(locale="en"),
+            Language.EN,
         )
         validate_message(
             Message(
@@ -45,6 +47,7 @@ class CatalogTests(TestCase):
                 ("{count:d} предмет", "{count:d} предмета", "{count:d} предметов"),
             ),
             BabelCatalog(locale="ru"),
+            Language.RU,
         )
 
     def test_shipped_catalogs_load_translations_for_every_language(self) -> None:
@@ -70,10 +73,19 @@ class CatalogTests(TestCase):
             "Чередъ пустъ.",
         )
 
+    def test_english_variant_allows_new_wording_but_preserves_fields(self) -> None:
+        catalog = BabelCatalog(locale="en")
+        validate_message(
+            Message("Hi {name}", "Mrrp, {name}!"), catalog, Language.MRINGLISH
+        )
+        with self.assertRaisesRegex(ValueError, "placeholder mismatch"):
+            validate_message(Message("Hi {name}", "Mrrp!"), catalog, Language.MRINGLISH)
+
     def test_korean_uses_one_plural_form(self) -> None:
         validate_message(
             Message(("{count:d} item", "{count:d} items"), ("{count:d}개",)),
             BabelCatalog(locale="ko"),
+            Language.KO,
         )
 
     def test_load_catalogs_rejects_changed_artifacts_or_missing_source(self) -> None:
@@ -118,7 +130,7 @@ class CatalogTests(TestCase):
             ),
         ):
             with self.subTest(message=message.id), self.assertRaises(ValueError):
-                validate_message(message, catalog)
+                validate_message(message, catalog, Language.RU)
 
     def test_duplicate_po_entries_are_rejected(self) -> None:
         with TemporaryDirectory() as temporary:

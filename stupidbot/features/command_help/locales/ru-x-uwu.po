@@ -1,0 +1,37 @@
+# Stylized Russian translations (Увусский, ru-x-uwu) for StupidBot.
+# Copyright (C) 2026 ArtiArtem8
+# This file is distributed under the same license as the StupidBot project.
+msgid ""
+msgstr ""
+"Project-Id-Version: StupidBot\n"
+"Report-Msgid-Bugs-To: https://github.com/ArtiArtem8/stupid-bot-discord/issues\n"
+"POT-Creation-Date: 2026-10-12 00:00+0000\n"
+"PO-Revision-Date: 2026-12-21 00:00+0000\n"
+"Last-Translator: ArtiArtem8\n"
+"Language: ru\n"
+"Language-Team: ArtiArtem8\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && "
+"(n%100<10 || n%100>=20) ? 1 : 2);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+#, python-brace-format
+msgctxt "alternatives"
+msgid "-# perhaps you were looking for {primary} or {alternative}"
+msgstr "-# мр? тебе {primary} или {alternative}?"
+
+#, python-brace-format
+msgctxt "maybe"
+msgid "-# perhaps {command}"
+msgstr "-# может, {command}?"
+
+#, python-brace-format
+msgctxt "try"
+msgid "-# try {command}"
+msgstr "-# попробуй {command} :3"
+
+msgctxt "prefix_removed"
+msgid "Prefix commands have been removed; please use slash commands."
+msgstr "Команды с префиксом больше не работают. Начни с косой черты `/`."

@@ -23,7 +23,7 @@ def upgrade() -> None:
             Column("revision", Integer(), nullable=False),
             CheckConstraint(
                 "language IS NULL OR language IN "
-                "('ru', 'en', 'ko', 'ru-x-nash', 'ru-x-ded')"
+                "('ru', 'en', 'ko', 'ru-x-nash', 'ru-x-ded', 'ru-x-uwu', 'en-x-uwu')"
             ),
             CheckConstraint("revision > 0"),
         )

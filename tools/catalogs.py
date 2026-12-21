@@ -9,7 +9,6 @@ from pathlib import Path
 from string import Formatter
 from unicodedata import name
 
-from babel import Locale
 from babel.messages.catalog import Catalog, Message
 from babel.messages.extract import extract
 from babel.messages.mofile import write_mo
@@ -50,13 +49,13 @@ def _message_forms(value: str | Sequence[str] | None) -> tuple[str, ...]:
     return tuple(value or ())
 
 
-def validate_message(message: Message, catalog: Catalog) -> None:
+def validate_message(message: Message, catalog: Catalog, language: Language) -> None:
     """Validate all forms against the same source template contract."""
     if not message.id:
         return
     if message.fuzzy:
         raise ValueError(f"Fuzzy message: {message.id}")
-    validate_source(message, catalog)
+    validate_source(message, language)
     original = message.id if isinstance(message.id, str) else message.id[0]
     translations = _message_forms(message.string)
     if not translations:
@@ -67,7 +66,7 @@ def validate_message(message: Message, catalog: Catalog) -> None:
         validate_template(original, translated)
 
 
-def validate_source(message: Message, catalog: Catalog) -> None:
+def validate_source(message: Message, language: Language) -> None:
     """Keep English source text canonical and plural placeholder contracts equal."""
     sources = _message_forms(message.id)
     for source in sources:
@@ -76,8 +75,7 @@ def validate_source(message: Message, catalog: Catalog) -> None:
         validate_template(sources[0], source)
     if message.context and not message.context.isascii():
         raise ValueError(f"Use an English context: {message.context!r}")
-    locale = catalog.locale
-    if isinstance(locale, Locale) and locale.language == "en":
+    if language is Language.EN:
         translations = _message_forms(message.string)
         if sources != translations:
             raise ValueError(f"English translation differs from source: {message.id!r}")
@@ -158,7 +156,7 @@ def _read_catalog(
     if list(catalog.check()):
         raise ValueError(f"Invalid catalog: {source}")
     for message in catalog:
-        validate_message(message, catalog)
+        validate_message(message, catalog, language)
     return catalog
 
 

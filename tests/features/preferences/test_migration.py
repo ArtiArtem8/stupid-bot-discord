@@ -76,6 +76,16 @@ class PreferencesMigrationTests(IsolatedAsyncioTestCase):
                     self.assertEqual(await repository.get(scope, subject_id), saved)
                     with self.assertRaises(PreferenceConflictError):
                         await repository.save(scope, subject_id, previous)
+                for scope in (PreferenceScope.USER, PreferenceScope.GUILD):
+                    for subject_id, variant in (
+                        (30, Language.UWU),
+                        (31, Language.MRINGLISH),
+                    ):
+                        saved = await repository.save(
+                            scope, subject_id, Preferences(variant)
+                        )
+                        self.assertEqual(saved.language, variant)
+                        self.assertEqual(await repository.get(scope, subject_id), saved)
                 for table in (user_preferences, guild_preferences):
                     with self.assertRaises(IntegrityError):
                         async with upgraded.transaction() as connection:
