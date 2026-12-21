@@ -29,15 +29,17 @@ class PreferencesColumns(TypedColumns):
     revision = Column(Integer(), nullable=False)
 
 
+_LANGUAGE_CHECK = (
+    "language IS NULL OR language IN "
+    "('ru', 'en', 'ko', 'ru-x-nash', 'ru-x-ded', 'ru-x-uwu', 'en-x-uwu')"
+)
+
 user_preferences = Table(
     "user_preferences",
     metadata,
     PreferencesColumns,
     ForeignKeyConstraint(["subject_id"], ["users.user_id"]),
-    CheckConstraint(
-        "language IS NULL OR language IN "
-        "('ru', 'en', 'ko', 'ru-x-nash', 'ru-x-ded', 'ru-x-uwu', 'en-x-uwu')"
-    ),
+    CheckConstraint(_LANGUAGE_CHECK),
     CheckConstraint("revision > 0"),
 )
 guild_preferences = Table(
@@ -45,10 +47,7 @@ guild_preferences = Table(
     metadata,
     PreferencesColumns,
     ForeignKeyConstraint(["subject_id"], ["guilds.guild_id"]),
-    CheckConstraint(
-        "language IS NULL OR language IN "
-        "('ru', 'en', 'ko', 'ru-x-nash', 'ru-x-ded', 'ru-x-uwu', 'en-x-uwu')"
-    ),
+    CheckConstraint(_LANGUAGE_CHECK),
     CheckConstraint("revision > 0"),
 )
 
