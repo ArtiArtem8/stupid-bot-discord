@@ -239,6 +239,10 @@ class StupidBot(commands.Bot):
             loop.start()
         self.cog_loader.start_watcher()
 
+    @override
+    async def process_commands(self, message: discord.Message, /) -> None:
+        """Ignore prefix commands; only application commands are registered."""
+
     async def on_ready(self) -> None:
         logger.info("Bot is ready -------------------------")
         logger.info(
