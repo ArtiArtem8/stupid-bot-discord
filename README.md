@@ -222,6 +222,8 @@ The base bot needs Python 3.12, Git, uv and a Discord bot token. Music uses a
 separate Lavalink server; profile images need Inkscape. You can set those up after
 the first start. Logging message content, edits, `/ask` questions and answers,
 and Wolfram queries is off by default (`MESSAGE_LOG_ENABLED=false`).
+The repository also includes a Docker Compose setup for the bot and Lavalink;
+see [Docker Compose](INSTALLATION.md#docker-compose).
 
 For database maintenance, see [backups and upgrades](docs/storage/README.md#backup-restore-and-upgrades).
 

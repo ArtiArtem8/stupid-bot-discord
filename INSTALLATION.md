@@ -219,6 +219,44 @@ Obtain an App ID from the [WolframAlpha developer site](https://developer.wolfra
 set `WOLFRAM_APP_ID`, and restart. Try `/solve` with `2+2` and `/plot` with `sin(x)`.
 An empty App ID leaves those commands unavailable.
 
+## Docker Compose
+
+The repository ships a two-service Compose setup: the bot and Lavalink v4.
+The Lavalink image installs the bundled `docker/lavalink/Lavalink.jar` and the
+plugin JARs from `docker/lavalink/plugins/`. Those plugin files contain local
+fixes, so do not replace them with downloaded releases. `SHA256SUMS` records
+their expected hashes. The bot image contains Python 3.12, its uv-built virtual
+environment, Inkscape and fallback system fonts. The services share a Compose
+network; the bot reaches Lavalink at `lavalink:2333`, and no Lavalink port is
+published on the host.
+
+For a new installation:
+
+```sh
+cp .env.example .env
+chmod 600 .env
+```
+
+Set `DISCORD_BOT_TOKEN` and replace `LAVALINK_PASSWORD` with a long random value.
+Compose passes one password to both services. The Lavalink provider variables
+at the end of `.env.example` are optional. Then build the images and prepare a
+new database explicitly:
+
+```sh
+docker compose build
+docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/app.sqlite migrate
+docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/app.sqlite check
+docker compose up -d
+docker compose logs -f bot lavalink
+```
+
+The bot keeps the SQLite database in the `bot_data` volume mounted at
+`/app/data`; logs and the renderer cache live in the `bot_runtime` volume at
+`/var/lib/stupidbot`. `docker compose down` preserves both volumes, and
+`docker compose down -v` deletes them. For an existing installation, follow the
+[SQLite backup and upgrade procedure](docs/storage/README.md#backup-restore-and-upgrades)
+before switching; migrations remain explicit.
+
 ## Keep it running
 
 For a small local installation, leaving the terminal open is enough. On a Linux

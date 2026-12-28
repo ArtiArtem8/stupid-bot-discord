@@ -11,7 +11,8 @@ verify = 40
 [[repos]]
 repo = "builtin"
 hooks = [
-  { id = "check-added-large-files", args = ["--maxkb=1024", "--enforce-all"], groups = ["files"], priority = "files" },
+  # Lavalink runtime and locally patched plugin JARs are pinned by SHA256SUMS.
+  { id = "check-added-large-files", args = ["--maxkb=1024", "--enforce-all"], exclude = '^docker/lavalink/.*\.jar$', groups = ["files"], priority = "files" },
   { id = "check-case-conflict", groups = ["files"], priority = "files" },
   { id = "check-illegal-windows-names", groups = ["files"], priority = "files" },
   { id = "check-merge-conflict", groups = ["files"], priority = "files" },

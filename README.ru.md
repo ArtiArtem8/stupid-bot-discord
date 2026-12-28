@@ -232,6 +232,8 @@ People показывает время с другими участниками,
 после первого запуска. Запись в логи содержимого сообщений, их изменений,
 вопросов и ответов `/ask`, а также запросов Wolfram по умолчанию отключена
 (`MESSAGE_LOG_ENABLED=false`).
+В репозитории есть настройка Docker Compose для бота и Lavalink; см.
+[Docker Compose](INSTALLATION.md#docker-compose).
 
 Обслуживание базы описано в разделе
 [о резервных копиях и обновлении](docs/storage/README.md#backup-restore-and-upgrades).

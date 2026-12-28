@@ -1,0 +1,52 @@
+services:
+  lavalink:
+    build:
+      context: ./docker/lavalink
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    expose:
+      - "2333"
+    environment:
+      LAVALINK_PASSWORD: "${LAVALINK_PASSWORD:?Set LAVALINK_PASSWORD in .env}"
+      YOUTUBE_OAUTH_ENABLED: "${YOUTUBE_OAUTH_ENABLED:-false}"
+      YOUTUBE_REFRESH_TOKEN: "${YOUTUBE_REFRESH_TOKEN:-}"
+      YOUTUBE_VR_REFRESH_TOKEN: "${YOUTUBE_VR_REFRESH_TOKEN:-}"
+      YANDEX_ACCESS_TOKEN: "${YANDEX_ACCESS_TOKEN:-}"
+      VK_USER_TOKEN: "${VK_USER_TOKEN:-}"
+    security_opt:
+      - no-new-privileges:true
+
+  bot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 90s
+    depends_on:
+      - lavalink
+    environment:
+      DISCORD_BOT_TOKEN: "${DISCORD_BOT_TOKEN:?Set DISCORD_BOT_TOKEN in .env}"
+      DISCORD_BOT_OWNER_ID: "${DISCORD_BOT_OWNER_ID:-}"
+      WOLFRAM_APP_ID: "${WOLFRAM_APP_ID:-}"
+      MESSAGE_LOG_ENABLED: "${MESSAGE_LOG_ENABLED:-false}"
+      VOICE_PROBE_ENABLED: "${VOICE_PROBE_ENABLED:-true}"
+      VOICE_PROFILE_TIMEZONE: "${VOICE_PROFILE_TIMEZONE:-UTC}"
+      CUSTOM_EMOJIS_ENABLED: "${CUSTOM_EMOJIS_ENABLED:-false}"
+      LAVALINK_HOST: lavalink
+      LAVALINK_PORT: "2333"
+      LAVALINK_PASSWORD: "${LAVALINK_PASSWORD:?Set LAVALINK_PASSWORD in .env}"
+      LAVALINK_SECURE: "false"
+      LAVALINK_NODE_LABEL: "${LAVALINK_NODE_LABEL:-MAIN}"
+      LAVALINK_CONNECT_RETRY_DELAY: "${LAVALINK_CONNECT_RETRY_DELAY:-30}"
+    volumes:
+      - bot_data:/app/data
+      - bot_runtime:/var/lib/stupidbot
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  bot_data:
+  bot_runtime:
