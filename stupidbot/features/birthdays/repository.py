@@ -4,6 +4,7 @@ import logging
 import time
 from datetime import date, datetime
 from time import strptime
+from typing import Literal
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.sqlite import insert
@@ -388,6 +389,19 @@ class BirthdayRepository:
                 )
             )
 
+    async def _obsolete_delivery(
+        self, claim: BirthdayDelivery, source_status: Literal["claimed", "uncertain"]
+    ) -> None:
+        async with self._database.transaction() as connection:
+            await connection.execute(
+                birthday_deliveries.update()
+                .where(
+                    birthday_deliveries.c.operation_id == claim.operation_id,
+                    birthday_deliveries.c.status == source_status,
+                )
+                .values(status="obsolete", updated_us=time.time_ns() // 1000)
+            )
+
     async def release_delivery(self, claim: BirthdayDelivery) -> None:
         """Release only this operation's claim if sending has not begun.
 
@@ -395,15 +409,16 @@ class BirthdayRepository:
         did not receive confirmation of a claim or begin transaction's commit.
         An old operation cannot release a replacement claim or an uncertain send.
         """
-        async with self._database.transaction() as connection:
-            await connection.execute(
-                birthday_deliveries.update()
-                .where(
-                    birthday_deliveries.c.operation_id == claim.operation_id,
-                    birthday_deliveries.c.status == "claimed",
-                )
-                .values(status="obsolete", updated_us=time.time_ns() // 1000)
-            )
+        await self._obsolete_delivery(claim, "claimed")
+
+    async def reject_delivery(self, claim: BirthdayDelivery) -> None:
+        """Mark an admitted send as unsent after an explicit refusal.
+
+        Only the matching uncertain operation becomes obsolete, so a later
+        check may claim it again while the local day is current. Ambiguous
+        outcomes stay uncertain.
+        """
+        await self._obsolete_delivery(claim, "uncertain")
 
     async def recover_deliveries(self) -> None:
         """Release pre-send claims at startup before any delivery producers run.

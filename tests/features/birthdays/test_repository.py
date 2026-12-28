@@ -145,6 +145,32 @@ class TestBirthdayRepository(unittest.IsolatedAsyncioTestCase):
                 await connection.scalar(select(birthday_deliveries.c.status)), "sent"
             )
 
+    async def test_reject_reopens_only_matching_uncertain_operation(self) -> None:
+        await self.repo.set_user_birthday(1, "Guild", 10, 2, "Member", "06-10-2000")
+        old = BirthdayDelivery("old", 1, 2, date(2026, 10, 6), 1, 1)
+        self.assertTrue(await self.repo.claim_delivery(old))
+        self.assertTrue(await self.repo.begin_delivery(old))
+        await self.repo.reject_delivery(old)
+        async with self.database.transaction() as connection:
+            self.assertEqual(
+                await connection.scalar(select(birthday_deliveries.c.status)),
+                "obsolete",
+            )
+        fresh = BirthdayDelivery("fresh", 1, 2, date(2026, 10, 6), 1, 1)
+        self.assertTrue(await self.repo.claim_delivery(fresh))
+        self.assertTrue(await self.repo.begin_delivery(fresh))
+        await self.repo.reject_delivery(old)
+        async with self.database.transaction() as connection:
+            self.assertEqual(
+                await connection.scalar(select(birthday_deliveries.c.status)),
+                "uncertain",
+            )
+        self.assertFalse(
+            await self.repo.claim_delivery(
+                BirthdayDelivery("third", 1, 2, date(2026, 10, 6), 1, 1)
+            )
+        )
+
     async def test_only_one_claim_and_uncertain_send_is_not_repeated(self) -> None:
         await self.repo.set_user_birthday(1, "Guild", 10, 2, "Member", "06-10-2000")
         claims = [

@@ -508,3 +508,31 @@ class TestBirthdayDeliveryRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self._status(), "uncertain")
         await self._attempt()
         self.channel.send.assert_awaited_once()
+
+    async def test_refused_send_is_reopened_for_a_later_attempt(self) -> None:
+        self.channel.send.side_effect = discord.Forbidden(
+            MagicMock(status=403, reason="forbidden"), "missing permissions"
+        )
+        with self.assertLogs(
+            "stupidbot.features.birthdays.delivery", level="WARNING"
+        ) as logs:
+            await self._attempt()
+        self.assertEqual(await self._status(), "obsolete")
+        self.assertIn("Birthday delivery refused", logs.output[0])
+        self.channel.send.side_effect = None
+        self.channel.send.return_value = MagicMock(id=99)
+        await self._attempt()
+        self.assertEqual(await self._status(), "sent")
+        self.assertEqual(self.channel.send.await_count, 2)
+
+    async def test_ambiguous_send_failure_stays_uncertain(self) -> None:
+        self.channel.send.side_effect = discord.HTTPException(
+            MagicMock(status=503, reason="unavailable"), "retry"
+        )
+        with self.assertLogs("stupidbot.features.birthdays.delivery", level="ERROR"):
+            await self._attempt()
+        self.assertEqual(await self._status(), "uncertain")
+        self.channel.send.side_effect = None
+        await self._attempt()
+        self.assertEqual(await self._status(), "uncertain")
+        self.channel.send.assert_awaited_once()
