@@ -25,3 +25,11 @@ and development dependencies; new advisories remain failures.
 Review this exception by 2026-12-15, or sooner when the discord.py voice
 dependency changes. Remove the suppression as soon as the supported dependency
 graph permits PyNaCl 1.6.2 or newer.
+
+## Known unfixable dependency advisory
+
+`GHSA-rr9w-vmjp-9cg9` affects Pillow 13.0.0: `ImageMath` integer division and
+modulo can trigger a hardware exception. The project does not use `ImageMath`,
+and no fixed Pillow release is available yet. The suppression is limited to
+this advisory in `prek.toml` so the audit remains useful for new findings.
+Remove it once a fixed Pillow release can be installed.

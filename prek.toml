@@ -93,7 +93,7 @@ priority = "verify"
 [[repos.hooks]]
 id = "uv-audit"
 name = "uv audit (all dependencies)"
-entry = "uv audit --locked --preview-features audit --ignore GHSA-mrfv-m5wm-5w6w"
+entry = "uv audit --locked --preview-features audit --ignore GHSA-mrfv-m5wm-5w6w --ignore GHSA-rr9w-vmjp-9cg9"
 language = "system"
 pass_filenames = false
 always_run = true
