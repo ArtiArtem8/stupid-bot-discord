@@ -308,14 +308,16 @@ subdirectory so stale frames cannot attach to the imported file, then install
 the checked host backup as `app.sqlite`:
 
 ```sh
+test -r data/app-native-backup.sqlite && \
 docker compose run --rm --no-deps --entrypoint sh bot -c 'set -e; cd /app/data; d=$(mktemp -d before-import.XXXXXX); for f in app.sqlite app.sqlite-wal app.sqlite-shm; do if [ -e "$f" ]; then mv "$f" "$d/"; fi; done' && \
-docker compose run --rm --no-deps --user 0:0 --entrypoint sh -v "$PWD/data/app-native-backup.sqlite:/app-backup.sqlite:ro" bot -c 'install -o 10001 -g 10001 -m 600 /app-backup.sqlite /app/data/app.sqlite'
+docker compose run -T --rm --no-deps --entrypoint sh bot -c 'umask 077 && cat > /app/data/app.sqlite' < data/app-native-backup.sqlite
 ```
 
-The one-off copy runs as root so it can read a host backup owned by another
-user; the installed file belongs to UID 10001. Keep `/app/data` writable by that
-user: the bot opens the database with `mode=rw`. Check the selected database and
-start the service only after that check passes:
+The import streams the host backup into the volume as the container user
+(UID 10001), so it works under Docker user-namespace remapping and creates
+`app.sqlite` with mode `0600`. Keep `/app/data` writable by UID 10001: the bot
+opens the database with `mode=rw`. Check the selected database and start the
+service only after that check passes:
 
 ```sh
 docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/app.sqlite check && \
