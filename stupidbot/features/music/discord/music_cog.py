@@ -248,7 +248,7 @@ class MusicCog(BaseCog):
         embed = build_track_exception_embed(payload, language=context.language)
 
         try:
-            await channel.send(embed=embed, delete_after=60)
+            await channel.send(embed=embed, delete_after=60, silent=True)
         except Exception:
             logger.exception("Failed to send track exception message to %s", channel_id)
 
@@ -630,7 +630,7 @@ class MusicCog(BaseCog):
         adapter = QueuePaginationAdapter(data, context=context)
         view = QueuePaginator(adapter, fetch, interaction.user.id)
         await view.prepare()
-        await view.send(interaction, ephemeral=ephemeral)
+        await view.send(interaction, ephemeral=ephemeral, silent=True)
 
     @app_commands.command(
         name="volume",

@@ -3,8 +3,10 @@
 import asyncio
 import time
 import unittest
-from typing import override
+from collections.abc import Awaitable, Callable
+from typing import cast, override
 from unittest.mock import AsyncMock, MagicMock, patch
+from zoneinfo import ZoneInfo
 
 import discord
 from discord.ext import commands
@@ -18,6 +20,8 @@ from stupidbot.features.music.discord.music_cog import (
 )
 from stupidbot.features.music.playback.models import (
     PlaybackAttempt,
+    QueueSnapshot,
+    RepeatMode,
     TrackRequester,
 )
 from stupidbot.features.music.playback.player import MusicPlayer
@@ -35,7 +39,8 @@ from stupidbot.features.music.results import (
 from stupidbot.features.music.runtime.session import MusicSession
 from stupidbot.features.music.runtime.state import StateManager
 from stupidbot.features.music.service import CoreMusicService
-from tests.features.music.fixtures import make_track
+from stupidbot.i18n.policy import Language, PresentationContext
+from tests.features.music.fixtures import make_entry, make_track
 
 
 class TestMusicCogAvailability(unittest.IsolatedAsyncioTestCase):
@@ -474,6 +479,59 @@ class TestMusicCogJoinVisibility(unittest.IsolatedAsyncioTestCase):
             delete_after=60,
             ephemeral=False,
         )
+
+
+class TestMusicQueueVisibility(unittest.IsolatedAsyncioTestCase):
+    @override
+    def setUp(self) -> None:
+        with patch.object(music_cog, "create_music_components"):
+            self.cog = MusicCog(
+                MagicMock(spec=commands.Bot), MagicMock(spec=VolumeStore)
+            )
+
+    async def test_public_queue_panel_is_silent(self) -> None:
+        interaction = MagicMock(
+            guild_id=1,
+            guild=MagicMock(id=1),
+            locale=discord.Locale.american_english,
+            guild_locale=discord.Locale.russian,
+        )
+        interaction.extras = {}
+        interaction.user = MagicMock(spec=discord.Member, id=42)
+        interaction.response = MagicMock(spec=discord.InteractionResponse)
+        interaction.response.send_message = AsyncMock()
+        snapshot = QueueSnapshot(None, (make_entry("track"),), RepeatMode.OFF)
+
+        with (
+            patch.object(
+                self.cog.service,
+                "get_queue",
+                AsyncMock(
+                    return_value=MusicResult[QueueSnapshot](
+                        MusicResultStatus.SUCCESS,
+                        "",
+                        data=snapshot,
+                        reason=MusicResultReason.QUEUE_RETRIEVED,
+                    )
+                ),
+            ),
+            patch(
+                "stupidbot.features.music.discord.music_cog.interaction_context",
+                new=AsyncMock(
+                    return_value=PresentationContext(Language.RU, ZoneInfo("UTC"))
+                ),
+            ),
+        ):
+            # discord.py types Command.callback as a bound-or-unbound union.
+            callback = cast(Callable[..., Awaitable[None]], MusicCog.queue.callback)
+            await callback(self.cog, interaction, ephemeral=False)
+
+        interaction.response.send_message.assert_awaited_once()
+        sent = interaction.response.send_message.await_args
+        if sent is None:
+            self.fail("Expected the queue panel")
+        self.assertFalse(sent.kwargs["ephemeral"])
+        self.assertTrue(sent.kwargs["silent"])
 
 
 class TestMusicSessionCounts(unittest.TestCase):

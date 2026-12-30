@@ -205,4 +205,5 @@ class TestBlockedList(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Departed reason", embed.description)
         self.assertNotIn("Unblocked name", embed.description)
         self.assertFalse(sent.kwargs["ephemeral"])
+        self.assertTrue(sent.kwargs["silent"])
         self.assertIsInstance(sent.kwargs["view"], BasePaginator)
