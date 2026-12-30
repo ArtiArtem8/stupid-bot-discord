@@ -4,6 +4,8 @@ Inter supplies Latin and Cyrillic text: [license](OFL.txt).
 `NotoSansKR-UI.ttf` supplies Korean profile labels: [license](NotoSansKR-OFL.txt).
 SVG templates prefer Inter, then Noto Sans KR. Host fonts remain the fallback
 for user names containing glyphs outside these bundled fonts.
+`tests/features/voice/profile/rendering/test_fonts.py` verifies that every glyph
+used by every translated voice catalog is present in these bundled fonts.
 
 The Korean asset is a regular-weight subset of
 [Google Fonts' Noto Sans KR](https://github.com/google/fonts/tree/main/ofl/notosanskr).
