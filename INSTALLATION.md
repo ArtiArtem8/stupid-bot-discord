@@ -281,13 +281,14 @@ switch the checked copy in and keep the previous database:
 docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/app-backup.sqlite backup /app/data/app-upgraded.sqlite && \
 docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/app-upgraded.sqlite migrate && \
 docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/app-upgraded.sqlite check && \
-docker compose run --rm --no-deps --entrypoint sh bot -c 'mv /app/data/app.sqlite /app/data/app-before-upgrade.sqlite && mv /app/data/app-upgraded.sqlite /app/data/app.sqlite'
+docker compose run --rm --no-deps --entrypoint sh bot -c 'set -e; cd /app/data; d=$(mktemp -d before-upgrade.XXXXXX); for f in app.sqlite app.sqlite-wal app.sqlite-shm; do if [ -e "$f" ]; then mv "$f" "$d/"; fi; done; mv app-upgraded.sqlite app.sqlite'
 ```
 
 For a native installation, stop its bot first and create a consistent SQLite
 backup on the host. A plain file copy can omit committed WAL contents:
 
 ```sh
+umask 077 && \
 uv run --locked --no-dev python -m stupidbot.storage --database data/app.sqlite backup data/app-native-backup.sqlite && \
 uv run --locked --no-dev python -m stupidbot.storage --database data/app-native-backup.sqlite check
 ```
@@ -307,7 +308,7 @@ subdirectory so stale frames cannot attach to the imported file, then install
 the checked host backup as `app.sqlite`:
 
 ```sh
-docker compose run --rm --no-deps --entrypoint sh bot -c 'cd /app/data && d=$(mktemp -d before-import.XXXXXX) && for f in app.sqlite app.sqlite-wal app.sqlite-shm; do [ ! -e "$f" ] || mv "$f" "$d/"; done' && \
+docker compose run --rm --no-deps --entrypoint sh bot -c 'set -e; cd /app/data; d=$(mktemp -d before-import.XXXXXX); for f in app.sqlite app.sqlite-wal app.sqlite-shm; do if [ -e "$f" ]; then mv "$f" "$d/"; fi; done' && \
 docker compose run --rm --no-deps --user 0:0 --entrypoint sh -v "$PWD/data/app-native-backup.sqlite:/app-backup.sqlite:ro" bot -c 'install -o 10001 -g 10001 -m 600 /app-backup.sqlite /app/data/app.sqlite'
 ```
 
