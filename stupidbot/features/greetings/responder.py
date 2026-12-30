@@ -11,7 +11,7 @@ from rapidfuzz import fuzz
 from rapidfuzz.utils import default_process
 
 from stupidbot import settings as config
-from stupidbot.features.access.operations import BlockManager
+from stupidbot.discord_ui.access import BlockedUsers
 from stupidbot.i18n.catalog import catalog
 from stupidbot.i18n.discord import message_context
 
@@ -110,7 +110,7 @@ def _best_greeting_score(
 class Greetings:
     """Match greeting phrases after prefix and access checks."""
 
-    def __init__(self, bot: commands.Bot, block_manager: BlockManager) -> None:
+    def __init__(self, bot: commands.Bot, block_manager: BlockedUsers) -> None:
         self.bot = bot
         self.block_manager = block_manager
 

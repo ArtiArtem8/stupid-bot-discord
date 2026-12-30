@@ -11,8 +11,8 @@ from discord import Message, app_commands
 from discord.ext import commands
 from discord.utils import format_dt, utcnow
 
+from stupidbot.discord_ui.access import BlockedUsers
 from stupidbot.discord_ui.messages import FeedbackMessages
-from stupidbot.features.access.operations import BlockManager
 from stupidbot.features.command_help.messages import CommandHelpMessages
 from stupidbot.features.command_help.suggestions import (
     Command,
@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 class PrefixBlockerCog(commands.Cog):
     """Redirect users from prefix commands to slash commands."""
 
-    def __init__(self, bot: commands.Bot, block_manager: BlockManager) -> None:
+    def __init__(self, bot: commands.Bot, block_manager: BlockedUsers) -> None:
         self.bot = bot
         self.block_manager = block_manager
         self._app_cmd_cache: dict[
