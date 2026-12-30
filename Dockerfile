@@ -34,12 +34,14 @@ RUN apt-get update \
         --shell /usr/sbin/nologin stupidbot
 
 COPY --from=builder /opt/venv /opt/venv
-COPY --chown=10001:10001 . /app
+COPY --chown=10001:10001 main.py /app/main.py
+COPY --chown=10001:10001 stupidbot /app/stupidbot
 RUN install -d -o 10001 -g 10001 /app/data /var/lib/stupidbot
 
 ENV INKSCAPE_BIN=/usr/bin/inkscape \
     HOME=/var/lib/stupidbot \
-    XDG_CACHE_HOME=/var/lib/stupidbot/.cache
+    XDG_CACHE_HOME=/var/lib/stupidbot/.cache \
+    PYTHONPATH=/app
 
 WORKDIR /var/lib/stupidbot
 USER 10001:10001

@@ -1,3 +1,5 @@
+# .dockerignore
+
 .git/
 .venv/
 venv/
@@ -21,3 +23,10 @@ backups/
 .idea/
 .vscode/
 docker/lavalink/
+
+## Development-only files not copied into the runtime image
+
+.github/
+tests/
+docs/
+tools/
