@@ -9,12 +9,15 @@ from discord import Interaction, Member, app_commands
 from discord.ext import commands, tasks
 
 from stupidbot import settings as config
-from stupidbot.app.health import ComponentHealth, TaskHealth
+from stupidbot.common.health import ComponentHealth, TaskHealth
 from stupidbot.discord_ui.base_cog import BaseCog
 from stupidbot.discord_ui.exceptions import CommandFeedbackError
 from stupidbot.discord_ui.feedback import FeedbackUI
 from stupidbot.features.music.composition import create_music_components
-from stupidbot.features.music.contracts import TrackExceptionPayload
+from stupidbot.features.music.contracts import (
+    MusicSessionCounts,
+    TrackExceptionPayload,
+)
 from stupidbot.features.music.discord.access import (
     MusicAction,
     require_music_access,
@@ -179,6 +182,14 @@ class MusicCog(BaseCog):
                     self.auto_leave_monitor.failed(),
                 ),
             ),
+        )
+
+    def session_counts(self) -> MusicSessionCounts:
+        """Summarize registered sessions and live playback for diagnostics."""
+        sessions = tuple(self.components.state.sessions.values())
+        return MusicSessionCounts(
+            sessions=len(sessions),
+            playing=sum(session.playing for session in sessions),
         )
 
     @override

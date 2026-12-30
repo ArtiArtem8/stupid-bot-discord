@@ -15,6 +15,21 @@ if TYPE_CHECKING:
     from stupidbot.features.music.playback.player import MusicPlayer
 
 
+@dataclass(frozen=True, slots=True)
+class MusicSessionCounts:
+    """Process-local counts of registered music sessions and live playback.
+
+    ``sessions`` is the state registry size: unclosed sessions, including
+    recovering and recovery-expired entries until auto-leave removes them.
+    ``playing`` counts sessions whose current run has started, holds a live
+    attempt and runs on a connected, unpaused player outside recovery or a
+    stuck attempt.
+    """
+
+    sessions: int
+    playing: int
+
+
 class ControllerManagerProtocol(Protocol):
     """Controller operations used by music services and recovery."""
 

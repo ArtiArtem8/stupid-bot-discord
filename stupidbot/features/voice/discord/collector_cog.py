@@ -21,7 +21,7 @@ from discord.ext import commands, tasks
 from discord.utils import utcnow
 
 from stupidbot import settings as config
-from stupidbot.app.health import ComponentHealth, TaskHealth
+from stupidbot.common.health import ComponentHealth, TaskHealth
 from stupidbot.common.json import JsonObject, JsonValue, is_json_object
 from stupidbot.features.voice.facts import (
     GapReason,

@@ -1,6 +1,7 @@
 """Tests for music cog startup when Lavalink is unavailable."""
 
 import asyncio
+import time
 import unittest
 from typing import override
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -9,11 +10,17 @@ import discord
 from discord.ext import commands
 
 from stupidbot.discord_ui.feedback import FeedbackType, FeedbackUI
+from stupidbot.features.music.contracts import MusicSessionCounts
 from stupidbot.features.music.discord import music_cog
 from stupidbot.features.music.discord.music_cog import (
     MusicCog,
     _format_voice_result_message,
 )
+from stupidbot.features.music.playback.models import (
+    PlaybackAttempt,
+    TrackRequester,
+)
+from stupidbot.features.music.playback.player import MusicPlayer
 from stupidbot.features.music.repository import VolumeStore
 from stupidbot.features.music.results import (
     MUSIC_RECOVERING_MESSAGE,
@@ -25,7 +32,10 @@ from stupidbot.features.music.results import (
     VoiceCheckResult,
     VoiceJoinResult,
 )
+from stupidbot.features.music.runtime.session import MusicSession
+from stupidbot.features.music.runtime.state import StateManager
 from stupidbot.features.music.service import CoreMusicService
+from tests.features.music.fixtures import make_track
 
 
 class TestMusicCogAvailability(unittest.IsolatedAsyncioTestCase):
@@ -464,3 +474,109 @@ class TestMusicCogJoinVisibility(unittest.IsolatedAsyncioTestCase):
             delete_after=60,
             ephemeral=False,
         )
+
+
+class TestMusicSessionCounts(unittest.TestCase):
+    @override
+    def setUp(self) -> None:
+        self.state = StateManager()
+        components = MagicMock(state=self.state)
+        with patch.object(
+            music_cog, "create_music_components", return_value=components
+        ):
+            self.cog = MusicCog(
+                MagicMock(spec=commands.Bot), MagicMock(spec=VolumeStore)
+            )
+
+    def add_session(self, guild_id: int = 1) -> tuple[MusicSession, MagicMock]:
+        player = MagicMock(spec=MusicPlayer)
+        player.current_attempt = None
+        player.connected = True
+        player.paused = False
+        player.stuck_attempt = None
+        session = MusicSession(guild_id)
+        session.player = player
+        self.state.sessions[guild_id] = session
+        return session, player
+
+    def prepare_launch(
+        self, session: MusicSession, player: MagicMock, *, start: bool = False
+    ) -> PlaybackAttempt:
+        admitted = session.admit(
+            player,
+            [make_track("track")],
+            TrackRequester(5, 6),
+            "end",
+            permitted=True,
+        )
+        self.assertTrue(admitted)
+        attempt = session.prepare_launch(player)
+        if attempt is None:
+            self.fail("Expected a launch attempt")
+        if start:
+            session.started(attempt)
+        return attempt
+
+    def assert_counts(self, *, sessions: int, playing: int) -> None:
+        self.assertEqual(
+            self.cog.session_counts(),
+            MusicSessionCounts(sessions=sessions, playing=playing),
+        )
+
+    def test_empty_registered_session_counts_without_playing(self) -> None:
+        self.state.sessions[1] = MusicSession(1)
+        self.assert_counts(sessions=1, playing=0)
+
+    def test_prepared_run_is_not_playing_until_started(self) -> None:
+        session, player = self.add_session()
+        attempt = self.prepare_launch(session, player)
+        self.assert_counts(sessions=1, playing=0)
+        session.started(attempt)
+        self.assert_counts(sessions=1, playing=1)
+
+    def test_refused_launch_keeps_session_without_counting_playing(self) -> None:
+        session, player = self.add_session()
+        attempt = self.prepare_launch(session, player)
+        session.discard_unlaunched(player, attempt, track_refused=True)
+        self.assertIsNotNone(session.current)
+        self.assert_counts(sessions=1, playing=0)
+
+    def test_paused_run_is_not_playing(self) -> None:
+        session, player = self.add_session()
+        self.prepare_launch(session, player, start=True)
+        player.paused = True
+        self.assert_counts(sessions=1, playing=0)
+        player.paused = False
+        self.assert_counts(sessions=1, playing=1)
+
+    def test_started_run_without_live_attempt_is_not_playing(self) -> None:
+        session, player = self.add_session()
+        attempt = self.prepare_launch(session, player, start=True)
+        player.current_attempt = None
+        self.assert_counts(sessions=1, playing=0)
+        player.current_attempt = attempt
+        self.assert_counts(sessions=1, playing=1)
+
+    def test_disconnected_or_stuck_run_is_not_playing(self) -> None:
+        session, player = self.add_session()
+        self.prepare_launch(session, player, start=True)
+        player.connected = False
+        self.assert_counts(sessions=1, playing=0)
+        player.connected = True
+        player.stuck_attempt = MagicMock()
+        self.assert_counts(sessions=1, playing=0)
+        player.stuck_attempt = None
+        self.assert_counts(sessions=1, playing=1)
+        session.detach()
+        self.assert_counts(sessions=1, playing=0)
+
+    def test_recovery_session_stays_counted_until_registry_removes_it(self) -> None:
+        session, player = self.add_session()
+        self.prepare_launch(session, player, start=True)
+        session.recovery_deadline = time.monotonic() + 60
+        self.assert_counts(sessions=1, playing=0)
+        session.recovery_deadline = time.monotonic() - 1
+        self.assertTrue(session.recovery_expired)
+        self.assert_counts(sessions=1, playing=0)
+        self.state.end_session(1)
+        self.assert_counts(sessions=0, playing=0)
