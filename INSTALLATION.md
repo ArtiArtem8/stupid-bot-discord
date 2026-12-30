@@ -289,7 +289,7 @@ active, then copy the prepared host database into the volume and make it
 writable for the image user (UID 10001):
 
 ```sh
-docker compose run --rm --no-deps --entrypoint sh -v "$PWD/data/app.sqlite:/app-backup.sqlite:ro" bot -c 'install -o 10001 -g 10001 -m 600 /app-backup.sqlite /app/data/app.sqlite'
+docker compose run --rm --no-deps --user 0:0 --entrypoint sh -v "$PWD/data/app.sqlite:/app-backup.sqlite:ro" bot -c 'install -o 10001 -g 10001 -m 600 /app-backup.sqlite /app/data/app.sqlite'
 ```
 
 Keep `/app/data` writable by UID 10001; the bot opens the database with
