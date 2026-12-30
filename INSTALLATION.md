@@ -239,7 +239,9 @@ chmod 600 .env
 
 Set `DISCORD_BOT_TOKEN` and replace `LAVALINK_PASSWORD` with a long random value.
 Compose passes one password to both services. The Lavalink provider variables
-at the end of `.env.example` are optional. Then build the images and prepare a
+at the end of `.env.example` are optional; Yandex Music and VK Music stay
+disabled unless `YANDEX_MUSIC_ENABLED=true` / `VK_MUSIC_ENABLED=true` is set
+together with the matching token. Then build the images and prepare a
 new database explicitly:
 
 ```sh
