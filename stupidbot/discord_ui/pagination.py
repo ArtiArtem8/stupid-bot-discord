@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Awaitable, Callable
 from typing import Protocol, Self, override
 
@@ -12,6 +13,9 @@ from stupidbot.discord_ui.emojis import (
     NEXT_PAGE_EMOJI,
     PREVIOUS_PAGE_EMOJI,
 )
+from stupidbot.discord_ui.interaction_flow import TRANSPORT_ERRORS
+
+logger = logging.getLogger(__name__)
 
 
 class PaginationData(Protocol):
@@ -65,7 +69,7 @@ class ManagedView(discord.ui.View):
 
     def __init__(self, timeout: float = 300.0) -> None:
         super().__init__(timeout=timeout)
-        self._message: discord.InteractionMessage | None = None
+        self._message: discord.Message | None = None
 
     @override
     async def on_timeout(self) -> None:
@@ -76,7 +80,7 @@ class ManagedView(discord.ui.View):
         if self._message:
             try:
                 await self._message.edit(view=None)
-            except (discord.NotFound, discord.HTTPException):
+            except discord.HTTPException:
                 pass
         self.stop()
 
@@ -93,9 +97,14 @@ class ManagedView(discord.ui.View):
             interaction.response.type
             is discord.InteractionResponseType.deferred_channel_message
         ):
-            self._message = await interaction.edit_original_response(
-                view=self, embed=embed
-            )
+            if silent and not ephemeral:
+                self._message = await _send_deferred_quietly(
+                    interaction, embed=embed, view=self
+                )
+            else:
+                self._message = await interaction.edit_original_response(
+                    view=self, embed=embed
+                )
             return
         response = await interaction.response.send_message(
             view=self,
@@ -105,6 +114,31 @@ class ManagedView(discord.ui.View):
         )
         if isinstance(response.resource, discord.InteractionMessage):
             self._message = response.resource
+
+
+async def _send_deferred_quietly(
+    interaction: Interaction, *, embed: discord.Embed, view: ManagedView
+) -> discord.WebhookMessage:
+    """Send a public deferred reply without notifications.
+
+    Discord cannot add SUPPRESS_NOTIFICATIONS when editing a deferred reply, so
+    the deferred message is completed with a placeholder, the panel is sent as
+    a silent follow-up, and the placeholder is removed.
+    """
+    await interaction.edit_original_response(
+        content="…", embed=None, attachments=[], view=None
+    )
+    message = await interaction.followup.send(
+        embed=embed, view=view, silent=True, wait=True
+    )
+    try:
+        await interaction.delete_original_response()
+    except (discord.HTTPException, *TRANSPORT_ERRORS):
+        logger.debug(
+            "Could not remove the deferred response placeholder",
+            exc_info=True,
+        )
+    return message
 
 
 class BasePaginator(ManagedView):

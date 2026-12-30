@@ -525,6 +525,18 @@ class TestBirthdayDeliveryRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self._status(), "sent")
         self.assertEqual(self.channel.send.await_count, 2)
 
+    async def test_not_found_send_stays_uncertain(self) -> None:
+        self.channel.send.side_effect = discord.NotFound(
+            MagicMock(status=404, reason="not found"), "deleted nonce message"
+        )
+        with self.assertLogs("stupidbot.features.birthdays.delivery", level="ERROR"):
+            await self._attempt()
+        self.assertEqual(await self._status(), "uncertain")
+        self.channel.send.side_effect = None
+        await self._attempt()
+        self.assertEqual(await self._status(), "uncertain")
+        self.channel.send.assert_awaited_once()
+
     async def test_ambiguous_send_failure_stays_uncertain(self) -> None:
         self.channel.send.side_effect = discord.HTTPException(
             MagicMock(status=503, reason="unavailable"), "retry"

@@ -2,9 +2,10 @@
 
 from unittest import TestCase
 
+from babel.messages.pofile import read_po
 from PIL import Image, ImageDraw, ImageFont
 
-from stupidbot.i18n.catalog import ROOT, catalog
+from stupidbot.i18n.catalog import ROOT
 from stupidbot.i18n.policy import Language
 
 _BUNDLED_FONTS = ("Inter.ttf", "NotoSansKR-UI.ttf")
@@ -21,19 +22,30 @@ def _render_glyph(font: ImageFont.FreeTypeFont, character: str) -> bytes:
         return image.tobytes()
 
 
+def _translated_texts(language: Language) -> list[str]:
+    """Collect every translated form, including all plural forms."""
+    path = ROOT / "features" / "voice" / "locales" / f"{language}.po"
+    with path.open("rb") as file:
+        messages = read_po(file)
+    texts: list[str] = []
+    for message in messages:
+        if not message.id:
+            continue
+        value = message.string
+        if isinstance(value, str):
+            texts.append(value)
+        elif value:
+            texts.extend(part for part in value if part)
+    return texts
+
+
 class ProfileFontTests(TestCase):
     def test_bundled_korean_font_contains_every_translated_hangul_glyph(self) -> None:
         font = _font("NotoSansKR-UI.ttf")
         missing_glyph = _render_glyph(font, _MISSING_GLYPH)
-        messages = catalog("voice", Language.KO)
         glyphs: set[str] = set()
-        for key in messages.keys:
-            context, source = key.split("\x04", 1)
-            glyphs.update(
-                character
-                for character in messages.pgettext(context, source)
-                if "가" <= character <= "힣"
-            )
+        for text in _translated_texts(Language.KO):
+            glyphs.update(character for character in text if "가" <= character <= "힣")
         self.assertGreater(len(glyphs), 0)
         for character in sorted(glyphs):
             with self.subTest(character=character):
@@ -45,14 +57,10 @@ class ProfileFontTests(TestCase):
             name: _render_glyph(font, _MISSING_GLYPH) for name, font in fonts.items()
         }
         for language in Language:
-            messages = catalog("voice", language)
             glyphs: set[str] = set()
-            for key in messages.keys:
-                context, source = key.split("\x04", 1)
+            for text in _translated_texts(language):
                 glyphs.update(
-                    character
-                    for character in messages.pgettext(context, source)
-                    if not character.isspace()
+                    character for character in text if not character.isspace()
                 )
             missing_glyphs = [
                 character

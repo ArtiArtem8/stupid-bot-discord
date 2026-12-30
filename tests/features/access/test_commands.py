@@ -207,3 +207,50 @@ class TestBlockedList(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(sent.kwargs["ephemeral"])
         self.assertTrue(sent.kwargs["silent"])
         self.assertIsInstance(sent.kwargs["view"], BasePaginator)
+
+    async def test_public_blocked_list_after_command_check_is_silent(self) -> None:
+        user = BlockedUser(1, "Imported name", None, blocked=True)
+        manager = MagicMock(get_guild_users=AsyncMock(return_value=[user]))
+        cog = AdminCog(MagicMock(), manager)
+        interaction = MagicMock(spec=discord.Interaction)
+        interaction.extras = {}
+        interaction.command = AdminCog.listblocked
+        interaction.namespace = [("ephemeral", False), ("show_details", True)]
+        interaction.response = MagicMock(spec=discord.InteractionResponse)
+        interaction.response.is_done.return_value = False
+        interaction.response.send_message = AsyncMock()
+        interaction.edit_original_response = AsyncMock()
+        interaction.delete_original_response = AsyncMock()
+        interaction.followup = MagicMock()
+        interaction.followup.send = AsyncMock(
+            return_value=MagicMock(spec=discord.WebhookMessage)
+        )
+        interaction.guild.get_member.return_value = None
+        interaction.user = MagicMock(spec=discord.Member, id=99)
+
+        async def defer(*, thinking: bool, ephemeral: bool) -> None:
+            self.assertTrue(thinking)
+            self.assertFalse(ephemeral)
+            interaction.response.is_done.return_value = True
+            interaction.response.type = (
+                discord.InteractionResponseType.deferred_channel_message
+            )
+
+        interaction.response.defer = AsyncMock(side_effect=defer)
+
+        self.assertTrue(await cog.interaction_check(interaction))
+        await cog.listblocked._do_call(
+            interaction, {"show_details": True, "ephemeral": False}
+        )
+
+        interaction.response.defer.assert_awaited_once_with(
+            thinking=True, ephemeral=False
+        )
+        interaction.edit_original_response.assert_awaited_once()
+        interaction.followup.send.assert_awaited_once()
+        sent = interaction.followup.send.await_args
+        if sent is None:
+            self.fail("Expected the blocked-user list")
+        self.assertTrue(sent.kwargs["silent"])
+        self.assertIsInstance(sent.kwargs["view"], BasePaginator)
+        interaction.delete_original_response.assert_awaited_once()

@@ -533,6 +533,77 @@ class TestMusicQueueVisibility(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(sent.kwargs["ephemeral"])
         self.assertTrue(sent.kwargs["silent"])
 
+    async def test_public_queue_after_command_check_is_silent(self) -> None:
+        interaction = MagicMock(
+            guild_id=1,
+            guild=MagicMock(id=1),
+            locale=discord.Locale.american_english,
+            guild_locale=discord.Locale.russian,
+        )
+        interaction.extras = {}
+        interaction.command = MusicCog.queue
+        interaction.namespace = [("ephemeral", False)]
+        interaction.user = MagicMock(spec=discord.Member, id=42)
+        interaction.client = MagicMock()
+        interaction.client.block_manager = MagicMock()
+        interaction.client.block_manager.is_user_blocked = AsyncMock(return_value=False)
+        interaction.response = MagicMock(spec=discord.InteractionResponse)
+        interaction.response.is_done.return_value = False
+        interaction.response.send_message = AsyncMock()
+        interaction.edit_original_response = AsyncMock()
+        interaction.delete_original_response = AsyncMock()
+        interaction.followup = MagicMock()
+        interaction.followup.send = AsyncMock(
+            return_value=MagicMock(spec=discord.WebhookMessage)
+        )
+
+        async def defer(*, thinking: bool, ephemeral: bool) -> None:
+            self.assertTrue(thinking)
+            self.assertFalse(ephemeral)
+            interaction.response.is_done.return_value = True
+            interaction.response.type = (
+                discord.InteractionResponseType.deferred_channel_message
+            )
+
+        interaction.response.defer = AsyncMock(side_effect=defer)
+        snapshot = QueueSnapshot(None, (make_entry("track"),), RepeatMode.OFF)
+
+        with (
+            patch.object(
+                self.cog.service,
+                "get_queue",
+                AsyncMock(
+                    return_value=MusicResult[QueueSnapshot](
+                        MusicResultStatus.SUCCESS,
+                        "",
+                        data=snapshot,
+                        reason=MusicResultReason.QUEUE_RETRIEVED,
+                    )
+                ),
+            ),
+            patch(
+                "stupidbot.features.music.discord.music_cog.interaction_context",
+                new=AsyncMock(
+                    return_value=PresentationContext(Language.RU, ZoneInfo("UTC"))
+                ),
+            ),
+        ):
+            self.assertTrue(await self.cog.interaction_check(interaction))
+            callback = cast(Callable[..., Awaitable[None]], MusicCog.queue.callback)
+            await callback(self.cog, interaction, ephemeral=False)
+
+        interaction.response.defer.assert_awaited_once_with(
+            thinking=True, ephemeral=False
+        )
+        interaction.edit_original_response.assert_awaited_once()
+        interaction.followup.send.assert_awaited_once()
+        sent = interaction.followup.send.await_args
+        if sent is None:
+            self.fail("Expected the queue panel")
+        self.assertTrue(sent.kwargs["silent"])
+        self.assertFalse(sent.kwargs.get("ephemeral", False))
+        interaction.delete_original_response.assert_awaited_once()
+
 
 class TestMusicSessionCounts(unittest.TestCase):
     @override

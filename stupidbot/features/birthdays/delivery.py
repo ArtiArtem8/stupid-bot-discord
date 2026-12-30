@@ -245,8 +245,10 @@ class BirthdayDeliveryService:
                 return
             try:
                 message = await channel.send(embed=embed)
-            except (discord.Forbidden, discord.NotFound) as error:
-                # Discord refused before creating the message; retry is safe.
+            except discord.Forbidden as error:
+                # Permission refusal happens before creating the message; retry is safe.
+                # NotFound can mean a nonce-matched message existed and was deleted,
+                # so it stays uncertain instead of reopening the delivery.
                 logger.warning(
                     "Birthday delivery refused: guild=%s user=%s channel=%s "
                     "operation=%s HTTP %s",

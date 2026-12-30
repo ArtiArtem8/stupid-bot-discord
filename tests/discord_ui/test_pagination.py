@@ -33,6 +33,34 @@ class TestManagedView(unittest.IsolatedAsyncioTestCase):
         await view.on_timeout()
         message.edit.assert_awaited_once_with(view=None)
 
+    async def test_deferred_public_silent_panel_uses_silent_followup(self) -> None:
+        view = ManagedView()
+        self.addCleanup(view.stop)
+        interaction = MagicMock(spec=discord.Interaction)
+        interaction.response = MagicMock(spec=discord.InteractionResponse)
+        interaction.response.type = (
+            discord.InteractionResponseType.deferred_channel_message
+        )
+        interaction.edit_original_response = AsyncMock()
+        interaction.delete_original_response = AsyncMock()
+        message = MagicMock(spec=discord.WebhookMessage)
+        interaction.followup = MagicMock()
+        interaction.followup.send = AsyncMock(return_value=message)
+        embed = discord.Embed(description="A page")
+
+        await view.send(interaction, embed=embed, ephemeral=False, silent=True)
+
+        interaction.edit_original_response.assert_awaited_once_with(
+            content="\u2026", embed=None, attachments=[], view=None
+        )
+        interaction.followup.send.assert_awaited_once_with(
+            embed=embed, view=view, silent=True, wait=True
+        )
+        interaction.delete_original_response.assert_awaited_once()
+        interaction.response.send_message.assert_not_awaited()
+        await view.on_timeout()
+        message.edit.assert_awaited_once_with(view=None)
+
 
 class TestCallbackButton(unittest.IsolatedAsyncioTestCase):
     async def test_callback_delegates_interaction(self) -> None:

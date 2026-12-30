@@ -255,9 +255,55 @@ docker compose logs -f bot lavalink
 The bot keeps the SQLite database in the `bot_data` volume mounted at
 `/app/data`; logs and the renderer cache live in the `bot_runtime` volume at
 `/var/lib/stupidbot`. `docker compose down` preserves both volumes, and
-`docker compose down -v` deletes them. For an existing installation, follow the
-[SQLite backup and upgrade procedure](docs/storage/README.md#backup-restore-and-upgrades)
-before switching; migrations remain explicit.
+`docker compose down -v` deletes them. Migrations remain explicit: startup only
+validates the selected database.
+
+### Preparing an existing database for Compose
+
+The `migrate` step above creates an empty database. Compose reads only the file
+in the `bot_data` volume at `/app/data/app.sqlite`; a host copy under `data/` is
+not used.
+
+For an existing Compose installation, stop the bot, back up the volume database
+to a new file and check that copy:
+
+```sh
+docker compose stop bot
+docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/app.sqlite backup /app/data/app-backup.sqlite
+docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/app-backup.sqlite check
+```
+
+Choose a new backup file name each time: the backup command refuses to overwrite
+an existing file. If the check reports an older schema, migrate and verify a new
+copy, then switch the checked copy in and keep the previous file:
+
+```sh
+docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/app-backup.sqlite backup /app/data/app-upgraded.sqlite
+docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/app-upgraded.sqlite migrate
+docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/app-upgraded.sqlite check
+docker compose run --rm --no-deps --entrypoint sh bot -c 'mv /app/data/app.sqlite /app/data/app-before-upgrade.sqlite && mv /app/data/app-upgraded.sqlite /app/data/app.sqlite'
+```
+
+For a native installation, stop its bot first so no `-wal` or `-shm` sidecar is
+active, then copy the prepared host database into the volume and make it
+writable for the image user (UID 10001):
+
+```sh
+docker compose run --rm --no-deps --entrypoint sh -v "$PWD/data/app.sqlite:/app-backup.sqlite:ro" bot -c 'install -o 10001 -g 10001 -m 600 /app-backup.sqlite /app/data/app.sqlite'
+```
+
+Keep `/app/data` writable by UID 10001; the bot opens the database with
+`mode=rw`. Check the selected database and start the service only after that
+check passes:
+
+```sh
+docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/app.sqlite check
+docker compose up -d
+docker compose logs -f bot lavalink
+```
+
+The general [SQLite backup and upgrade procedure](docs/storage/README.md#backup-restore-and-upgrades)
+covers the same operations on host paths.
 
 ## Keep it running
 

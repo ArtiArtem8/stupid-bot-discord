@@ -7,6 +7,7 @@ from discord import Interaction
 from stupidbot.discord_ui.exceptions import InteractionAcknowledgementError
 
 _DEFERRED_PRIVATE = "stupidbot.response.deferred_private"
+TRANSPORT_ERRORS = (aiohttp.ClientError, TimeoutError)
 
 
 async def defer_command(interaction: Interaction, *, ephemeral: bool) -> None:
@@ -49,7 +50,7 @@ async def _defer(interaction: Interaction, *, thinking: bool, ephemeral: bool) -
         )
     except discord.InteractionResponded:
         return
-    except (discord.HTTPException, aiohttp.ClientError, TimeoutError) as error:
+    except (discord.HTTPException, *TRANSPORT_ERRORS) as error:
         raise InteractionAcknowledgementError() from error
     if thinking:
         interaction.extras[_DEFERRED_PRIVATE] = ephemeral

@@ -7,7 +7,6 @@ from datetime import timedelta
 from enum import Enum, auto
 from typing import Self, overload
 
-import aiohttp
 import discord
 from discord.ui import Button, View
 from discord.utils import MISSING, format_dt, utcnow  # pyright: ignore[reportAny]
@@ -15,6 +14,7 @@ from discord.utils import MISSING, format_dt, utcnow  # pyright: ignore[reportAn
 from stupidbot.common.text import truncate_text
 from stupidbot.discord_ui.embeds import DEFAULT_LIMITS, SafeEmbed
 from stupidbot.discord_ui.interaction_flow import (
+    TRANSPORT_ERRORS,
     defer_command,
     deferred_response_is_private,
 )
@@ -27,7 +27,6 @@ from stupidbot.i18n.policy import Language
 logger = logging.getLogger(__name__)
 
 type ReportCallback = Callable[[discord.Interaction, str | None], Awaitable[None]]
-_TRANSPORT_ERRORS = (aiohttp.ClientError, TimeoutError)
 _FOLLOWUP_ONLY = "stupidbot.response.followup_only"
 
 
@@ -197,7 +196,7 @@ class FeedbackUI:
                 exc.status,
                 exc.code,
             )
-        except _TRANSPORT_ERRORS as exc:
+        except TRANSPORT_ERRORS as exc:
             logger.warning(
                 "Discord transport unavailable for interaction %s (%s)",
                 interaction.id,
@@ -350,7 +349,7 @@ class FeedbackUI:
         finally:
             try:
                 await interaction.delete_original_response()
-            except (discord.HTTPException, *_TRANSPORT_ERRORS):
+            except (discord.HTTPException, *TRANSPORT_ERRORS):
                 logger.debug("Could not remove response placeholder", exc_info=True)
 
     @staticmethod
