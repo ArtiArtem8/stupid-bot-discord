@@ -14,15 +14,16 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from stupidbot import settings as config
 from stupidbot.app.cog_loader import CogLoader
 from stupidbot.app.health import (
-    ComponentHealth,
     HealthSnapshot,
-    TaskHealth,
+    MusicRuntimeHealth,
     component_health,
+    connected_voice_count,
 )
 from stupidbot.app.messages import AppMessages
 from stupidbot.app.uptime import UptimeManager
 from stupidbot.app.uptime_repository import UptimeRepository
 from stupidbot.common.asyncio import wait_for_completion
+from stupidbot.common.health import ComponentHealth, TaskHealth
 from stupidbot.discord_ui.errors import handle_app_command_error
 from stupidbot.discord_ui.feedback import FeedbackUI
 from stupidbot.features.access.operations import BlockManager
@@ -31,6 +32,7 @@ from stupidbot.features.ask.repository import QuestionRepository
 from stupidbot.features.birthdays.repository import BirthdayRepository
 from stupidbot.features.member_roles.repository import MonitorRepository
 from stupidbot.features.member_roles.restoration import ServerMonitoringManager
+from stupidbot.features.music.contracts import MusicSessionCounts
 from stupidbot.features.music.repository import VolumeRepository
 from stupidbot.features.preferences.repository import PreferencesRepository
 from stupidbot.features.reports.repository import ReportRepository
@@ -121,6 +123,12 @@ class StupidBot(commands.Bot):
         checkpoint = self.uptime_manager.checkpoint_microseconds
         journal = self._voice_journal
         unavailable = ComponentHealth(False)
+        music_cog = self.get_cog("MusicCog")
+        music_counts = (
+            music_cog.session_counts()
+            if isinstance(music_cog, MusicRuntimeHealth)
+            else MusicSessionCounts(sessions=0, playing=0)
+        )
         return HealthSnapshot(
             ready=self.is_ready(),
             latency_ms=self.latency * 1000 if isfinite(self.latency) else None,
@@ -142,6 +150,9 @@ class StupidBot(commands.Bot):
             analytics=self.voice_analytics.status,
             music_ready=components.get("MusicCog", unavailable).ready,
             renderer_ready=components.get("VoiceProfileCog", unavailable).ready,
+            voice_connected=connected_voice_count(self.voice_clients),
+            music_sessions=music_counts.sessions,
+            music_playing=music_counts.playing,
         )
 
     def create_voice_journal(self) -> VoiceJournal:
@@ -238,6 +249,10 @@ class StupidBot(commands.Bot):
         for loop in self._background_loops:
             loop.start()
         self.cog_loader.start_watcher()
+
+    @override
+    async def process_commands(self, message: discord.Message, /) -> None:
+        """Ignore prefix commands; only application commands are registered."""
 
     async def on_ready(self) -> None:
         logger.info("Bot is ready -------------------------")

@@ -243,7 +243,23 @@ class BirthdayDeliveryService:
 
             if not await self.repository.begin_delivery(claim):
                 return
-            message = await channel.send(embed=embed)
+            try:
+                message = await channel.send(embed=embed)
+            except discord.Forbidden as error:
+                # Permission refusal happens before creating the message; retry is safe.
+                # NotFound can mean a nonce-matched message existed and was deleted,
+                # so it stays uncertain instead of reopening the delivery.
+                logger.warning(
+                    "Birthday delivery refused: guild=%s user=%s channel=%s "
+                    "operation=%s HTTP %s",
+                    guild.id,
+                    user.user_id,
+                    channel.id,
+                    claim.operation_id,
+                    error.status,
+                )
+                await self.repository.reject_delivery(claim)
+                return
             await self.repository.finish_delivery(claim, message.id)
             logger.info(
                 "Birthday delivered: guild=%s user=%s operation=%s message=%s",

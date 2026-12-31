@@ -4,14 +4,17 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Required by merge queues: required checks re-run on the speculative merge commit.
+  merge_group:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Cancel superseded pull-request runs; let main and merge-queue runs finish.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   checks:
@@ -33,8 +36,9 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.12.22"
+          version: "0.14.0"
           enable-cache: true
+          cache-python: true
 
       - name: Install Python
         run: uv python install 3.12
@@ -70,7 +74,12 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.12.22"
+          version: "0.14.0"
+          enable-cache: true
+          cache-python: true
+
+      - name: Install Python
+        run: uv python install 3.12
 
       - name: Install native renderer
         run: |
@@ -85,3 +94,46 @@ jobs:
         env:
           VOICE_PROFILE_NATIVE: '1'
         run: uv run --no-sync pytest -q tests/features/voice/profile/rendering/test_native.py
+
+  workflow-security:
+    name: workflow security
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: true
+
+      - name: zizmor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uvx zizmor==1.34.0 .github/workflows/
+
+      - name: actionlint
+        run: uvx --from actionlint-py==1.7.12.25 actionlint
+
+  all-checks-passed:
+    name: all-checks-passed
+    runs-on: ubuntu-latest
+    needs: [checks, profile-native, workflow-security]
+    # Without always(), a failed dependency skips this job, and a skipped
+    # required check counts as success.
+    if: always()
+    timeout-minutes: 5
+
+    steps:
+      - name: Fail if any needed job did not succeed
+        run: |
+          if [[ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" == "true" ]]; then
+            echo "::error::A required job failed, was cancelled, or was skipped."
+            exit 1
+          fi
+          echo "All checks passed."

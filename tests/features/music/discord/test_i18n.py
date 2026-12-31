@@ -188,6 +188,7 @@ class TestMusicPresentationAdmission(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             channel.send.call_args.kwargs["embed"].title, "Could not play the track"
         )
+        self.assertTrue(channel.send.call_args.kwargs["silent"])
         self.repository.get.assert_awaited_once_with(PreferenceScope.GUILD, 1)
 
     async def test_recovery_check_reads_preferences_only_for_its_private_reply(

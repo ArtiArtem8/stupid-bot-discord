@@ -11,7 +11,7 @@ from discord.ext import commands, tasks
 from sqlalchemy.exc import SQLAlchemyError
 
 from stupidbot import settings as config
-from stupidbot.app.health import ComponentHealth, TaskHealth
+from stupidbot.common.health import ComponentHealth, TaskHealth
 from stupidbot.discord_ui.base_cog import BaseCog
 from stupidbot.discord_ui.feedback import FeedbackType, FeedbackUI
 from stupidbot.features.birthdays.dates import parse_birthday

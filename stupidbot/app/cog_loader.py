@@ -6,7 +6,7 @@ from pathlib import Path
 from discord.ext import commands
 
 from stupidbot.app.extensions import EXTENSIONS
-from stupidbot.app.health import ComponentHealth, TaskHealth
+from stupidbot.common.health import ComponentHealth, TaskHealth
 
 logger = logging.getLogger(__name__)
 

@@ -13,8 +13,8 @@ from zoneinfo import ZoneInfo
 import discord
 from discord import app_commands
 
-from stupidbot.app.health import ComponentHealth
 from stupidbot.common.asyncio import run_in_thread
+from stupidbot.common.health import ComponentHealth
 from stupidbot.discord_ui.base_cog import GenericBaseCog
 from stupidbot.discord_ui.feedback import FeedbackType, FeedbackUI
 from stupidbot.discord_ui.interaction_flow import defer_command

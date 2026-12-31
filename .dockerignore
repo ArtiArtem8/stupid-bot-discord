@@ -1,0 +1,32 @@
+# .dockerignore
+
+.git/
+.venv/
+venv/
+__pycache__/
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyright/
+.coverage*
+.env
+.env.*
+*.log
+*.log.*
+data/
+backups/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+.idea/
+.vscode/
+docker/lavalink/
+
+## Development-only files not copied into the runtime image
+
+.github/
+tests/
+docs/
+tools/

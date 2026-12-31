@@ -1,0 +1,95 @@
+# Local runtime template. Credentials are provided by Docker Compose.
+server:
+  port: 2333
+  address: 0.0.0.0
+lavalink:
+  server:
+    password: "${LAVALINK_PASSWORD}"
+    sources:
+      youtube: false
+      bandcamp: true
+      yandexmusic: false
+      soundcloud: true
+      twitch: true
+      vimeo: true
+      nico: true
+      http: true
+      local: false
+    filters:
+      volume: true
+      equalizer: true
+      karaoke: true
+      timescale: true
+      tremolo: true
+      vibrato: true
+      distortion: true
+      rotation: true
+      channelMix: true
+      lowPass: true
+    nonAllocatingFrameBuffer: false
+    bufferDurationMs: 800
+    frameBufferDurationMs: 5000
+    opusEncodingQuality: 10
+    resamplingQuality: HIGH
+    trackStuckThresholdMs: 10000
+    useSeekGhosting: true
+    youtubePlaylistLoadLimit: 6
+    playerUpdateInterval: 1
+    youtubeSearchEnabled: true
+    soundcloudSearchEnabled: true
+    gc-warnings: true
+    timeouts:
+      connectTimeoutMs: 10000
+      connectionRequestTimeoutMs: 10000
+      socketTimeoutMs: 15000
+plugins:
+  youtube:
+    enabled: true
+    allowSearch: true
+    allowDirectVideoIds: true
+    allowDirectPlaylistIds: true
+    oauth:
+      enabled: ${YOUTUBE_OAUTH_ENABLED:false}
+      tv:
+        refreshToken: "${YOUTUBE_REFRESH_TOKEN}"
+      vr:
+        refreshToken: "${YOUTUBE_VR_REFRESH_TOKEN}"
+    clients:
+      - MUSIC
+      - ANDROID_VR
+      - TV
+      - MWEB
+      - WEB
+      - WEBEMBEDDED
+  lavasrc:
+    sources:
+      spotify: false
+      applemusic: false
+      deezer: false
+      yandexmusic: ${YANDEX_MUSIC_ENABLED:false}
+      flowerytts: false
+      youtube: false
+      vkmusic: ${VK_MUSIC_ENABLED:false}
+      tidal: false
+      qobuz : false
+    lyrics-sources:
+      spotify: false
+      deezer: false
+      youtube: false
+      yandexmusic: false
+      vkmusic: false
+    yandexmusic:
+      accessToken: "${YANDEX_ACCESS_TOKEN}"
+      playlistLoadLimit: 6
+      albumLoadLimit: 1
+      artistLoadLimit: 1
+    vkmusic:
+      userToken: "${VK_USER_TOKEN}"
+      playlistLoadLimit: 1
+      artistLoadLimit: 1
+      recommendationsLoadLimit: 10
+logging:
+  level:
+    root: INFO
+    dev.lavalink.youtube: INFO
+    dev.lavalink.youtube.oauth.YoutubeOauth2Handler: INFO

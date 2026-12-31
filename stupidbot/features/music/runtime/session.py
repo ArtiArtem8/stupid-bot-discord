@@ -134,6 +134,27 @@ class MusicSession:
     def active(self) -> bool:
         return not self.ended and not self.recovery_expired
 
+    @property
+    def playing(self) -> bool:
+        """Whether a started run is live on an unpaused, connected player.
+
+        ``run.paused`` snapshots pause for recovery; live pause state comes
+        from the player.
+        """
+        run = self.current
+        player = self.player
+        return (
+            not self.ended
+            and self.recovery_deadline is None
+            and run is not None
+            and run.started_at is not None
+            and player is not None
+            and player.current_attempt is not None
+            and player.connected
+            and not player.paused
+            and player.stuck_attempt is None
+        )
+
     def bind(self, player: MusicPlayer) -> None:
         self.player = player
         node = player.assigned_node

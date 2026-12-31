@@ -1,48 +1,18 @@
 """Read process-owned runtime state without network, storage or rendering work."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol, runtime_checkable
 
+import discord
 from discord.ext import commands
 
+from stupidbot.common.health import ComponentHealth, HealthProvider, TaskHealth
+from stupidbot.features.music.contracts import MusicSessionCounts
 from stupidbot.features.voice.journal import JournalCounts
 from stupidbot.features.voice.runtime import AnalyticsStatus
 from stupidbot.storage.database import DatabaseHealth
-
-
-@dataclass(frozen=True, slots=True)
-class TaskHealth:
-    """One expected loop's current state, without restarting failed work."""
-
-    name: str
-    running: bool
-    failed: bool = False
-
-    def summary(self) -> str:
-        state = "failed" if self.failed else "stopped"
-        if self.running:
-            state = "running"
-        return f"{self.name}:{state}"
-
-
-@dataclass(frozen=True, slots=True)
-class ComponentHealth:
-    """Expose feature readiness and expected loops without exposing mutable owners."""
-
-    ready: bool
-    tasks: tuple[TaskHealth, ...] = ()
-
-
-@runtime_checkable
-class HealthProvider(Protocol):
-    """Let diagnostics sample loaded cogs without importing their entry modules."""
-
-    @property
-    def runtime_health(self) -> ComponentHealth:
-        """Read local state only; do not initiate I/O or recovery."""
-        ...
 
 
 def component_health(cogs: Mapping[str, commands.Cog]) -> dict[str, ComponentHealth]:
@@ -52,6 +22,39 @@ def component_health(cogs: Mapping[str, commands.Cog]) -> dict[str, ComponentHea
         for name, cog in cogs.items()
         if isinstance(cog, HealthProvider)
     }
+
+
+@runtime_checkable
+class _ConnectionState(Protocol):
+    """Voice protocol that reports whether its connection is established."""
+
+    def is_connected(self) -> bool: ...
+
+
+def connected_voice_count(clients: Iterable[discord.VoiceProtocol]) -> int:
+    """Count voice protocols that report an established connection.
+
+    Mafic's player subclasses ``discord.VoiceProtocol`` and is not a
+    ``discord.VoiceClient``; both implementations expose ``is_connected()``.
+    """
+    return sum(
+        client.is_connected()
+        for client in clients
+        if isinstance(client, _ConnectionState)
+    )
+
+
+@runtime_checkable
+class MusicRuntimeHealth(Protocol):
+    """Read-only music session counts for runtime diagnostics.
+
+    A concrete MusicCog import would create a static cycle: the music module
+    imports StupidBot for typing. Keep this capability separate from the cog.
+    """
+
+    def session_counts(self) -> MusicSessionCounts:
+        """Return registered session and live playback counts."""
+        ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +75,9 @@ class HealthSnapshot:
     analytics: AnalyticsStatus
     music_ready: bool
     renderer_ready: bool
+    voice_connected: int
+    music_sessions: int
+    music_playing: int
 
     @property
     def degraded(self) -> bool:
@@ -119,6 +125,8 @@ class HealthSnapshot:
             self._voice_line(),
             f"analytics={self.analytics} "
             f"lavalink_ready={self.music_ready} renderer_ready={self.renderer_ready}",
+            f"voice_connected={self.voice_connected} "
+            f"music_sessions={self.music_sessions} music_playing={self.music_playing}",
         )
 
     def _voice_line(self) -> str:

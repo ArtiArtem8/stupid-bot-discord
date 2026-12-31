@@ -7,9 +7,16 @@ import discord
 
 from stupidbot.discord_ui.errors import handle_app_command_error
 from stupidbot.discord_ui.exceptions import BlockedUserError
-from stupidbot.features.access.operations import BlockManager
 
 logger = logging.getLogger(__name__)
+
+
+class BlockedUsers(Protocol):
+    """Capability needed to test a guild member's current blocking state."""
+
+    async def is_user_blocked(self, guild_id: int, user_id: int) -> bool:
+        """Return whether the member is currently blocked in the guild."""
+        ...
 
 
 @runtime_checkable
@@ -17,7 +24,7 @@ class AccessClient(Protocol):
     """Client capability needed by command and component authorization."""
 
     @property
-    def block_manager(self) -> BlockManager: ...
+    def block_manager(self) -> BlockedUsers: ...
 
 
 async def check_command_access(interaction: discord.Interaction) -> bool:

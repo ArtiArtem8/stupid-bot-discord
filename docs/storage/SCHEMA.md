@@ -6,7 +6,7 @@ NULL is unknown, not false/zero; absence of an optional feature row is meaningfu
 Historical labels and constrained scope copies are deliberate denormalization.
 
 | Table | Candidate keys | Kind | Lifecycle / additional dependency |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `users` | `user_id` | Identity | Retained; directly observed username is freshness-checked, unknown metadata NULL |
 | `guilds` | `guild_id` | Identity | Retained known guild context; observed name has timestamp |
 | `guild_members` | `guild_id, user_id` | Identity/context | Retained after leave; not proof of current membership |

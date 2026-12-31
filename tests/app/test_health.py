@@ -4,15 +4,19 @@ import asyncio
 import logging
 import unittest
 from dataclasses import replace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
 import discord
 
 from stupidbot import settings as config
 from stupidbot.app.bot import StupidBot
 from stupidbot.app.cog_loader import CogLoader
-from stupidbot.app.health import HealthSnapshot, TaskHealth
+from stupidbot.app.health import HealthSnapshot
 from stupidbot.app.owner_cog import OwnerCog
+from stupidbot.common.health import TaskHealth
+from stupidbot.features.music.contracts import MusicSessionCounts
+from stupidbot.features.music.discord.music_cog import MusicCog
+from stupidbot.features.music.playback.player import MusicPlayer
 from stupidbot.features.preferences.models import Preferences, PreferenceScope
 from stupidbot.features.preferences.repository import PreferencesRepository
 from stupidbot.features.voice.journal import JournalCounts
@@ -37,6 +41,9 @@ def healthy_snapshot() -> HealthSnapshot:
         analytics="ready",
         music_ready=True,
         renderer_ready=True,
+        voice_connected=0,
+        music_sessions=0,
+        music_playing=0,
     )
 
 
@@ -89,6 +96,10 @@ class TestHealthCommand(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(call.kwargs["ephemeral"])
         embed = call.kwargs["embed"]
         self.assertIn("busy_total=0", embed.fields[0].value)
+        self.assertIn(
+            "voice_connected=0 music_sessions=0 music_playing=0",
+            embed.fields[0].value,
+        )
         self.assertLessEqual(len(embed.fields[0].value), 1024)
 
     async def test_slow_preferences_do_not_block_diagnostics(self) -> None:
@@ -219,6 +230,58 @@ class TestHealthSnapshot(unittest.IsolatedAsyncioTestCase):
             snapshot = bot.health_snapshot()
         self.assertFalse(snapshot.voice_enabled)
         self.assertIsNone(snapshot.voice_counts)
+
+    async def test_snapshot_reports_voice_and_music_activity(self) -> None:
+        path, _ = await temporary_database(self)
+        bot = StupidBot(database_path=path, cog_loader=MagicMock(spec=CogLoader))
+        self.addAsyncCleanup(bot.close)
+
+        music_cog = MagicMock(spec=MusicCog)
+        music_cog.session_counts.return_value = MusicSessionCounts(
+            sessions=2, playing=1
+        )
+        connected_player = MagicMock(spec=MusicPlayer)
+        connected_player.is_connected.return_value = True
+        connecting_client = MagicMock(spec=discord.VoiceClient)
+        connecting_client.is_connected.return_value = False
+
+        with (
+            patch.object(bot, "get_cog", return_value=music_cog),
+            patch.object(
+                StupidBot,
+                "voice_clients",
+                new_callable=PropertyMock,
+                return_value=[connected_player, connecting_client],
+            ),
+        ):
+            snapshot = bot.health_snapshot()
+        self.assertEqual(
+            (
+                snapshot.voice_connected,
+                snapshot.music_sessions,
+                snapshot.music_playing,
+            ),
+            (1, 2, 1),
+        )
+        self.assertIn(
+            "voice_connected=1 music_sessions=2 music_playing=1",
+            snapshot.lines(),
+        )
+
+    def test_active_idle_music_session_is_not_degraded(self) -> None:
+        idle = replace(
+            healthy_snapshot(),
+            voice_connected=1,
+            music_sessions=1,
+            music_playing=0,
+        )
+        self.assertFalse(idle.degraded)
+        self.assertIn(
+            "voice_connected=1 music_sessions=1 music_playing=0",
+            idle.lines(),
+        )
+        playing = replace(idle, music_playing=1)
+        self.assertFalse(playing.degraded)
 
     async def test_journal_replacement_resets_only_voice_failure_baselines(
         self,

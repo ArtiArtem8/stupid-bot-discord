@@ -283,7 +283,7 @@ class AdminCog(BaseCog):
         )
         view = BasePaginator(pages, interaction.user.id)
         await view.prepare()
-        await view.send(interaction, ephemeral=ephemeral)
+        await view.send(interaction, ephemeral=ephemeral, silent=True)
 
 
 async def setup(bot: "StupidBot") -> None:

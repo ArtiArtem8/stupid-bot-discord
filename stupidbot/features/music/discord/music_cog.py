@@ -9,12 +9,15 @@ from discord import Interaction, Member, app_commands
 from discord.ext import commands, tasks
 
 from stupidbot import settings as config
-from stupidbot.app.health import ComponentHealth, TaskHealth
+from stupidbot.common.health import ComponentHealth, TaskHealth
 from stupidbot.discord_ui.base_cog import BaseCog
 from stupidbot.discord_ui.exceptions import CommandFeedbackError
 from stupidbot.discord_ui.feedback import FeedbackUI
 from stupidbot.features.music.composition import create_music_components
-from stupidbot.features.music.contracts import TrackExceptionPayload
+from stupidbot.features.music.contracts import (
+    MusicSessionCounts,
+    TrackExceptionPayload,
+)
 from stupidbot.features.music.discord.access import (
     MusicAction,
     require_music_access,
@@ -181,6 +184,14 @@ class MusicCog(BaseCog):
             ),
         )
 
+    def session_counts(self) -> MusicSessionCounts:
+        """Summarize registered sessions and live playback for diagnostics."""
+        sessions = tuple(self.components.state.sessions.values())
+        return MusicSessionCounts(
+            sessions=len(sessions),
+            playing=sum(session.playing for session in sessions),
+        )
+
     @override
     async def cog_load(self) -> None:
         if self.bot.is_ready():
@@ -237,7 +248,7 @@ class MusicCog(BaseCog):
         embed = build_track_exception_embed(payload, language=context.language)
 
         try:
-            await channel.send(embed=embed, delete_after=60)
+            await channel.send(embed=embed, delete_after=60, silent=True)
         except Exception:
             logger.exception("Failed to send track exception message to %s", channel_id)
 
@@ -619,7 +630,7 @@ class MusicCog(BaseCog):
         adapter = QueuePaginationAdapter(data, context=context)
         view = QueuePaginator(adapter, fetch, interaction.user.id)
         await view.prepare()
-        await view.send(interaction, ephemeral=ephemeral)
+        await view.send(interaction, ephemeral=ephemeral, silent=True)
 
     @app_commands.command(
         name="volume",
