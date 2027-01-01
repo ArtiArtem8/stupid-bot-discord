@@ -1,13 +1,52 @@
 """Interaction acknowledgement helpers."""
 
+import logging
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+
 import aiohttp
 import discord
 from discord import Interaction
 
 from stupidbot.discord_ui.exceptions import InteractionAcknowledgementError
 
+logger = logging.getLogger(__name__)
+
+_FOLLOWUP_ONLY = "stupidbot.response.followup_only"
 _DEFERRED_PRIVATE = "stupidbot.response.deferred_private"
 TRANSPORT_ERRORS = (aiohttp.ClientError, TimeoutError)
+
+
+def has_deferred_original(interaction: Interaction) -> bool:
+    """Whether the command can still edit its deferred original."""
+    return (
+        interaction.response.type
+        is discord.InteractionResponseType.deferred_channel_message
+        and interaction.extras.get(_FOLLOWUP_ONLY) is not True
+    )
+
+
+@asynccontextmanager
+async def deferred_placeholder(
+    interaction: Interaction, content: str
+) -> AsyncGenerator[None]:
+    """Complete a public defer before sending a private or silent follow-up.
+
+    Discord treats the first follow-up to a loading response as an edit and
+    ignores its visibility flags. Later feedback must use a new message even
+    when sending the intended follow-up fails.
+    """
+    await interaction.edit_original_response(
+        content=content, embed=None, attachments=[], view=None
+    )
+    interaction.extras[_FOLLOWUP_ONLY] = True
+    try:
+        yield
+    finally:
+        try:
+            await interaction.delete_original_response()
+        except (discord.HTTPException, *TRANSPORT_ERRORS):
+            logger.debug("Could not remove response placeholder", exc_info=True)
 
 
 async def defer_command(interaction: Interaction, *, ephemeral: bool) -> None:

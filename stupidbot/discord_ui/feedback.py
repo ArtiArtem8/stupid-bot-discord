@@ -16,7 +16,9 @@ from stupidbot.discord_ui.embeds import DEFAULT_LIMITS, SafeEmbed
 from stupidbot.discord_ui.interaction_flow import (
     TRANSPORT_ERRORS,
     defer_command,
+    deferred_placeholder,
     deferred_response_is_private,
+    has_deferred_original,
 )
 from stupidbot.discord_ui.messages import FeedbackMessages
 from stupidbot.discord_ui.theme import ERROR_THUMBNAIL, Color
@@ -27,7 +29,6 @@ from stupidbot.i18n.policy import Language
 logger = logging.getLogger(__name__)
 
 type ReportCallback = Callable[[discord.Interaction, str | None], Awaitable[None]]
-_FOLLOWUP_ONLY = "stupidbot.response.followup_only"
 
 
 class ViewDirective(Enum):
@@ -312,11 +313,7 @@ class FeedbackUI:
     async def _send_after_response_done(
         interaction: discord.Interaction, payload: FeedbackPayload
     ) -> None:
-        if (
-            interaction.response.type
-            is discord.InteractionResponseType.deferred_channel_message
-            and interaction.extras.get(_FOLLOWUP_ONLY) is not True
-        ):
+        if has_deferred_original(interaction):
             if payload.ephemeral and not await deferred_response_is_private(
                 interaction
             ):
@@ -334,23 +331,12 @@ class FeedbackUI:
     async def _send_private_after_public_defer(
         interaction: discord.Interaction, payload: FeedbackPayload
     ) -> discord.WebhookMessage:
-        # Discord treats the first followup after a loading defer as an edit of the
-        # original and ignores its ephemeral flag. Complete it without private data.
         context = await error_context(interaction, private=False)
         text = catalog("discord_ui", context.language).pgettext(
             "private_response", "Your response is shown privately."
         )
-        await interaction.edit_original_response(
-            content=text, embed=None, attachments=[], view=None
-        )
-        interaction.extras[_FOLLOWUP_ONLY] = True
-        try:
+        async with deferred_placeholder(interaction, text):
             return await FeedbackUI._send_followup(interaction, payload)
-        finally:
-            try:
-                await interaction.delete_original_response()
-            except (discord.HTTPException, *TRANSPORT_ERRORS):
-                logger.debug("Could not remove response placeholder", exc_info=True)
 
     @staticmethod
     async def _edit_original_response(
