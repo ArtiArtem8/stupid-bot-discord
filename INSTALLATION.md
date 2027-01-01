@@ -1,65 +1,44 @@
-# Running your own StupidBot
+# Install StupidBot
 
-## Choose how to run the bot
+You need Git and a Discord account that can install apps on your server.
 
-Both options need Git and a Discord account that can install apps on a server.
-Choose one row. Run commands from the repository root after cloning.
-
-| Method | Install on the host | Music and profile cards |
+| Run with | Install on your computer | Music and profile cards |
 | --- | --- | --- |
-| [Docker Compose](#docker-compose) | Docker with Compose and Linux containers. Check `docker compose version`. | Includes Lavalink, its plugins, Inkscape and fonts. |
-| [Python with uv](#python-with-uv) | [uv](https://docs.astral.sh/uv/getting-started/installation/) on Windows or Linux. Check `uv --version`. | Install Lavalink and Inkscape separately if needed. |
+| [Docker Compose](#docker-compose) | Docker with Compose and Linux containers | Lavalink and Inkscape included |
+| [Python with uv](#python-with-uv) | [uv](https://docs.astral.sh/uv/getting-started/installation/) on Windows or Linux | Install Lavalink and Inkscape separately |
 
-**First installation:** [Create the Discord app](#create-the-discord-app),
-[get the code](#get-the-code) and [configure it](#configure-your-instance)
-before starting your chosen method.
-
-**Already have data?** Skip new database creation. Follow the instructions for
-[updating Compose](#updating-an-existing-compose-installation),
-[moving from Python to Compose](#importing-a-native-database) or
-[updating a Python installation](docs/storage/README.md#update-an-existing-installation).
-For development, see [CONTRIBUTING.md](CONTRIBUTING.md).
+**Keeping an existing database?** [Update Compose](#updating-an-existing-compose-installation)
+· [Move to Docker](#importing-a-native-database)
+· [Update a Python installation](docs/storage/README.md#update-an-existing-installation)
 
 ## Create the Discord app
 
-1. Open the [Discord Developer Portal](https://discord.com/developers/applications)
-   and create an application.
-2. On its **Bot** page, obtain a bot token. You will put it in `.env` below;
-   keep it out of Git, screenshots and support messages.
-3. Enable these **Privileged Gateway Intents** on the same page:
+1. Create an application in the [Discord Developer Portal](https://discord.com/developers/applications).
+2. On the **Bot** page, copy the token. Keep it private.
+3. Enable all three [privileged intents](https://docs.discord.com/developers/events/gateway#privileged-intents)
+   requested by the bot — **Presence**, **Server Members** and **Message Content**.
+4. Under **Installation**, use **Guild Install** with the `bot` and
+   `applications.commands` scopes. Give the bot **View Channels**, **Send Messages**
+   and **Embed Links**. Open the install link and select your server.
 
-   | Intent | Use in this bot |
-   | --- | --- |
-   | Server Members | Member caches, role monitoring and birthday membership. |
-   | Message Content | Greeting reactions, prefix-command guidance and optional message-content logging. |
-   | Presence | Requested by the current client configuration. |
+<details>
+<summary>Additional permissions by feature</summary>
 
-   The running client requests all three. Disabling one in the portal while the
-   client still requests it can prevent connection.
-   [Discord explains the intent requirements here](https://docs.discord.com/developers/events/gateway#privileged-intents).
-4. Install the app into your server with the `bot` and `applications.commands`
-   scopes. Use **Guild Install**, or the OAuth2 URL generator if you are creating
-   the invite URL manually.
-
-Give the bot permissions in the channels where it will run:
-
-| Use | Bot permissions |
+| Feature | Bot permissions |
 | --- | --- |
-| Replies and public messages | View Channels, Send Messages, Embed Links. |
-| Replies inside threads | Send Messages in Threads. |
-| Profile cards and plots | Attach Files. |
-| Greeting reactions and existing-message operations | Add Reactions, Read Message History. |
-| Music | View Channel, Connect and Speak in the voice channel. |
-| Birthday roles and role restoration | Manage Roles, with the bot's role above the roles it manages. |
+| Replies in threads | Send Messages in Threads |
+| Profile cards and plots | Attach Files |
+| Deleting a message by ID | Read Message History, plus Manage Messages for other users’ messages |
+| Music | View Channel, Connect and Speak in the voice channel |
+| Birthday roles and role restoration | Manage Roles, with the bot's role above the roles it manages |
 
-Channel overrides still apply. Members also need permission to use application
-commands. Bot permissions are separate from access to administrative commands:
-for example, `/settings-server` requires Manage Server from the person using it.
-There is no need to grant the bot Administrator just to run these features.
+Check channel overrides if a command works in only some channels. Members need
+permission to use application commands. For `/settings-server`, the member also
+needs Manage Server. The bot does not need Administrator.
+
+</details>
 
 ## Get the code
-
-Open a terminal in the directory where you want the project.
 
 ```sh
 git clone https://github.com/ArtiArtem8/stupid-bot-discord.git
@@ -68,59 +47,57 @@ cd stupid-bot-discord
 
 ## Configure your instance
 
-If you already have `.env`, edit that file and skip the copy. For a fresh
-clone use the command for your shell.
+Stay in `stupid-bot-discord`. If you already have `.env`, skip the copy.
+Otherwise, use the command for your shell.
 
-PowerShell:
+**PowerShell**
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-POSIX shell:
+**Bash or zsh**
 
 ```sh
 (umask 077; set -C; cat .env.example > .env)
 ```
 
-Open `.env` in a text editor. Fill in `DISCORD_BOT_TOKEN` and choose
-`VOICE_PROFILE_TIMEZONE`, such as `Europe/Moscow` or `Europe/Berlin`. This is the
-fallback calendar timezone for profiles and birthday congratulations when neither
-the member nor the server has chosen one.
+Edit `.env` and save it before starting the bot.
 
-`DISCORD_BOT_OWNER_ID` is optional. Set it to your Discord user ID if you want to
-choose the account allowed to use owner commands, including `/health`; otherwise
-the bot uses Discord's application ownership.
+| Setting | Value |
+| --- | --- |
+| `DISCORD_BOT_TOKEN` | Token from the **Bot** page |
+| `LAVALINK_PASSWORD` | For Compose, replace the example with a long random password. Both services read it. |
+| `VOICE_PROFILE_TIMEZONE` | Fallback timezone for profiles and birthdays, e.g. `Europe/Moscow` |
 
-Leave `MESSAGE_LOG_ENABLED=false` for ordinary use. Enabling it records incoming
-message content, edits, `/ask` questions and answers, and Wolfram queries in the
-bot logs. Wolfram queries include message text submitted through its context menu.
-Command activity, user IDs, warnings and errors are logged either way. This
-setting does not change the question-and-answer history saved in SQLite.
+Voice history is on by default. Set `VOICE_PROBE_ENABLED=false` to opt out.
+Message content logging is off by default.
 
-Voice observations are collected by default. Set `VOICE_PROBE_ENABLED=false`
-to disable collection. For `/solve` and `/plot`, set a [WolframAlpha App ID](#wolframalpha).
+<details>
+<summary>Owner commands, logging and optional services</summary>
 
-The remaining settings are described beside their values in
-[.env.example](.env.example). Process environment variables take
-precedence over `.env`; restart the bot after changing configuration.
+- Set `DISCORD_BOT_OWNER_ID` to choose who can run owner commands such as
+  `/health`. Otherwise the bot uses the Discord application owner.
+- `MESSAGE_LOG_ENABLED=true` logs incoming messages, edits, `/ask` questions
+  and answers, and Wolfram queries including context-menu text. Command activity,
+  user IDs, warnings and errors are logged either way. This setting does not
+  affect the question history in SQLite.
+- For `/solve` and `/plot`, set a [WolframAlpha App ID](#wolframalpha).
+- In Compose, enable Yandex Music or VK Music only after setting the corresponding
+  token. See `YANDEX_MUSIC_ENABLED` and `VK_MUSIC_ENABLED` in [.env.example](.env.example).
 
-Continue with **one** method below — [Docker Compose](#docker-compose)
-or [Python with uv](#python-with-uv).
+Environment variables override `.env`. Apply edits with `docker compose up -d`
+or restart the Python process.
+
+</details>
+
+Choose **[Docker Compose](#docker-compose)** or **[Python with uv](#python-with-uv)**.
+Run one command at a time and stop if it fails.
 
 ## Docker Compose
 
-Start here after [configuring the bot](#configure-your-instance). If you have
-a database, go to [Compose maintenance](#compose-maintenance).
-
-Replace `LAVALINK_PASSWORD` with a long random value.
-Compose passes one password to both services. The Lavalink provider variables
-at the end of `.env.example` are optional; Yandex Music and VK Music stay
-disabled unless `YANDEX_MUSIC_ENABLED=true` / `VK_MUSIC_ENABLED=true` is set
-together with the matching token.
-
-Run each line separately in PowerShell or a POSIX shell.
-Stop at the first error. Only run `migrate` here for a new installation:
+For a new installation, [configure `.env`](#configure-your-instance) and check
+`docker compose version`. For an existing database, use [Compose maintenance](#compose-maintenance).
 
 ```sh
 docker compose build
@@ -130,23 +107,17 @@ docker compose up -d
 docker compose logs -f bot lavalink
 ```
 
-Check [the startup messages](#verify-the-bot). **Ctrl+C** stops following
-the logs. The bot keeps running in the background. Use `docker compose stop`
-to stop both services and `docker compose up -d` to start them again or
-apply changes to `.env`.
+[Verify the bot](#verify-the-bot). **Ctrl+C** closes the log viewer.
+Use `docker compose stop` to stop the services and `docker compose up -d` to restart them.
 
-The bot keeps the SQLite database in the `bot_data` volume mounted at
-`/app/data`; logs and the renderer cache live in the `bot_runtime` volume at
-`/var/lib/stupidbot`. `docker compose down` preserves both volumes, and
-`docker compose down -v` deletes them. Migrations remain explicit: startup only
-validates the selected database.
+> [!WARNING]
+> `docker compose down -v` deletes the database, logs and renderer cache.
+> Use `docker compose down` to keep the volumes.
 
 ## Python with uv
 
-For a fresh installation, run each command separately in PowerShell or a POSIX
-shell. Stop at the first error. uv creates `.venv` from `uv.lock` and activates
-it for each command. For existing data, use the
-[storage guide](docs/storage/README.md#backup-restore-and-upgrades).
+For a new installation, [configure `.env`](#configure-your-instance) and check
+`uv --version`. Already have a database? Follow the [upgrade guide](docs/storage/README.md#update-an-existing-installation).
 
 ```sh
 uv python install 3.12
@@ -157,12 +128,11 @@ uv run --locked --no-dev python -m stupidbot.storage --database data/app.sqlite 
 uv run --locked --no-dev main.py
 ```
 
-On later starts, run only `uv run --locked --no-dev main.py`.
-[Verify the bot](#verify-the-bot) before testing optional features.
+[Verify the bot](#verify-the-bot). To stop it, press **Ctrl+C** once and wait for
+`Bot stopped.` On later starts, run only `uv run --locked --no-dev main.py`.
 
-Press **Ctrl+C** once to stop and wait for `Bot stopped.` before closing the
-terminal. Shutdown drains accepted voice writes and saves uptime before closing
-SQLite. Linux services can request the same shutdown with SIGTERM.
+<details>
+<summary>Use a different SQLite file or an interactive launcher</summary>
 
 To use a different prepared database, pass its path:
 
@@ -177,17 +147,15 @@ The included `.\runstupidbot.bat` and `./runstupidbot.sh` are interactive
 launchers with a restart prompt. Use the Python entry point directly for a
 background service.
 
+</details>
+
 ## Verify the bot
 
-The maintenance commands return successfully without starting Discord. Startup
-then reports `SQLite schema validated; storage is COMPLETE`,
-`Application commands synced` and `Bot is ready`. In Discord, try `/ask` or
-`/customize-me`. The owner can run `/health` for a private view of the database,
-voice journal, background tasks and optional services.
+Look for `Application commands synced` and `Bot is ready` in the logs.
+Try `/customize-me` in Discord. The owner can run `/health` to check SQLite,
+voice collection and background tasks. Lavalink connects in the background.
 
-Music may still be unavailable when the bot becomes ready; its connection runs
-in the background. `/health` describes current process state rather than
-performing an external connectivity test.
+[Music](#music) · [Voice profiles](#voice-profiles) · [Linux service](#run-the-python-installation-with-systemd) · [Troubleshooting](#when-something-does-not-work)
 
 ## Optional setup
 
@@ -212,6 +180,9 @@ until the IDs in `emojis.py` belong to your application.
 Compose users can skip the server installation and [test playback](#test-playback).
 The bundled service is reachable at `lavalink:2333` inside Compose only.
 
+<details>
+<summary>Set up Lavalink for a Python installation</summary>
+
 For a native installation, install Lavalink v4 using its
 [getting started instructions](https://lavalink.dev/getting-started/). Follow the
 Java requirement for the version you install. Lavalink runs separately from the
@@ -227,6 +198,8 @@ on both sides. Enable TLS only when your Lavalink endpoint serves HTTPS/WSS.
 Install and configure the source plugins your chosen Lavalink version needs.
 A successful node connection alone does not establish that YouTube, SoundCloud
 or another source can load tracks.
+
+</details>
 
 #### Test playback
 
@@ -246,6 +219,9 @@ For a repeatable node/API check, the project also has an
 Compose includes the renderer. Try `/voice-profile` after joining and leaving a
 voice channel.
 
+<details>
+<summary>Set up Inkscape for a Python installation</summary>
+
 For a native installation, install [Inkscape](https://inkscape.org/release/) and check `inkscape --version`
 using the account that runs the bot. Keep the bundled fonts in
 `stupidbot/assets/fonts/`; no separate FFmpeg installation is needed.
@@ -257,6 +233,9 @@ channel, then try `/voice-profile`.
 
 For font locations, service-account cache permissions and the native rendering
 check, see [renderer setup](docs/voice/profile-card.md#setup).
+
+</details>
+
 Voice history is kept indefinitely in SQLite; disabling the collector stops new
 observations without deleting existing history.
 
@@ -271,7 +250,9 @@ An empty App ID leaves those commands unavailable.
 Use a POSIX shell for these commands. On Windows, use a Linux shell with
 access to the Docker engine for the file transfers below.
 Skip fresh initialization when importing an existing database.
-Compose reads only `/app/data/app.sqlite` in the `bot_data` volume.
+Compose reads `/app/data/app.sqlite` from the `bot_data` volume.
+Logs and the renderer cache live in `bot_runtime` at `/var/lib/stupidbot`.
+Startup checks the schema. Run migrations explicitly.
 
 ### Updating an existing Compose installation
 
@@ -353,6 +334,9 @@ covers the same operations on host paths.
 
 ### Bundled images
 
+<details>
+<summary>Lavalink checksums and image contents</summary>
+
 The repository ships a two-service Compose setup: the bot and Lavalink v4.
 The Lavalink image installs the bundled `docker/lavalink/Lavalink.jar` and the
 plugin JARs from `docker/lavalink/plugins/`. Those plugin files contain local
@@ -367,12 +351,16 @@ environment, Inkscape and fallback system fonts. The services share a Compose
 network; the bot reaches Lavalink at `lavalink:2333`, and no Lavalink port is
 published on the host.
 
+</details>
+
 ## Run the Python installation with systemd
 
-For a small local installation, leaving the terminal open is enough. On a Linux
-host with systemd, first get the bot working interactively under the account
-that will run it. The example below assumes that account is `stupidbot` and the
-clone is `/home/stupidbot/stupid-bot-discord`. Adjust both paths and `User`.
+<details>
+<summary>Install and manage stupidbot.service</summary>
+
+First run the bot as the service account and verify that it starts.
+The example uses `stupidbot` and `/home/stupidbot/stupid-bot-discord`.
+Adjust `User` and both paths for your host.
 
 Save this as `/etc/systemd/system/stupidbot.service`:
 
@@ -415,6 +403,8 @@ Stop with `sudo systemctl stop stupidbot`. Wait for it to exit before maintenanc
 or starting another instance. For an update, stop the service, follow the
 [backup and upgrade procedure](docs/storage/README.md#backup-restore-and-upgrades),
 then start it again.
+
+</details>
 
 ## When something does not work
 

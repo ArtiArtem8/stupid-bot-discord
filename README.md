@@ -213,17 +213,12 @@ can appear at most twice, at least 14 days apart. Choose **Later** or
 
 ## Run locally
 
-Follow the [installation guide](INSTALLATION.md) to create the Discord app
-and configure `.env`. Choose one way to run the bot:
+[Install StupidBot](INSTALLATION.md) with Docker Compose or Python 3.12 and uv.
+Docker includes Lavalink for music and Inkscape for profile cards.
 
-- [Docker Compose](INSTALLATION.md#docker-compose) includes Lavalink and Inkscape.
-- [Python with uv](INSTALLATION.md#python-with-uv) runs on Windows or Linux.
-  Install Lavalink for music and Inkscape for profile images separately.
-
-Both methods require Git and a Discord bot token. Message content logging
-is off by default (`MESSAGE_LOG_ENABLED=false`).
-
-For database maintenance, see [backups and upgrades](docs/storage/README.md#backup-restore-and-upgrades).
+[Update Compose](INSTALLATION.md#updating-an-existing-compose-installation) ·
+[Move to Docker](INSTALLATION.md#importing-a-native-database) ·
+[Back up SQLite](docs/storage/README.md#backup-restore-and-upgrades)
 
 ## Contributing
 
