@@ -1,32 +1,24 @@
 # Running your own StupidBot
 
-This guide starts with a fresh clone and ends with a bot in your Discord server.
-The commands work from the repository root. Use PowerShell on Windows or a shell
-on Linux; where they differ, both versions are shown.
+## Choose how to run the bot
 
-For code changes, use [CONTRIBUTING.md](CONTRIBUTING.md). Database backups,
-restores and upgrades are covered in the
-[storage guide](docs/storage/README.md#backup-restore-and-upgrades).
+Both options need Git and a Discord account that can install apps on a server.
+Choose one row. Run commands from the repository root after cloning.
 
-## What to install
+| Method | Install on the host | Music and profile cards |
+| --- | --- | --- |
+| [Docker Compose](#docker-compose) | Docker with Compose and Linux containers. Check `docker compose version`. | Includes Lavalink, its plugins, Inkscape and fonts. |
+| [Python with uv](#python-with-uv) | [uv](https://docs.astral.sh/uv/getting-started/installation/) on Windows or Linux. Check `uv --version`. | Install Lavalink and Inkscape separately if needed. |
 
-You need Git, [uv](https://docs.astral.sh/uv/getting-started/installation/), a
-Discord account that can add apps to a server, and Python 3.12. `uv` can install
-the required Python version for you.
+**First installation:** [Create the Discord app](#create-the-discord-app),
+[get the code](#get-the-code) and [configure it](#configure-your-instance)
+before starting your chosen method.
 
-The additional programs depend on what you want to try:
-
-| Feature | Extra setup |
-| --- | --- |
-| Birthdays, settings, reports, role monitoring and `/ask` | None beyond the bot and its SQLite database. |
-| Music | A separate Lavalink v4 server and the source plugins you want to use. |
-| Voice profile images | Inkscape on the same machine as the bot. Fonts are included in the repository. |
-| `/solve` and `/plot` | A WolframAlpha App ID. |
-
-You can start before setting up music, image rendering or WolframAlpha. Their
-commands report that the feature is unavailable until its requirements are met.
-Voice observations are collected by default, even without the image renderer.
-Set `VOICE_PROBE_ENABLED=false` if you do not want to collect them.
+**Already have data?** Skip new database creation. Follow the instructions for
+[updating Compose](#updating-an-existing-compose-installation),
+[moving from Python to Compose](#importing-a-native-database) or
+[updating a Python installation](docs/storage/README.md#update-an-existing-installation).
+For development, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Create the Discord app
 
@@ -67,31 +59,28 @@ There is no need to grant the bot Administrator just to run these features.
 
 ## Get the code
 
-Check that `git --version` and `uv --version` work in a new terminal, then run:
+Open a terminal in the directory where you want the project.
 
 ```sh
 git clone https://github.com/ArtiArtem8/stupid-bot-discord.git
 cd stupid-bot-discord
-uv python install 3.12
-uv sync --locked --no-dev
 ```
-
-This creates `.venv` with the versions recorded in `uv.lock`. You do not need to
-activate it when using `uv run`.
 
 ## Configure your instance
 
-Copy the example once. On Windows:
+If you already have `.env`, edit that file and skip the copy. For a fresh
+clone use the command for your shell.
+
+PowerShell:
 
 ```powershell
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-On Linux:
+POSIX shell:
 
 ```sh
-cp .env.example .env
-chmod 600 .env
+(umask 077; set -C; cat .env.example > .env)
 ```
 
 Open `.env` in a text editor. Fill in `DISCORD_BOT_TOKEN` and choose
@@ -109,30 +98,67 @@ bot logs. Wolfram queries include message text submitted through its context men
 Command activity, user IDs, warnings and errors are logged either way. This
 setting does not change the question-and-answer history saved in SQLite.
 
+Voice observations are collected by default. Set `VOICE_PROBE_ENABLED=false`
+to disable collection. For `/solve` and `/plot`, set a [WolframAlpha App ID](#wolframalpha).
+
 The remaining settings are described beside their values in
 [.env.example](.env.example). Process environment variables take
 precedence over `.env`; restart the bot after changing configuration.
 
-## Prepare the database and start
+Continue with **one** method below — [Docker Compose](#docker-compose)
+or [Python with uv](#python-with-uv).
 
-For a new installation:
+## Docker Compose
+
+Start here after [configuring the bot](#configure-your-instance). If you have
+a database, go to [Compose maintenance](#compose-maintenance).
+
+Replace `LAVALINK_PASSWORD` with a long random value.
+Compose passes one password to both services. The Lavalink provider variables
+at the end of `.env.example` are optional; Yandex Music and VK Music stay
+disabled unless `YANDEX_MUSIC_ENABLED=true` / `VK_MUSIC_ENABLED=true` is set
+together with the matching token.
+
+Run each line separately in PowerShell or a POSIX shell.
+Stop at the first error. Only run `migrate` here for a new installation:
 
 ```sh
+docker compose build
+docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/app.sqlite migrate
+docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/app.sqlite check
+docker compose up -d
+docker compose logs -f bot lavalink
+```
+
+Check [the startup messages](#verify-the-bot). **Ctrl+C** stops following
+the logs. The bot keeps running in the background. Use `docker compose stop`
+to stop both services and `docker compose up -d` to start them again or
+apply changes to `.env`.
+
+The bot keeps the SQLite database in the `bot_data` volume mounted at
+`/app/data`; logs and the renderer cache live in the `bot_runtime` volume at
+`/var/lib/stupidbot`. `docker compose down` preserves both volumes, and
+`docker compose down -v` deletes them. Migrations remain explicit: startup only
+validates the selected database.
+
+## Python with uv
+
+For a fresh installation, run each command separately in PowerShell or a POSIX
+shell. Stop at the first error. uv creates `.venv` from `uv.lock` and activates
+it for each command. For existing data, use the
+[storage guide](docs/storage/README.md#backup-restore-and-upgrades).
+
+```sh
+uv python install 3.12
+uv sync --locked --no-dev
 uv run --locked --no-dev python -c "from pathlib import Path; Path('data').mkdir(exist_ok=True)"
 uv run --locked --no-dev python -m stupidbot.storage --database data/app.sqlite migrate
 uv run --locked --no-dev python -m stupidbot.storage --database data/app.sqlite check
 uv run --locked --no-dev main.py
 ```
 
-The maintenance commands return successfully without starting Discord. Startup
-then reports `SQLite schema validated; storage is COMPLETE`,
-`Application commands synced` and `Bot is ready`. In Discord, try `/ask` or
-`/customize-me`. The owner can run `/health` for a private view of the database,
-voice journal, background tasks and optional services.
-
-Music may still be unavailable when the bot becomes ready; its connection runs
-in the background. `/health` describes current process state rather than
-performing an external connectivity test.
+On later starts, run only `uv run --locked --no-dev main.py`.
+[Verify the bot](#verify-the-bot) before testing optional features.
 
 Press **Ctrl+C** once to stop and wait for `Bot stopped.` before closing the
 terminal. Shutdown drains accepted voice writes and saves uptime before closing
@@ -151,6 +177,18 @@ The included `.\runstupidbot.bat` and `./runstupidbot.sh` are interactive
 launchers with a restart prompt. Use the Python entry point directly for a
 background service.
 
+## Verify the bot
+
+The maintenance commands return successfully without starting Discord. Startup
+then reports `SQLite schema validated; storage is COMPLETE`,
+`Application commands synced` and `Bot is ready`. In Discord, try `/ask` or
+`/customize-me`. The owner can run `/health` for a private view of the database,
+voice journal, background tasks and optional services.
+
+Music may still be unavailable when the bot becomes ready; its connection runs
+in the background. `/health` describes current process state rather than
+performing an external connectivity test.
+
 ## Optional setup
 
 ### Custom emoji
@@ -163,14 +201,18 @@ Unicode emoji. Custom artwork is optional:
    application's emoji page in the Developer Portal.
 2. Replace the numeric IDs beside the matching names in
    [emojis.py](stupidbot/discord_ui/emojis.py) with your uploaded IDs.
-3. Set `CUSTOM_EMOJIS_ENABLED=true` in `.env` and restart.
+3. Set `CUSTOM_EMOJIS_ENABLED=true` in `.env` and restart. For Compose, rebuild
+   the bot with `docker compose up -d --build bot` after editing the IDs.
 
 `CUSTOM_EMOJIS_ENABLED` defaults to `true` when omitted. Keep the example's `false`
 until the IDs in `emojis.py` belong to your application.
 
 ### Music
 
-Install Lavalink v4 using its
+Compose users can skip the server installation and [test playback](#test-playback).
+The bundled service is reachable at `lavalink:2333` inside Compose only.
+
+For a native installation, install Lavalink v4 using its
 [getting started instructions](https://lavalink.dev/getting-started/). Follow the
 Java requirement for the version you install. Lavalink runs separately from the
 Python bot; `uv sync` does not install it.
@@ -186,7 +228,9 @@ Install and configure the source plugins your chosen Lavalink version needs.
 A successful node connection alone does not establish that YouTube, SoundCloud
 or another source can load tracks.
 
-Start Lavalink, join a voice channel and try `/play` with a track from a configured
+#### Test playback
+
+With Lavalink running, join a voice channel and try `/play` with a track from a configured
 source. Check pause, resume and skip. If Lavalink is offline, the bot retries the
 connection while other features remain usable.
 
@@ -199,7 +243,10 @@ For a repeatable node/API check, the project also has an
 
 ### Voice profiles
 
-Install [Inkscape](https://inkscape.org/release/) and check `inkscape --version`
+Compose includes the renderer. Try `/voice-profile` after joining and leaving a
+voice channel.
+
+For a native installation, install [Inkscape](https://inkscape.org/release/) and check `inkscape --version`
 using the account that runs the bot. Keep the bundled fonts in
 `stupidbot/assets/fonts/`; no separate FFmpeg installation is needed.
 
@@ -219,59 +266,17 @@ Obtain an App ID from the [WolframAlpha developer site](https://developer.wolfra
 set `WOLFRAM_APP_ID`, and restart. Try `/solve` with `2+2` and `/plot` with `sin(x)`.
 An empty App ID leaves those commands unavailable.
 
-## Docker Compose
+## Compose maintenance
 
-The repository ships a two-service Compose setup: the bot and Lavalink v4.
-The Lavalink image installs the bundled `docker/lavalink/Lavalink.jar` and the
-plugin JARs from `docker/lavalink/plugins/`. Those plugin files contain local
-fixes, so do not replace them with downloaded releases. Both CI and the image
-build compare the bundled JARs against `docker/lavalink/SHA256SUMS`. To refresh
-the manifest after reviewing a deliberate change, run
-`LC_ALL=C sha256sum Lavalink.jar plugins/*.jar > SHA256SUMS` in
-`docker/lavalink` using a POSIX shell. The bot image contains Python 3.12, its uv-built virtual
-environment, Inkscape and fallback system fonts. The services share a Compose
-network; the bot reaches Lavalink at `lavalink:2333`, and no Lavalink port is
-published on the host.
-
-For a new installation:
-
-```sh
-cp .env.example .env
-chmod 600 .env
-```
-
-Set `DISCORD_BOT_TOKEN` and replace `LAVALINK_PASSWORD` with a long random value.
-Compose passes one password to both services. The Lavalink provider variables
-at the end of `.env.example` are optional; Yandex Music and VK Music stay
-disabled unless `YANDEX_MUSIC_ENABLED=true` / `VK_MUSIC_ENABLED=true` is set
-together with the matching token. Then build the images and prepare a
-new database explicitly:
-
-```sh
-docker compose build && \
-docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/app.sqlite migrate && \
-docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/app.sqlite check && \
-docker compose up -d && \
-docker compose logs -f bot lavalink
-```
-
-The bot keeps the SQLite database in the `bot_data` volume mounted at
-`/app/data`; logs and the renderer cache live in the `bot_runtime` volume at
-`/var/lib/stupidbot`. `docker compose down` preserves both volumes, and
-`docker compose down -v` deletes them. Migrations remain explicit: startup only
-validates the selected database.
-
-### Preparing an existing database for Compose
-
-Use a POSIX shell for these commands. After updating the checkout, run
-`docker compose build` before maintenance so the CLI and the service use the
-new code. Skip fresh initialization when importing an existing database.
+Use a POSIX shell for these commands. On Windows, use a Linux shell with
+access to the Docker engine for the file transfers below.
+Skip fresh initialization when importing an existing database.
 Compose reads only `/app/data/app.sqlite` in the `bot_data` volume.
 
-#### Updating an existing Compose installation
+### Updating an existing Compose installation
 
-For an existing Compose installation, stop the bot, back up the volume database
-to a new file and check that copy:
+From the same Compose project directory, rebuild with `docker compose build`.
+Stop the bot, back up the volume database to a new file and check that copy:
 
 ```sh
 docker compose stop bot && \
@@ -280,7 +285,8 @@ docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/
 ```
 
 Choose a new file name for every copy: maintenance never overwrites an existing
-file. If the check reports an older schema, migrate and verify a new copy, then
+file. If the check passes, [start the service](#checking-and-starting-the-service).
+If it reports an older schema, migrate and verify a new copy, then
 switch the checked copy in and keep the previous database. For any other
 check failure, stop and investigate before continuing:
 
@@ -293,10 +299,14 @@ docker compose run --rm --no-deps --entrypoint sh bot -c 'set -e; cd /app/data; 
 
 Continue with [checking and starting the service](#checking-and-starting-the-service).
 
-#### Importing a native database
+### Importing a native database
 
-For a native installation, stop its bot first and create a consistent SQLite
-backup on the host. A plain file copy can omit committed WAL contents:
+On the destination host, [get the code](#get-the-code), [configure the bot](#configure-your-instance),
+set a shared `LAVALINK_PASSWORD` in `.env` and run `docker compose build`.
+Leave both services stopped.
+
+On the original host with uv, stop the native bot and create a consistent SQLite
+backup. A plain file copy can omit committed WAL contents:
 
 ```sh
 umask 077 && \
@@ -304,9 +314,11 @@ uv run --locked --no-dev python -m stupidbot.storage --database data/app.sqlite 
 uv run --locked --no-dev python -m stupidbot.storage --database data/app-native-backup.sqlite check
 ```
 
-Then stop the Compose bot. If the volume already holds a database (the
-new-installation steps create one), back it up and check the backup before
-replacing it; skip this block when the volume is empty:
+If changing hosts, transfer the checked backup privately to
+`data/app-native-backup.sqlite` in the destination checkout.
+Keep the native bot stopped. If the destination volume already contains a
+database, stop the Compose bot and check a backup before replacing it.
+Skip this block for an empty volume:
 
 ```sh
 docker compose stop bot && \
@@ -324,7 +336,7 @@ docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/
 docker compose run --rm --no-deps --entrypoint sh bot -c 'set -e; cd /app/data; d=$(mktemp -d before-import.XXXXXX); for f in app.sqlite app.sqlite-wal app.sqlite-shm; do if [ -e "$f" ]; then mv "$f" "$d/"; fi; done; mv app-import.sqlite app.sqlite'
 ```
 
-#### Checking and starting the service
+### Checking and starting the service
 
 Keep `/app/data` writable by UID 10001. The bot
 opens the database with `mode=rw`. Check the selected database and start the
@@ -339,7 +351,23 @@ docker compose logs -f bot lavalink
 The general [SQLite backup and upgrade procedure](docs/storage/README.md#backup-restore-and-upgrades)
 covers the same operations on host paths.
 
-## Keep it running
+### Bundled images
+
+The repository ships a two-service Compose setup: the bot and Lavalink v4.
+The Lavalink image installs the bundled `docker/lavalink/Lavalink.jar` and the
+plugin JARs from `docker/lavalink/plugins/`. Those plugin files contain local
+fixes, so do not replace them with downloaded releases. Both CI and the image
+build compare the bundled JARs against `docker/lavalink/SHA256SUMS`. To refresh
+the manifest after reviewing a deliberate change, run
+`LC_ALL=C sha256sum Lavalink.jar plugins/*.jar > SHA256SUMS` in
+`docker/lavalink` using a POSIX shell.
+
+The bot image contains Python 3.12, its uv-built virtual
+environment, Inkscape and fallback system fonts. The services share a Compose
+network; the bot reaches Lavalink at `lavalink:2333`, and no Lavalink port is
+published on the host.
+
+## Run the Python installation with systemd
 
 For a small local installation, leaving the terminal open is enough. On a Linux
 host with systemd, first get the bot working interactively under the account
