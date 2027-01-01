@@ -224,8 +224,11 @@ An empty App ID leaves those commands unavailable.
 The repository ships a two-service Compose setup: the bot and Lavalink v4.
 The Lavalink image installs the bundled `docker/lavalink/Lavalink.jar` and the
 plugin JARs from `docker/lavalink/plugins/`. Those plugin files contain local
-fixes, so do not replace them with downloaded releases. `SHA256SUMS` records
-their expected hashes. The bot image contains Python 3.12, its uv-built virtual
+fixes, so do not replace them with downloaded releases. Both CI and the image
+build compare the bundled JARs against `docker/lavalink/SHA256SUMS`. To refresh
+the manifest after reviewing a deliberate change, run
+`LC_ALL=C sha256sum Lavalink.jar plugins/*.jar > SHA256SUMS` in
+`docker/lavalink` using a POSIX shell. The bot image contains Python 3.12, its uv-built virtual
 environment, Inkscape and fallback system fonts. The services share a Compose
 network; the bot reaches Lavalink at `lavalink:2333`, and no Lavalink port is
 published on the host.
@@ -260,9 +263,12 @@ validates the selected database.
 
 ### Preparing an existing database for Compose
 
-The `migrate` step above creates an empty database. Compose reads only the file
-in the `bot_data` volume at `/app/data/app.sqlite`; a host copy under `data/` is
-not used.
+Use a POSIX shell for these commands. After updating the checkout, run
+`docker compose build` before maintenance so the CLI and the service use the
+new code. Skip fresh initialization when importing an existing database.
+Compose reads only `/app/data/app.sqlite` in the `bot_data` volume.
+
+#### Updating an existing Compose installation
 
 For an existing Compose installation, stop the bot, back up the volume database
 to a new file and check that copy:
@@ -275,7 +281,8 @@ docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/
 
 Choose a new file name for every copy: maintenance never overwrites an existing
 file. If the check reports an older schema, migrate and verify a new copy, then
-switch the checked copy in and keep the previous database:
+switch the checked copy in and keep the previous database. For any other
+check failure, stop and investigate before continuing:
 
 ```sh
 docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/app-backup.sqlite backup /app/data/app-upgraded.sqlite && \
@@ -283,6 +290,10 @@ docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/
 docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/app-upgraded.sqlite check && \
 docker compose run --rm --no-deps --entrypoint sh bot -c 'set -e; cd /app/data; d=$(mktemp -d before-upgrade.XXXXXX); for f in app.sqlite app.sqlite-wal app.sqlite-shm; do if [ -e "$f" ]; then mv "$f" "$d/"; fi; done; mv app-upgraded.sqlite app.sqlite'
 ```
+
+Continue with [checking and starting the service](#checking-and-starting-the-service).
+
+#### Importing a native database
 
 For a native installation, stop its bot first and create a consistent SQLite
 backup on the host. A plain file copy can omit committed WAL contents:
@@ -303,19 +314,19 @@ docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/
 docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/app-volume-backup.sqlite check
 ```
 
-Move the old volume database with any `-wal` and `-shm` sidecars into a fresh
-subdirectory so stale frames cannot attach to the imported file, then install
-the checked host backup as `app.sqlite`:
+Stream the backup to a new file as UID 10001. Check it inside the volume
+before moving the old database and its WAL sidecars aside. If the transfer
+or check fails, choose a fresh staging name before retrying:
 
 ```sh
-test -r data/app-native-backup.sqlite && \
-docker compose run --rm --no-deps --entrypoint sh bot -c 'set -e; cd /app/data; d=$(mktemp -d before-import.XXXXXX); for f in app.sqlite app.sqlite-wal app.sqlite-shm; do if [ -e "$f" ]; then mv "$f" "$d/"; fi; done' && \
-docker compose run -T --rm --no-deps --entrypoint sh bot -c 'umask 077 && cat > /app/data/app.sqlite' < data/app-native-backup.sqlite
+docker compose run -T --rm --no-deps --entrypoint sh bot -c 'set -C; umask 077; cat > /app/data/app-import.sqlite' < data/app-native-backup.sqlite && \
+docker compose run --rm --no-deps bot -m stupidbot.storage --database /app/data/app-import.sqlite check && \
+docker compose run --rm --no-deps --entrypoint sh bot -c 'set -e; cd /app/data; d=$(mktemp -d before-import.XXXXXX); for f in app.sqlite app.sqlite-wal app.sqlite-shm; do if [ -e "$f" ]; then mv "$f" "$d/"; fi; done; mv app-import.sqlite app.sqlite'
 ```
 
-The import streams the host backup into the volume as the container user
-(UID 10001), so it works under Docker user-namespace remapping and creates
-`app.sqlite` with mode `0600`. Keep `/app/data` writable by UID 10001: the bot
+#### Checking and starting the service
+
+Keep `/app/data` writable by UID 10001. The bot
 opens the database with `mode=rw`. Check the selected database and start the
 service only after that check passes:
 
