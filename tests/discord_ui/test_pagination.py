@@ -82,7 +82,9 @@ class TestManagedView(unittest.IsolatedAsyncioTestCase):
 
         await FeedbackUI.send(interaction, description="Private error", ephemeral=True)
         interaction.edit_original_response.assert_awaited_once()
-        self.assertTrue(interaction.followup.send.await_args.kwargs["ephemeral"])
+        self.assertEqual(interaction.followup.send.await_count, 2)
+        feedback = interaction.followup.send.await_args_list[-1]
+        self.assertTrue(feedback.kwargs["ephemeral"])
 
 
 class TestCallbackButton(unittest.IsolatedAsyncioTestCase):
