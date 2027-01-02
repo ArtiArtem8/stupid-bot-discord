@@ -183,10 +183,13 @@ The bundled service is reachable at `lavalink:2333` inside Compose only.
 <details>
 <summary>Set up Lavalink for a Python installation</summary>
 
-For a native installation, install Lavalink v4 using its
-[getting started instructions](https://lavalink.dev/getting-started/). Follow the
-Java requirement for the version you install. Lavalink runs separately from the
-Python bot; `uv sync` does not install it.
+Music requires a stable Lavalink 4.x release starting with **4.2.0** for Discord
+DAVE support. If you already run Lavalink, check its version before upgrading
+the bot. Upgrade any older server to a supported 4.x release first.
+
+For a new server, follow the [Lavalink setup instructions](https://lavalink.dev/getting-started/)
+and use the Java version required by that release. Lavalink runs separately
+from the Python bot. `uv sync` does not install it.
 
 Set `LAVALINK_HOST`, `LAVALINK_PORT`, `LAVALINK_PASSWORD` and `LAVALINK_SECURE` in
 `.env` to match that server. `localhost:2333` assumes both processes run on the
