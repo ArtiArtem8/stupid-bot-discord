@@ -378,7 +378,7 @@ class TestPoolLifecycle(unittest.IsolatedAsyncioTestCase):
                 patch.object(config, "LAVALINK_CLEANUP_TIMEOUT", 0.05),
                 patch.object(config, "LAVALINK_CLEANUP_GRACE", 0.05),
             ):
-                removing = asyncio.create_task(manager._remove_or_close_node(node))
+                removing = asyncio.create_task(manager._remove_node(node))
                 await asyncio.wait_for(started.wait(), 2)
                 await asyncio.wait_for(removing, 2)
                 closing = asyncio.create_task(manager.cleanup())
