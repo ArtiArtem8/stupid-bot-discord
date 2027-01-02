@@ -59,9 +59,6 @@ class _FakeMusicPlayer:
     def mark_stale(self) -> None:
         self._is_stale = True
 
-    async def transfer_to(self, node: object) -> None:
-        self.assigned_node = node
-
     async def disconnect(self, *, force: bool = False) -> None:
         _ = force
         return None
@@ -547,16 +544,22 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
         self.assertIn("node_in_pool=True", warning)
         self.assertIn("node_available=True", warning)
 
+    async def _add_ready_node(self) -> MagicMock:
+        node = MagicMock(
+            spec=mafic.Node, client=self.bot, label="ready", available=True
+        )
+        await self.manager.pool.add_node(node)
+        self.addAsyncCleanup(self.manager.cleanup)
+        return node
+
     async def test_connect_timeout_does_not_invalidate_node(self) -> None:
+        node = await self._add_ready_node()
         guild = MagicMock(id=123, voice_client=None)
         channel = MagicMock(spec=discord.VoiceChannel)
         channel.connect = AsyncMock(side_effect=TimeoutError("timed out"))
-        ensure_available = AsyncMock(return_value=True)
         detach_failed_connect = AsyncMock()
-        mark_node_unavailable = AsyncMock()
 
         with (
-            patch.object(self.manager, "ensure_available", ensure_available),
             patch.object(
                 self.manager,
                 "_detach_voice_client_after_failed_connect",
@@ -567,7 +570,7 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result, (VoiceCheckResult.TIMEOUT, None))
         detach_failed_connect.assert_awaited_once_with(guild)
-        mark_node_unavailable.assert_not_awaited()
+        self.assertEqual(self.manager.pool.nodes, [node])
 
     async def test_concurrent_join_same_guild_does_not_overlap_join_body(self) -> None:
         guild = MagicMock(id=123)
@@ -700,7 +703,6 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(other_player.is_stale)
 
         detach_stale_voice_client = AsyncMock(side_effect=assert_stale_before_detach)
-        mark_node_unavailable = AsyncMock()
 
         with (
             patch.object(
@@ -712,7 +714,6 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
             await manager.invalidate_player(_as_music_player(player))
 
         detach_stale_voice_client.assert_awaited_once_with(guild, player)
-        mark_node_unavailable.assert_not_awaited()
         self.assertEqual(mock_pool.nodes, [node])
         self.assertIs(mock_pool.label_to_node["ready"], node)
         self.assertFalse(other_player.is_stale)
@@ -720,19 +721,19 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
     async def test_join_move_transport_failure_uses_only_player_scope(
         self,
     ) -> None:
+        node = await self._add_ready_node()
         guild = MagicMock(id=123)
         old_channel = MagicMock(spec=discord.VoiceChannel, id=100)
         new_channel = MagicMock(spec=discord.VoiceChannel, id=200)
-        player = _FakeMusicPlayer(guild)
+        player = _FakeMusicPlayer(guild, node)
         move_to = AsyncMock(side_effect=aiohttp.ClientConnectionError("down"))
         guild.voice_client = player
-        invalidate_node_and_players = AsyncMock()
+        self.bot.get_guild.return_value = guild
         invalidate_player = AsyncMock()
 
         with (
             patch.object(player, "channel", old_channel, create=True),
             patch.object(player, "move_to", move_to, create=True),
-            patch.object(self.manager, "is_player_usable", return_value=True),
             patch.object(self.manager, "invalidate_player", invalidate_player),
         ):
             result = await self.manager.join(guild, new_channel, allow_move=True)
@@ -746,7 +747,7 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
             context="voice_move_io_failure",
             error="ClientConnectionError",
         )
-        invalidate_node_and_players.assert_not_awaited()
+        self.assertEqual(self.manager.pool.nodes, [node])
 
     async def test_cancelled_move_releases_transition_ownership(self) -> None:
         guild = MagicMock(id=123)
@@ -777,19 +778,19 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.manager.is_transitioning(_as_music_player(player)))
 
     async def test_move_timeout_uses_only_player_scope(self) -> None:
+        node = await self._add_ready_node()
         guild = MagicMock(id=123)
         old_channel = MagicMock(spec=discord.VoiceChannel, id=100)
         new_channel = MagicMock(spec=discord.VoiceChannel, id=200)
-        player = _FakeMusicPlayer(guild)
+        player = _FakeMusicPlayer(guild, node)
         move_to = AsyncMock(side_effect=TimeoutError("timed out"))
         guild.voice_client = player
-        invalidate_node_and_players = AsyncMock()
+        self.bot.get_guild.return_value = guild
         invalidate_player = AsyncMock()
 
         with (
             patch.object(player, "channel", old_channel, create=True),
             patch.object(player, "move_to", move_to, create=True),
-            patch.object(self.manager, "is_player_usable", return_value=True),
             patch.object(self.manager, "invalidate_player", invalidate_player),
         ):
             result = await self.manager.join(guild, new_channel, allow_move=True)
@@ -803,13 +804,13 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
             context="voice_move_io_failure",
             error="TimeoutError",
         )
-        invalidate_node_and_players.assert_not_awaited()
+        self.assertEqual(self.manager.pool.nodes, [node])
 
     async def test_join_transport_failure_uses_only_player_scope(self) -> None:
+        node = await self._add_ready_node()
         guild = MagicMock()
-        player = _FakeMusicPlayer(guild)
+        player = _FakeMusicPlayer(guild, node)
         guild.voice_client = player
-        invalidate_node_and_players = AsyncMock()
         invalidate_player = AsyncMock()
 
         with (
@@ -824,15 +825,15 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
             context="voice_join_io_failure",
             error="ClientConnectionError",
         )
-        invalidate_node_and_players.assert_not_awaited()
+        self.assertEqual(self.manager.pool.nodes, [node])
 
     async def test_move_race_invalidates_only_player(self) -> None:
+        node = await self._add_ready_node()
         guild = MagicMock(id=123)
         old_channel = MagicMock(spec=discord.VoiceChannel)
         new_channel = MagicMock(spec=discord.VoiceChannel)
-        player: Any = _FakeMusicPlayer(guild, MagicMock(available=True))
+        player: Any = _FakeMusicPlayer(guild, node)
         invalidate_player = AsyncMock()
-        mark_node_unavailable = AsyncMock()
 
         with (
             patch.object(player, "channel", old_channel, create=True),
@@ -855,7 +856,7 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
         warning = captured.records[0].getMessage()
         self.assertIn("context=pre_move_validation", warning)
         self.assertIn("is_current_voice_client=False", warning)
-        mark_node_unavailable.assert_not_awaited()
+        self.assertEqual(self.manager.pool.nodes, [node])
 
     async def test_move_that_loses_readiness_returns_unavailable(self) -> None:
         guild = MagicMock(id=123)
@@ -894,18 +895,18 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
         invalidate_player.assert_awaited_once_with(player)
 
     async def test_disconnect_timeout_uses_only_player_scope(self) -> None:
+        node = await self._add_ready_node()
         guild = MagicMock(id=123)
-        player = _FakeMusicPlayer(guild, MagicMock())
+        player = _FakeMusicPlayer(guild, node)
         channel = MagicMock(spec=discord.VoiceChannel)
         disconnect = AsyncMock(side_effect=TimeoutError("timed out"))
         guild.voice_client = player
-        invalidate_node_and_players = AsyncMock()
+        self.bot.get_guild.return_value = guild
         invalidate_player = AsyncMock()
 
         with (
             patch.object(player, "channel", channel, create=True),
             patch.object(player, "disconnect", disconnect, create=True),
-            patch.object(self.manager, "is_player_usable", return_value=True),
             patch.object(self.manager, "invalidate_player", invalidate_player),
         ):
             await self.manager.disconnect(guild, force=True)
@@ -915,7 +916,7 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
             context="voice_disconnect_io_failure",
             error="TimeoutError",
         )
-        invalidate_node_and_players.assert_not_awaited()
+        self.assertEqual(self.manager.pool.nodes, [node])
 
     async def test_disconnect_returns_true_without_voice_client(self) -> None:
         guild = MagicMock(id=123)

@@ -14,7 +14,7 @@ from stupidbot.features.music.playback.models import (
     QueueEntry,
 )
 from stupidbot.features.music.playback.player import MusicPlayer
-from tests.features.music.fixtures import make_entry
+from tests.features.music.fixtures import make_entry, player_payload
 
 
 def _make_player(*, current: QueueEntry | None = None) -> MusicPlayer:
@@ -22,7 +22,8 @@ def _make_player(*, current: QueueEntry | None = None) -> MusicPlayer:
     channel = MagicMock(spec=discord.VoiceChannel, guild=guild)
     player = MusicPlayer(MagicMock(spec=discord.Client), channel)
     player.current_attempt = PlaybackAttempt(1, current) if current else None
-    player._current = current.track if current else None
+    if current:
+        player.set_state(player_payload(guild.id, current.track))
     return player
 
 
@@ -35,10 +36,10 @@ def _require_attempt(attempt: PlaybackAttempt | None) -> PlaybackAttempt:
 class TestMusicPlayer(unittest.IsolatedAsyncioTestCase):
     def test_stuck_position_does_not_advance_with_wall_time(self) -> None:
         player = _make_player(current=make_entry("current", length=60_000))
-        player._node_player_ready_event = asyncio.Event()
-        player._connected = True
-        player._position = 1000
-        player._position_received_at = 0.0
+        with patch("mafic.player.monotonic", return_value=0.0):
+            player.update_state(
+                {"time": 0, "position": 1000, "connected": True, "ping": 1}
+            )
         attempt = _require_attempt(player.current_attempt)
         with patch("mafic.player.monotonic", return_value=10.0) as clock:
             self.assertEqual(player.position, 11_000)
@@ -59,8 +60,9 @@ class TestMusicPlayer(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         player = _make_player(current=make_entry("current", length=120_000))
-        player._node_player_ready_event = asyncio.Event()
-        player._position = 60_000
+        player.update_state(
+            {"time": 0, "position": 60_000, "connected": True, "ping": 1}
+        )
         attempt = _require_attempt(player.current_attempt)
         player.mark_stuck(attempt)
         with patch.object(player, "seek", new_callable=AsyncMock):
@@ -79,24 +81,23 @@ class TestMusicPlayer(unittest.IsolatedAsyncioTestCase):
         self,
     ) -> None:
         player = _make_player(current=make_entry("current"))
-        player._node_player_ready_event = asyncio.Event()
-        player._position = 1000
         attempt = _require_attempt(player.current_attempt)
+        player.set_state(
+            player_payload(123, attempt.entry.track, paused=True, position=1000)
+        )
         player.mark_stuck(attempt)
-        player._paused = True
         player.update_state(
             {"time": 100, "position": 2000, "connected": True, "ping": 1}
         )
         self.assertIs(player.stuck_attempt, attempt)
-        player._paused = False
+        player.set_state(player_payload(123, attempt.entry.track, position=2000))
         player.update_state(
             {"time": 200, "position": 3000, "connected": False, "ping": 1}
         )
         self.assertIs(player.stuck_attempt, attempt)
 
     def test_new_player_starts_not_stale_and_can_be_marked_stale(self) -> None:
-        with patch.object(mafic.Player, "__init__", return_value=None):
-            player = MusicPlayer(MagicMock(), MagicMock())
+        player = _make_player()
         self.assertFalse(player.is_stale)
         player.mark_stale()
         self.assertTrue(player.is_stale)
@@ -142,10 +143,10 @@ class TestMusicPlayer(unittest.IsolatedAsyncioTestCase):
     async def test_seek_attempt_allows_expected_attempt_with_empty_mafic_cache(
         self,
     ) -> None:
-        player = _make_player(current=make_entry("old"))
+        player = _make_player()
         replacement = PlaybackAttempt(2, make_entry("replacement", entry_id=2))
         player.current_attempt = replacement
-        player._current = None
+        self.assertIsNone(player.current)
 
         with patch.object(player, "seek", new=AsyncMock()) as seek_mock:
             result = await player.seek_attempt(replacement, 10_000)
@@ -189,7 +190,9 @@ class TestMusicPlayer(unittest.IsolatedAsyncioTestCase):
 
         for initial, new_state in ((False, True), (True, False)):
             with self.subTest(initial=initial):
-                player._paused = initial
+                player.set_state(
+                    player_payload(123, expected.entry.track, paused=initial)
+                )
                 with patch.object(player, "update", new=AsyncMock()) as update_mock:
                     paused = await player.toggle_pause_for_attempt(expected)
 
@@ -199,7 +202,7 @@ class TestMusicPlayer(unittest.IsolatedAsyncioTestCase):
     async def test_voice_server_update_propagates_error_without_cleanup(
         self,
     ) -> None:
-        player = object.__new__(MusicPlayer)
+        player = _make_player()
         with (
             patch.object(player, "cleanup") as cleanup,
             patch.object(
@@ -215,7 +218,7 @@ class TestMusicPlayer(unittest.IsolatedAsyncioTestCase):
         cleanup.assert_not_called()
 
     async def test_update_propagates_error_without_cleanup(self) -> None:
-        player = object.__new__(MusicPlayer)
+        player = _make_player()
         with (
             patch.object(player, "cleanup") as cleanup,
             patch.object(

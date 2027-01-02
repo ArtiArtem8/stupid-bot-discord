@@ -2,7 +2,7 @@
 
 import asyncio
 import unittest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
 import aiohttp
 import discord
@@ -127,7 +127,7 @@ class TestPoolLifecycle(unittest.IsolatedAsyncioTestCase):
             if len(created) == 1:
                 raise aiohttp.ClientConnectionError("offline")
             self.assertGreaterEqual(len(closed), 2)
-            node._available = True
+            available.return_value = True
             connected.set()
 
         async def close(node: mafic.Node[discord.Client]) -> None:
@@ -137,6 +137,9 @@ class TestPoolLifecycle(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch.object(config, "LAVALINK_CONNECT_RETRY_DELAY", 0.0),
+            patch.object(
+                mafic.Node, "available", new=PropertyMock(return_value=False)
+            ) as available,
             patch.object(mafic.Node, "connect", connect),
             patch.object(mafic.Node, "close", close),
         ):

@@ -31,8 +31,8 @@ if TYPE_CHECKING:
 
 class TestVoiceDisconnect(unittest.IsolatedAsyncioTestCase):
     @override
-    def setUp(self) -> None:
-        self.bot = MagicMock(spec=commands.Bot)
+    async def asyncSetUp(self) -> None:
+        self.bot = MagicMock(spec=commands.Bot, shard_count=None)
         self.bot.user = MagicMock(id=999)
         self.guild = MagicMock(spec=discord.Guild, id=123)
         self.guild.get_member.return_value = None
@@ -49,10 +49,9 @@ class TestVoiceDisconnect(unittest.IsolatedAsyncioTestCase):
         )
         self.text_channel.get_partial_message.return_value.delete = AsyncMock()
         self.bot.get_channel.return_value = self.text_channel
-        self.node = MagicMock(label="ready", available=True)
-        self.pool = MagicMock(nodes=[self.node], label_to_node={"ready": self.node})
-        with patch.object(mafic, "NodePool", return_value=self.pool):
-            self.connection = ConnectionManager(self.bot)
+        self.connection = ConnectionManager(self.bot)
+        self.addAsyncCleanup(self.connection.cleanup)
+        await self._add_node(self.connection)
         self.state = StateManager()
         self.controllers = TrackControllerManager(
             self.bot, self.connection, self.state, MagicMock()
@@ -66,12 +65,31 @@ class TestVoiceDisconnect(unittest.IsolatedAsyncioTestCase):
         )
         self.addAsyncCleanup(self.controllers.cleanup)
 
+    async def _add_node(self, connection: ConnectionManager) -> None:
+        node = MagicMock(
+            spec=mafic.Node,
+            client=connection.bot,
+            label="ready",
+            available=True,
+            session_id="session",
+            shard_ids=None,
+        )
+        await connection.pool.add_node(node)
+
+    async def _connected_player(
+        self, client: discord.Client, channel: discord.VoiceChannel
+    ) -> MusicPlayer:
+        player = MusicPlayer(client, channel)
+        await player.on_voice_server_update(
+            {"guild_id": "123", "token": "fixture", "endpoint": "localhost"}
+        )
+        player.update_state({"time": 0, "position": 0, "connected": True, "ping": 1})
+        return player
+
     async def _start_track(
         self, identifier: str, *, length: int = 60_000
     ) -> tuple[MusicPlayer, PlaybackAttempt]:
-        player = MusicPlayer(self.bot, self.voice_channel)
-        player._node = self.node
-        player._connected = True
+        player = await self._connected_player(self.bot, self.voice_channel)
         self.guild.voice_client = player
         track = make_track(identifier, length=length)
         session = self.state.get_or_create_session(123)
@@ -205,6 +223,9 @@ class TestVoiceDisconnect(unittest.IsolatedAsyncioTestCase):
         client = commands.Bot(command_prefix="!", intents=discord.Intents.none())
         await client._async_setup_hook()
         self.addAsyncCleanup(client.close)
+        connection = ConnectionManager(client)
+        self.addAsyncCleanup(connection.cleanup)
+        await self._add_node(connection)
         discord_state = client._connection
         user: UserPayload = {
             "id": "999",
@@ -290,9 +311,7 @@ class TestVoiceDisconnect(unittest.IsolatedAsyncioTestCase):
             "channel_id": None,
         }
         discord_state.parsers["VOICE_STATE_UPDATE"](disconnect_packet)
-        replacement = MusicPlayer(client, channel)
-        replacement._node = self.node
-        replacement._connected = True
+        replacement = await self._connected_player(client, channel)
         discord_state._add_voice_client(123, replacement)
         reconnect_packet: VoiceStatePayload = {
             **packet,
