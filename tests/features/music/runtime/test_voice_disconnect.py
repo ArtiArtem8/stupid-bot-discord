@@ -1,4 +1,5 @@
 import asyncio
+import secrets
 import unittest
 from typing import TYPE_CHECKING, override
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -81,7 +82,7 @@ class TestVoiceDisconnect(unittest.IsolatedAsyncioTestCase):
     ) -> MusicPlayer:
         player = MusicPlayer(client, channel)
         await player.on_voice_server_update(
-            {"guild_id": "123", "token": "fixture", "endpoint": "localhost"}
+            {"guild_id": "123", "token": secrets.token_hex(16), "endpoint": "localhost"}
         )
         player.update_state({"time": 0, "position": 0, "connected": True, "ping": 1})
         return player

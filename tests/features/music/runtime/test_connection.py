@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import gc
+import secrets
 import ssl
 import time
 import unittest
@@ -1882,7 +1883,11 @@ class TestNodeLifecycleRecovery(unittest.IsolatedAsyncioTestCase):
         player = mafic.Player(cast(Any, self.bot), channel, node=node)
         guild.voice_client = player
         await player.on_voice_server_update(
-            {"guild_id": str(guild.id), "token": "fixture", "endpoint": "localhost"}
+            {
+                "guild_id": str(guild.id),
+                "token": secrets.token_hex(16),
+                "endpoint": "localhost",
+            }
         )
         self.assertIs(node.get_player(guild.id), player)
         return player
