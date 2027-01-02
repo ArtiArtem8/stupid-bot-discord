@@ -36,7 +36,7 @@ dev = [
 package = false
 
 [tool.uv.sources]
-mafic = { git = "https://github.com/ArtiArtem8/mafic.git", rev = "498beb7ee2ab12b48c1dd6937285f6d2486fff93" }
+mafic = { git = "https://github.com/ArtiArtem8/mafic.git", rev = "df62102da5f73cf832ca8ad6b042fb0f608dcb40" }
 
 [tool.ruff]
 line-length = 88

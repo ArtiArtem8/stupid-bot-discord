@@ -1880,7 +1880,7 @@ class TestNodeLifecycleRecovery(unittest.IsolatedAsyncioTestCase):
         channel._get_voice_client_key.return_value = (guild.id, 0)
         player = mafic.Player(cast(Any, self.bot), channel, node=node)
         guild.voice_client = player
-        node.add_player(guild.id, player)
+        node._add_player(guild.id, player)
         return player
 
     async def test_stale_unavailable_does_not_remove_recovered_node(self) -> None:
@@ -1929,7 +1929,7 @@ class TestNodeLifecycleRecovery(unittest.IsolatedAsyncioTestCase):
             with patch.object(config, "LAVALINK_HTTP_TIMEOUT", 1.0):
                 await self.manager.initialize()
             node = self.manager.pool.label_to_node["MAIN"]
-            request = asyncio.create_task(node.destroy(123))
+            request = asyncio.create_task(node.rest.destroy_player(123))
             try:
                 await asyncio.wait_for(request_started.wait(), 3.0)
                 done, _ = await asyncio.wait({request}, timeout=5.0)
@@ -1967,7 +1967,7 @@ class TestNodeLifecycleRecovery(unittest.IsolatedAsyncioTestCase):
             leaving = asyncio.create_task(player.disconnect(force=True))
             try:
                 await asyncio.wait_for(entered.wait(), 2)
-                await node.update(guild_id=456, volume=40)
+                await node.rest.update_player(456, {"volume": 40})
                 await asyncio.wait_for(asyncio.shield(leaving), 2)
                 self.assertIsNone(node.get_player(123))
                 channel = player.channel
@@ -1975,7 +1975,7 @@ class TestNodeLifecycleRecovery(unittest.IsolatedAsyncioTestCase):
                     self.fail("Fixture must use a voice channel")
 
                 async def connect(_channel: discord.VoiceChannel) -> VoiceJoinResult:
-                    await node.update(guild_id=123, volume=50)
+                    await node.rest.update_player(123, {"volume": 50})
                     return VoiceCheckResult.SUCCESS, None
 
                 with (

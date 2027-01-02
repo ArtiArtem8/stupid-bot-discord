@@ -291,13 +291,7 @@ class CoreMusicService:
             result = await player.fetch_tracks(query)
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
             return self._handle_play_expected_failure(player, query, exc)
-        playlist = None
-        if isinstance(result, mafic.Playlist):
-            playlist = result
-            tracks = result.tracks
-        else:
-            tracks = (result[0],) if result else ()
-        if not tracks:
+        if not result:
             logger.debug(
                 "Track load returned no results guild=%s query=%r",
                 session.guild_id,
@@ -309,6 +303,7 @@ class CoreMusicService:
                 reason=MusicResultReason.NOTHING_FOUND,
             )
 
+        tracks = result if isinstance(result, mafic.Playlist) else result[:1]
         permitted = self._may_admit(session, player, channel_id, requester.user_id)
         entries = session.admit(
             player, tracks, requester, placement, permitted=permitted
@@ -324,13 +319,13 @@ class CoreMusicService:
         response_placement = (
             "now" if started is not None and started.entry in entries else placement
         )
-        if playlist is not None:
+        if isinstance(result, mafic.Playlist):
             return MusicResult(
                 MusicResultStatus.SUCCESS,
                 "Playlist added",
                 data={
                     "type": "playlist",
-                    "playlist": playlist,
+                    "playlist": result,
                     "undo_entries": undo_entries,
                     "placement": response_placement,
                     "connection": connection_result,

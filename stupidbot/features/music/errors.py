@@ -70,7 +70,9 @@ def is_player_lifecycle_error(exc: Exception) -> bool:
     """Return whether an error means the player lifecycle is no longer usable."""
     return isinstance(exc, PLAYER_LIFECYCLE_ERRORS) or (
         isinstance(exc, mafic.PlayerException)
-        and not isinstance(exc, mafic.TrackLoadException)
+        and not isinstance(
+            exc, (mafic.TrackLoadException, mafic.TrackLoadProtocolError)
+        )
     )
 
 
@@ -96,7 +98,13 @@ def classify_music_exception(exc: Exception) -> UserFacingMusicError:
         )
     if isinstance(
         exc,
-        (*NODE_TRANSPORT_ERRORS, TimeoutError, RequestNotSent, NodeNotConnectedError),
+        (
+            *NODE_TRANSPORT_ERRORS,
+            TimeoutError,
+            RequestNotSent,
+            NodeNotConnectedError,
+            mafic.TrackLoadProtocolError,
+        ),
     ):
         return UserFacingMusicError(
             MusicErrorCode.MUSIC_NODE_UNAVAILABLE,

@@ -60,19 +60,13 @@ class TestLavalinkLive(unittest.IsolatedAsyncioTestCase):
             self.track_query,
             search_type=search_type,
         )
-        if result is None:
-            self.fail("live Lavalink node returned no track for the configured query")
-        if isinstance(result, mafic.Playlist):
-            if not result.tracks:
-                self.fail("live Lavalink node returned an empty playlist")
-            return result.tracks[0]
         if not result:
             self.fail("live Lavalink node returned an empty track list")
         return result[0]
 
     async def test_connects_to_v4_and_loads_track(self) -> None:
         self.assertTrue(self.node.available)
-        self.assertEqual(self.node.version, 4)
+        self.assertRegex(self.node.version or "", r"^4\.\d+\.\d+")
 
         track = await self._load_track()
 
@@ -80,18 +74,22 @@ class TestLavalinkLive(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(track.identifier)
 
     async def test_user_data_round_trip_through_player_api(self) -> None:
-        self.assertEqual(self.node.version, 4)
+        self.assertRegex(self.node.version or "", r"^4\.\d+\.\d+")
         track = await self._load_track()
         guild_id = _random_snowflake()
         token = uuid4().hex
 
         try:
-            updated = await self.node.update(
-                guild_id=guild_id,
-                track=track,
-                pause=True,
-                volume=37,
-                user_data={PLAYBACK_USER_DATA_KEY: token},
+            updated = await self.node.rest.update_player(
+                guild_id,
+                {
+                    "track": {
+                        "encoded": track.id,
+                        "userData": {PLAYBACK_USER_DATA_KEY: token},
+                    },
+                    "paused": True,
+                    "volume": 37,
+                },
             )
             updated_data = updated["track"]
             if updated_data is None:
@@ -99,8 +97,8 @@ class TestLavalinkLive(unittest.IsolatedAsyncioTestCase):
             updated_track = mafic.Track.from_data_with_info(updated_data)
             self.assertEqual(updated_track.user_data[PLAYBACK_USER_DATA_KEY], token)
 
-            await self.node.update(guild_id=guild_id, volume=41, pause=True)
-            fetched = await self.node.fetch_player(guild_id)
+            await self.node.rest.update_player(guild_id, {"volume": 41, "paused": True})
+            fetched = await self.node.rest.fetch_player(guild_id)
             fetched_data = fetched["track"]
             if fetched_data is None:
                 self.fail("live Lavalink fetch omitted the current track")
@@ -110,4 +108,4 @@ class TestLavalinkLive(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(fetched["volume"], 41)
             self.assertTrue(fetched["paused"])
         finally:
-            await self.node.destroy(guild_id)
+            await self.node.rest.destroy_player(guild_id)

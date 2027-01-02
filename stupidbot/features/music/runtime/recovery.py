@@ -167,8 +167,7 @@ class SessionPlayback:
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
             logger.debug("Could not refresh recovery source (%s)", type(exc).__name__)
             return track
-        tracks = result.tracks if isinstance(result, mafic.Playlist) else result
-        return tracks[0] if tracks else track
+        return result[0] if result else track
 
     async def _launch(
         self,
@@ -363,7 +362,7 @@ class SessionPlayback:
             return False
         attempt = player.current_attempt
         try:
-            remote = await node.fetch_player(session.guild_id)
+            remote = await node.rest.fetch_player(session.guild_id)
         except mafic.HTTPNotFound:
             return False
         if (

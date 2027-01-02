@@ -27,7 +27,7 @@ def make_track(identifier: str, *, length: int = 1000) -> mafic.Track:
 def make_playlist(name: str, tracks: list[mafic.Track]) -> mafic.Playlist:
     playlist = mafic.Playlist.__new__(mafic.Playlist)
     playlist.name = name
-    playlist.selected_track = -1
+    playlist.selected_index = None
     playlist.tracks = tracks
     playlist.plugin_info = {}
     return playlist

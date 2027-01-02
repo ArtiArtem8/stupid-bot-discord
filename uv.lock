@@ -269,7 +269,7 @@ wheels = [
 [[package]]
 name = "mafic"
 version = "2.11.0"
-source = { git = "https://github.com/ArtiArtem8/mafic.git?rev=498beb7ee2ab12b48c1dd6937285f6d2486fff93#498beb7ee2ab12b48c1dd6937285f6d2486fff93" }
+source = { git = "https://github.com/ArtiArtem8/mafic.git?rev=df62102da5f73cf832ca8ad6b042fb0f608dcb40#df62102da5f73cf832ca8ad6b042fb0f608dcb40" }
 dependencies = [
     { name = "aiohttp" },
     { name = "yarl" },
@@ -657,7 +657,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.16" },
     { name = "defusedxml", specifier = ">=0.7.1" },
     { name = "discord-py", extras = ["voice"], specifier = ">=2.7.1" },
-    { name = "mafic", git = "https://github.com/ArtiArtem8/mafic.git?rev=498beb7ee2ab12b48c1dd6937285f6d2486fff93" },
+    { name = "mafic", git = "https://github.com/ArtiArtem8/mafic.git?rev=df62102da5f73cf832ca8ad6b042fb0f608dcb40" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "python-dotenv", specifier = ">=1.1.0" },
     { name = "rapidfuzz", specifier = ">=4.0.1" },
