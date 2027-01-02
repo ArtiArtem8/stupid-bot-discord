@@ -222,21 +222,12 @@ People показывает время с другими участниками,
 
 ## Локальный запуск
 
-В [INSTALLATION.md](INSTALLATION.md) описан путь от создания приложения Discord до
-первого запуска на Windows или Linux: установка через uv, настройка `.env`,
-подготовка SQLite и проверка работы. Там же — свои эмодзи, дополнительные сервисы,
-`/health`, частые проблемы и запуск в качестве службы. Инструкция на английском.
+[Установка](INSTALLATION.md) через Docker Compose или Python 3.12 с uv.
+В Docker уже есть Lavalink для музыки и Inkscape для карточек профиля.
 
-Для самого бота нужны Python 3.12, Git, uv и токен Discord. Музыка использует
-отдельный сервер Lavalink, изображения профилей — Inkscape. Их можно настроить
-после первого запуска. Запись в логи содержимого сообщений, их изменений,
-вопросов и ответов `/ask`, а также запросов Wolfram по умолчанию отключена
-(`MESSAGE_LOG_ENABLED=false`).
-В репозитории есть настройка Docker Compose для бота и Lavalink; см.
-[Docker Compose](INSTALLATION.md#docker-compose).
-
-Обслуживание базы описано в разделе
-[о резервных копиях и обновлении](docs/storage/README.md#backup-restore-and-upgrades).
+[Обновить Compose](INSTALLATION.md#updating-an-existing-compose-installation) ·
+[Перейти на Docker](INSTALLATION.md#importing-a-native-database) ·
+[Сделать резервную копию SQLite](docs/storage/README.md#backup-restore-and-upgrades)
 
 ## Участие в разработке
 

@@ -213,19 +213,12 @@ can appear at most twice, at least 14 days apart. Choose **Later** or
 
 ## Run locally
 
-Follow [INSTALLATION.md](INSTALLATION.md) to create a Discord application, install
-with uv, prepare SQLite and start the bot on Windows or Linux. It also covers
-custom emoji, optional services, `/health`, troubleshooting and running as a
-service.
+[Install StupidBot](INSTALLATION.md) with Docker Compose or Python 3.12 and uv.
+Docker includes Lavalink for music and Inkscape for profile cards.
 
-The base bot needs Python 3.12, Git, uv and a Discord bot token. Music uses a
-separate Lavalink server; profile images need Inkscape. You can set those up after
-the first start. Logging message content, edits, `/ask` questions and answers,
-and Wolfram queries is off by default (`MESSAGE_LOG_ENABLED=false`).
-The repository also includes a Docker Compose setup for the bot and Lavalink;
-see [Docker Compose](INSTALLATION.md#docker-compose).
-
-For database maintenance, see [backups and upgrades](docs/storage/README.md#backup-restore-and-upgrades).
+[Update Compose](INSTALLATION.md#updating-an-existing-compose-installation) ·
+[Move to Docker](INSTALLATION.md#importing-a-native-database) ·
+[Back up SQLite](docs/storage/README.md#backup-restore-and-upgrades)
 
 ## Contributing
 

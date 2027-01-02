@@ -57,14 +57,9 @@ class SessionPlayback:
         self.volumes = volumes
 
     def usable(self, session: MusicSession, player: MusicPlayer) -> bool:
-        node = player.assigned_node
-        return (
-            session.active
-            and session.player is player
-            and node is not None
-            and node.session_id == session.remote_session_id
-            and self.connection.is_player_usable(player)
-        )
+        return session.bound_node(
+            player
+        ) is not None and self.connection.is_player_usable(player)
 
     async def advance(
         self,
@@ -167,8 +162,7 @@ class SessionPlayback:
         except EXPECTED_LAVALINK_IO_ERRORS as exc:
             logger.debug("Could not refresh recovery source (%s)", type(exc).__name__)
             return track
-        tracks = result.tracks if isinstance(result, mafic.Playlist) else result
-        return tracks[0] if tracks else track
+        return result[0] if result else track
 
     async def _launch(
         self,
@@ -358,12 +352,12 @@ class SessionPlayback:
             # An in-flight control may have completed since suspension.
             session.suspend()
             return False
-        node = player.assigned_node
-        if node is None or not self._owns_binding(session, player):
+        node = session.bound_node(player)
+        if node is None or not self.connection.owns_player(player):
             return False
         attempt = player.current_attempt
         try:
-            remote = await node.fetch_player(session.guild_id)
+            remote = await node.rest.fetch_player(session.guild_id)
         except mafic.HTTPNotFound:
             return False
         if (
@@ -379,19 +373,6 @@ class SessionPlayback:
         if not self.usable(session, player):
             return False
         return session.complete_recovery(player)
-
-    def _owns_binding(self, session: MusicSession, player: MusicPlayer) -> bool:
-        node = player.assigned_node
-        return (
-            session.active
-            and session.player is player
-            and node is not None
-            and self.connection.owns_node(node)
-            and node.available
-            and node.session_id == session.remote_session_id
-            and node.get_player(session.guild_id) is player
-            and self.connection.is_current_player(player)
-        )
 
     @staticmethod
     def _matches_resume(

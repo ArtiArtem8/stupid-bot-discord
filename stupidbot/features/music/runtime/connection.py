@@ -4,7 +4,6 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import Sequence
 from enum import Enum, auto
 from functools import partial
 from typing import TypeGuard
@@ -123,23 +122,12 @@ class _AvailabilityResult(Enum):
     TERMINAL_FAILURE = auto()
 
 
-def _is_retryable_connect_error(exc: Exception) -> bool:
-    # TLS verification and protocol errors share the connection-error base.
-    if isinstance(
-        exc,
-        (
-            aiohttp.ClientSSLError,
-            aiohttp.ServerFingerprintMismatch,
-            aiohttp.TooManyRedirects,
-        ),
-    ):
-        return False
-    if isinstance(exc, (mafic.HTTPException, aiohttp.ClientResponseError)):
-        return exc.status == 429 or 500 <= exc.status < 600
-    return isinstance(
-        exc,
-        (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError, TimeoutError),
-    )
+_CONNECT_ERRORS = (
+    aiohttp.ClientError,
+    TimeoutError,
+    mafic.HTTPException,
+    mafic.UnsupportedVersion,
+)
 
 
 class ConnectionManager:
@@ -154,14 +142,8 @@ class ConnectionManager:
         self._lazy_connect_task: asyncio.Task[None] | None = None
         self._join_locks: dict[int, asyncio.Lock] = {}
         self._voice_transitions: dict[int, tuple[MusicPlayer, object]] = {}
-        self._http: aiohttp.ClientSession | None = None
         self._closing = False
         self._connection_drain_task: asyncio.Task[None] | None = None
-
-    def _open_http(self) -> aiohttp.ClientSession:
-        return aiohttp.ClientSession(
-            timeout=aiohttp.ClientTimeout(total=config.LAVALINK_HTTP_TIMEOUT),
-        )
 
     async def drain_join(self, guild_id: int) -> None:
         """Wait for an accepted voice join after its admission has closed."""
@@ -201,7 +183,8 @@ class ConnectionManager:
             if time.monotonic() < self._next_connect_retry_at:
                 raise NodeNotConnectedError(MUSIC_SERVICE_UNAVAILABLE_MESSAGE)
 
-            await self._cleanup_failed_nodes()
+            for node in self.pool.failed_nodes:
+                await self._remove_node(node)
             failed_nodes = self.pool.failed_nodes
             if any(
                 not node.available or node in failed_nodes
@@ -214,8 +197,6 @@ class ConnectionManager:
                 raise NodeNotConnectedError(MUSIC_SERVICE_UNAVAILABLE_MESSAGE)
 
             logger.debug("Initializing Mafic node pool")
-            if self._http is None or self._http.closed:
-                self._http = self._open_http()
             try:
                 async with asyncio.timeout(config.LAVALINK_CONNECT_TIMEOUT):
                     await self.pool.create_node(
@@ -224,16 +205,18 @@ class ConnectionManager:
                         password=config.LAVALINK_PASSWORD,
                         label=config.LAVALINK_NODE_LABEL,
                         secure=config.LAVALINK_SECURE,
-                        session=self._http,
+                        http_timeout=aiohttp.ClientTimeout(
+                            total=config.LAVALINK_HTTP_TIMEOUT
+                        ),
                         player_cls=MusicPlayer,
                     )
                 self._last_connect_error = None
                 self._next_connect_retry_at = 0.0
                 logger.info("Mafic node pool initialized successfully")
 
-            except (aiohttp.ClientError, TimeoutError, mafic.HTTPException) as exc:
+            except _CONNECT_ERRORS as exc:
                 self._last_connect_error = type(exc).__name__
-                if not _is_retryable_connect_error(exc):
+                if not mafic.is_retryable_connect_error(exc):
                     raise
                 self._next_connect_retry_at = (
                     time.monotonic() + config.LAVALINK_CONNECT_RETRY_DELAY
@@ -245,18 +228,14 @@ class ConnectionManager:
                 raise NodeNotConnectedError(MUSIC_SERVICE_UNAVAILABLE_MESSAGE) from exc
 
     async def _close_failed_node(self, node: mafic.Node[discord.Client]) -> None:
-        # The pool has one configured node. Its supplied HTTP session is ours
-        # to abort if that node's terminal cleanup can no longer make progress.
         try:
-            if self._http is not None:
-                await self._http.close()
             await node.close()
         except Exception:
             logger.debug("Failed to close failed Mafic node", exc_info=True)
 
     def has_ready_node(self) -> bool:
         """Return whether the pool has a usable Lavalink node."""
-        return any(node.available for node in self.pool.nodes)
+        return bool(self.pool.nodes)
 
     def owns_node(self, node: mafic.Node[discord.Client]) -> bool:
         return self.pool.label_to_node.get(node.label) is node
@@ -275,17 +254,21 @@ class ConnectionManager:
         guild = self.bot.get_guild(player.guild.id)
         return guild is not None and guild.voice_client is player
 
-    def is_player_usable(self, player: object) -> TypeGuard[MusicPlayer]:
-        """Return whether a current, connected player uses an available node."""
-        if not self.is_current_player(player) or player.connected is not True:
+    def owns_player(self, player: object) -> TypeGuard[MusicPlayer]:
+        """Check both registries even while the voice connection is recovering."""
+        if not self.is_current_player(player):
             return False
         node = player.assigned_node
         return (
             node is not None
+            and self.owns_node(node)
+            and node.available
             and node.get_player(player.guild.id) is player
-            and node in self.pool.nodes
-            and node.available is True
         )
+
+    def is_player_usable(self, player: object) -> TypeGuard[MusicPlayer]:
+        """Require a connected voice transport before issuing commands."""
+        return self.owns_player(player) and player.connected
 
     def _log_player_state(
         self,
@@ -323,7 +306,7 @@ class ConnectionManager:
             connected,
             node is not None and node.get_player(player_guild_id) is player,
             node.label if node is not None else None,
-            node is not None and node in self.pool.nodes,
+            node is not None and self.owns_node(node),
             node.available if node is not None else None,
         )
 
@@ -377,7 +360,7 @@ class ConnectionManager:
             await self.initialize()
         except NodeNotConnectedError:
             return _AvailabilityResult.RETRY_LATER
-        except (aiohttp.ClientError, TimeoutError, mafic.HTTPException) as exc:
+        except _CONNECT_ERRORS as exc:
             # initialize converts retryable external failures to NodeNotConnectedError.
             logger.warning(
                 "Lavalink unavailable due to terminal connection failure (%s)",
@@ -450,11 +433,7 @@ class ConnectionManager:
         """Drain connection work and report whether the pool finished closing."""
         await self.stop_connecting()
         _closing_music_pools.add(self.pool)
-        try:
-            return await _close_pool(self.pool)
-        finally:
-            if self._http is not None:
-                await self._http.close()
+        return await _close_pool(self.pool)
 
     async def _await_owned_cleanup(self, task: asyncio.Task[None]) -> None:
         """Wait for the escalation period despite repeated cancellation.
@@ -477,62 +456,6 @@ class ConnectionManager:
 
         if cancelled is not None:
             raise cancelled
-
-    async def _finish_player_teardown(
-        self,
-        player: mafic.Player[discord.Client],
-        node: mafic.Node[discord.Client],
-    ) -> None:
-        """Wait for started teardown or start one only for a still-owned player."""
-        try:
-            if player.disconnect_started:
-                await player.wait_for_disconnect()
-            elif player.assigned_node is node and player.guild.voice_client is player:
-                await player.disconnect(force=True)
-        except Exception:
-            logger.debug(
-                "Failed to disconnect player left on unavailable node %s",
-                node.label,
-                exc_info=True,
-            )
-
-    async def _drain_node_players(
-        self,
-        players: Sequence[mafic.Player[discord.Client]],
-        node: mafic.Node[discord.Client],
-    ) -> None:
-        """Finish player teardowns for a node outside the pool."""
-        if not players:
-            return
-        results = await asyncio.gather(
-            *(self._finish_player_teardown(player, node) for player in players),
-            return_exceptions=True,
-        )
-        for result in results:
-            if isinstance(result, BaseException):
-                logger.debug(
-                    "Failed to finish remaining player teardown on %s",
-                    node.label,
-                    exc_info=(type(result), result, result.__traceback__),
-                )
-
-    async def _cleanup_node(
-        self,
-        node: mafic.Node[discord.Client],
-        *,
-        remove_from_pool: bool,
-    ) -> None:
-        """Quiesce the node and finish teardown through its current owner."""
-        if remove_from_pool and (
-            self.owns_node(node) or node in self.pool.failed_nodes
-        ):
-            # Mafic removes the node: it quiesces the transport, snapshots
-            # players afterwards and owns their teardown and the final close.
-            await self.pool.remove_node(node, transfer_players=False)
-            return
-        await node.quiesce()
-        await self._drain_node_players(tuple(node.players), node)
-        await self._close_failed_node(node)
 
     async def _finish_failed_cleanup(
         self,
@@ -565,15 +488,14 @@ class ConnectionManager:
                 node.label,
             )
 
-    async def _remove_or_close_node(self, node: mafic.Node[discord.Client]) -> None:
+    async def _remove_node(self, node: mafic.Node[discord.Client]) -> None:
         """Remove one unavailable node, escalating after the cleanup deadline.
 
         Mafic owns quiescing and player teardown; this manager owns the
         deadline and the escalation that aborts a stalled REST request.
         """
-        remove_from_pool = self.owns_node(node) or node in self.pool.failed_nodes
         cleanup = asyncio.create_task(
-            self._cleanup_node(node, remove_from_pool=remove_from_pool)
+            self.pool.remove_node(node, transfer_players=False)
         )
         try:
             async with asyncio.timeout(config.LAVALINK_CLEANUP_TIMEOUT):
@@ -594,10 +516,6 @@ class ConnectionManager:
 
         finish = asyncio.create_task(self._finish_failed_cleanup(node, cleanup))
         await self._await_owned_cleanup(finish)
-
-    async def _cleanup_failed_nodes(self) -> None:
-        for node in self.pool.failed_nodes:
-            await self._remove_or_close_node(node)
 
     def get_player(
         self,

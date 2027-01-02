@@ -1,6 +1,6 @@
 [project]
 name = "stupid-bot-discord"
-version = "3.5.0"
+version = "3.5.1"
 description = "Discord bot for music, voice profiles and birthday greetings"
 authors = [
     { name = "ArtiArtem8", email = "ArtiArtem8@users.noreply.github.com" },
@@ -36,7 +36,7 @@ dev = [
 package = false
 
 [tool.uv.sources]
-mafic = { git = "https://github.com/ArtiArtem8/mafic.git", rev = "498beb7ee2ab12b48c1dd6937285f6d2486fff93" }
+mafic = { git = "https://github.com/ArtiArtem8/mafic.git", rev = "b8787f66ba9a11af7b850a57e575a901a22402de" }
 
 [tool.ruff]
 line-length = 88

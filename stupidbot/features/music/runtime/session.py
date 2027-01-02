@@ -162,6 +162,15 @@ class MusicSession:
         if isinstance(player.channel, (discord.VoiceChannel, discord.StageChannel)):
             self.channel = player.channel
 
+    def bound_node(self, player: MusicPlayer) -> mafic.Node[discord.Client] | None:
+        """Return the active binding only within its original Lavalink session."""
+        if not self.active or self.player is not player:
+            return None
+        node = player.assigned_node
+        if node is None or node.session_id != self.remote_session_id:
+            return None
+        return node
+
     def admit(
         self,
         player: MusicPlayer,

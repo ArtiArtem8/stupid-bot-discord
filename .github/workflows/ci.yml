@@ -28,6 +28,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Verify bundled Lavalink JARs
+        working-directory: docker/lavalink
+        run: sha256sum Lavalink.jar plugins/*.jar | diff -u SHA256SUMS -
+
       - name: Check Linux launcher
         run: |
           test -x runstupidbot.sh

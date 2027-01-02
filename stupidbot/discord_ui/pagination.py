@@ -1,4 +1,3 @@
-import logging
 from collections.abc import Awaitable, Callable
 from typing import Protocol, Self, override
 
@@ -13,9 +12,7 @@ from stupidbot.discord_ui.emojis import (
     NEXT_PAGE_EMOJI,
     PREVIOUS_PAGE_EMOJI,
 )
-from stupidbot.discord_ui.interaction_flow import TRANSPORT_ERRORS
-
-logger = logging.getLogger(__name__)
+from stupidbot.discord_ui.interaction_flow import deferred_placeholder
 
 
 class PaginationData(Protocol):
@@ -98,9 +95,10 @@ class ManagedView(discord.ui.View):
             is discord.InteractionResponseType.deferred_channel_message
         ):
             if silent and not ephemeral:
-                self._message = await _send_deferred_quietly(
-                    interaction, embed=embed, view=self
-                )
+                async with deferred_placeholder(interaction, "…"):
+                    self._message = await interaction.followup.send(
+                        embed=embed, view=self, silent=True, wait=True
+                    )
             else:
                 self._message = await interaction.edit_original_response(
                     view=self, embed=embed
@@ -114,31 +112,6 @@ class ManagedView(discord.ui.View):
         )
         if isinstance(response.resource, discord.InteractionMessage):
             self._message = response.resource
-
-
-async def _send_deferred_quietly(
-    interaction: Interaction, *, embed: discord.Embed, view: ManagedView
-) -> discord.WebhookMessage:
-    """Send a public deferred reply without notifications.
-
-    Discord cannot add SUPPRESS_NOTIFICATIONS when editing a deferred reply, so
-    the deferred message is completed with a placeholder, the panel is sent as
-    a silent follow-up, and the placeholder is removed.
-    """
-    await interaction.edit_original_response(
-        content="…", embed=None, attachments=[], view=None
-    )
-    message = await interaction.followup.send(
-        embed=embed, view=view, silent=True, wait=True
-    )
-    try:
-        await interaction.delete_original_response()
-    except (discord.HTTPException, *TRANSPORT_ERRORS):
-        logger.debug(
-            "Could not remove the deferred response placeholder",
-            exc_info=True,
-        )
-    return message
 
 
 class BasePaginator(ManagedView):

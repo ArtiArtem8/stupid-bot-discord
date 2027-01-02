@@ -73,7 +73,7 @@ class TestMusicErrors(unittest.TestCase):
     def test_track_load_failure_uses_source_unavailable_message(self) -> None:
         error = mafic.TrackLoadException(
             message="load failed",
-            severity="COMMON",
+            severity="common",
             cause="backend detail",
         )
 
@@ -87,6 +87,7 @@ class TestMusicErrors(unittest.TestCase):
 
     def test_node_transport_failures_use_service_unavailable_message(self) -> None:
         for error in (
+            mafic.TrackLoadProtocolError("unexpected load type"),
             aiohttp.ClientConnectionError("down"),
             TimeoutError("timed out"),
         ):

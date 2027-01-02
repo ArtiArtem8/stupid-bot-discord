@@ -88,12 +88,7 @@ class PlaybackEventHandlers:
         if self._closing:
             return None
         session = self.state.get_session(player.guild.id)
-        node = player.assigned_node
-        if (
-            session is None
-            or node is None
-            or node.session_id != session.remote_session_id
-        ):
+        if session is None or session.bound_node(player) is None:
             return None
         voice_client = player.guild.voice_client
         if voice_client is not None and voice_client is not player:

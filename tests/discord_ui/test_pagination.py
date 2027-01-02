@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import discord
 
+from stupidbot.discord_ui.feedback import FeedbackUI
 from stupidbot.discord_ui.pagination import BasePaginator, CallbackButton, ManagedView
 
 
@@ -42,6 +43,7 @@ class TestManagedView(unittest.IsolatedAsyncioTestCase):
             discord.InteractionResponseType.deferred_channel_message
         )
         interaction.edit_original_response = AsyncMock()
+        interaction.extras = {}
         interaction.delete_original_response = AsyncMock()
         message = MagicMock(spec=discord.WebhookMessage)
         interaction.followup = MagicMock()
@@ -60,6 +62,29 @@ class TestManagedView(unittest.IsolatedAsyncioTestCase):
         interaction.response.send_message.assert_not_awaited()
         await view.on_timeout()
         message.edit.assert_awaited_once_with(view=None)
+
+    async def test_failed_panel_removes_placeholder_and_keeps_feedback_private(
+        self,
+    ) -> None:
+        view = ManagedView()
+        self.addCleanup(view.stop)
+        interaction = MagicMock(spec=discord.Interaction)
+        interaction.extras = {}
+        interaction.response.is_done.return_value = True
+        interaction.response.type = (
+            discord.InteractionResponseType.deferred_channel_message
+        )
+        interaction.followup.send = AsyncMock(side_effect=[TimeoutError(), MagicMock()])
+
+        with self.assertRaises(TimeoutError):
+            await view.send(interaction, embed=discord.Embed(), silent=True)
+        interaction.delete_original_response.assert_awaited_once()
+
+        await FeedbackUI.send(interaction, description="Private error", ephemeral=True)
+        interaction.edit_original_response.assert_awaited_once()
+        self.assertEqual(interaction.followup.send.await_count, 2)
+        feedback = interaction.followup.send.await_args_list[-1]
+        self.assertTrue(feedback.kwargs["ephemeral"])
 
 
 class TestCallbackButton(unittest.IsolatedAsyncioTestCase):

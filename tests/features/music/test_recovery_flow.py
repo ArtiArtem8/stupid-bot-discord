@@ -2,12 +2,11 @@
 
 import asyncio
 import copy
-import secrets
 import unittest
 from collections.abc import Mapping
 from time import monotonic
 from typing import Literal, override
-from unittest.mock import ANY, AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, PropertyMock, patch
 
 import discord
 import mafic
@@ -35,29 +34,13 @@ from stupidbot.features.music.results import (
 from stupidbot.features.music.runtime import recovery as recovery_module
 from stupidbot.features.music.runtime import state as state_module
 from stupidbot.features.music.runtime.session import MusicRun, MusicSession
-from tests.features.music.fixtures import make_playlist, make_track
+from tests.features.music.fixtures import (
+    make_playlist,
+    make_track,
+    player_payload,
+    track_payload,
+)
 from tests.storage.fixtures import temporary_database
-
-
-def track_payload(
-    track: mafic.Track, metadata: Mapping[str, JSONValue]
-) -> TrackWithInfo:
-    return {
-        "encoded": track.id,
-        "info": {
-            "identifier": track.identifier,
-            "isSeekable": track.seekable,
-            "author": track.author,
-            "length": track.length,
-            "isStream": track.stream,
-            "position": 0,
-            "title": track.title,
-            "uri": track.uri,
-            "sourceName": track.source,
-        },
-        "userData": dict(metadata),
-        "pluginInfo": {},
-    }
 
 
 class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
@@ -66,7 +49,7 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         _, database = await temporary_database(self)
         self.volumes = VolumeRepository(database)
         await self.volumes.save(VolumeData(1, 37))
-        self.bot = MagicMock(spec=commands.Bot)
+        self.bot = MagicMock(spec=commands.Bot, shard_count=None)
         self.bot.is_closed.return_value = False
         self.guild = MagicMock(spec=discord.Guild, id=1, voice_client=None)
         self.guild.change_voice_state = AsyncMock()
@@ -95,16 +78,24 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
             password=self.id(),
             client=self.bot,
         )
-        self.node._version = 4
-        self.node._session_id = "initial"
-        self.node._available = True
+        self.session_id = self.enterContext(
+            patch.object(
+                mafic.Node, "session_id", new=PropertyMock(return_value="initial")
+            )
+        )
+        self.available = self.enterContext(
+            patch.object(mafic.Node, "available", new=PropertyMock(return_value=True))
+        )
         self.destroy = self.enterContext(
-            patch.object(mafic.Node, "destroy", new=AsyncMock())
+            patch.object(mafic.Node, "_destroy_managed_player", new=AsyncMock())
         )
         self.enterContext(
-            patch.object(mafic.Node, "fetch_player", side_effect=self._fetch_player)
+            patch.object(
+                mafic.RESTClient, "fetch_player", side_effect=self._fetch_player
+            )
         )
 
+        self.launch_payloads: dict[str, TrackWithInfo] = {}
         self.launches: list[tuple[str, int | None, bool | None]] = []
         self.launch_error: Exception | None = None
         self.control_errors: dict[tuple[int | None, bool | None], Exception] = {}
@@ -114,7 +105,9 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         self.release_playback.set()
         self.enterContext(
             patch.object(
-                mafic.Node, "update", new=AsyncMock(side_effect=self._update_player)
+                mafic.Node,
+                "_update_managed_player",
+                new=AsyncMock(side_effect=self._update_player),
             )
         )
         tracks = [
@@ -155,24 +148,13 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         self.guild.voice_client = None
 
     async def _connect_voice(self, **_kwargs: object) -> MusicPlayer:
-        self.remote: PlayerPayload = {
-            "guildId": "1",
-            "track": None,
-            "paused": False,
-            "volume": 100,
-            "filters": {},
-            "state": {"time": 1000, "position": 0, "connected": True, "ping": 1},
-            "voice": {
-                "sessionId": "session",
-                "token": secrets.token_hex(16),
-                "endpoint": "voice.example.com",
-                "channelId": "10",
-            },
-        }
+        self.remote = player_payload(1)
         player = MusicPlayer(self.bot, self.channel)
-        player._node = self.node
+        voice = self.remote["voice"]
+        await player.on_voice_server_update(
+            {"guild_id": "1", "token": voice["token"], "endpoint": voice["endpoint"]}
+        )
         player.set_state(copy.deepcopy(self.remote))
-        self.node.add_player(1, player)
         self.guild.voice_client = player
         return player
 
@@ -207,6 +189,12 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         position: int | None,
         pause: bool | None,
     ) -> None:
+        payload = track_payload(track, user_data or {})
+        token = payload["userData"][PLAYBACK_USER_DATA_KEY]
+        if not isinstance(token, str):
+            self.fail("Expected an attempt token")
+        # Lavalink can emit an end before acknowledging the launch.
+        self.launch_payloads[token] = payload
         self.launches.append((track.identifier, position, pause))
         self.playback_requested.set()
         try:
@@ -217,7 +205,7 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
             raise
         if self.launch_error is not None:
             raise self.launch_error
-        self.remote["track"] = track_payload(track, user_data or {})
+        self.remote["track"] = payload
 
     def _current_player(self) -> MusicPlayer:
         player = self.components.connection.get_player(1)
@@ -246,13 +234,13 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         attempt: PlaybackAttempt,
         reason: Literal["finished", "loadFailed"] = "finished",
     ) -> mafic.TrackEndEvent[MusicPlayer]:
-        track = copy.copy(attempt.entry.track)
-        track.user_data = {PLAYBACK_USER_DATA_KEY: attempt.event_token}
+        launched = self.launch_payloads[attempt.event_token]
+        track = mafic.Track.from_data_with_info(launched)
         payload: TrackEndPayload = {
             "op": "event",
             "type": "TrackEndEvent",
             "guildId": "1",
-            "track": track_payload(track, track.user_data),
+            "track": launched,
             "reason": reason,
         }
         if player.assigned_node is not None:
@@ -260,13 +248,13 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         return mafic.TrackEndEvent(player=player, track=track, payload=payload)
 
     async def _outage(self) -> None:
-        self.node._available = False
+        self.available.return_value = False
         await self.components.voice_lifecycle.on_node_unavailable(self.node)
 
     async def _ready(self, *, new_session: bool = False) -> None:
         if new_session:
-            self.node._session_id = "replacement"
-        self.node._available = True
+            self.session_id.return_value = "replacement"
+        self.available.return_value = True
         await self.components.voice_lifecycle.on_node_ready(self.node)
 
     async def test_pause_and_resume_report_the_state_applied_to_playback(self) -> None:
@@ -760,7 +748,7 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         for session in (failed, expired):
             session.recovery_deadline = monotonic() - 1
         await self._outage()
-        self.node._available = True
+        self.available.return_value = True
         self.bot.get_guild.side_effect = {1: self.guild}.get
 
         original_end = service.end_session
@@ -1136,10 +1124,8 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         service = self.components.service
         attempt = self._attempt(self.original)
         old_waiting = self.session.snapshot().queue
-        tracks = [make_track("front"), make_track("second")]
-        with patch.object(
-            self.original, "fetch_tracks", return_value=make_playlist("front", tracks)
-        ):
+        playlist = make_playlist("front", [make_track("front"), make_track("second")])
+        with patch.object(self.original, "fetch_tracks", return_value=playlist):
             result = await service.play(
                 self.guild, self.channel, "lookup", 42, 20, placement="next"
             )
@@ -1149,7 +1135,7 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
             self.fail("Expected playlist acceptance")
         waiting = self.session.snapshot().queue
         self.assertEqual(waiting[:2], data["undo_entries"])
-        self.assertEqual([entry.track for entry in waiting[:2]], tracks)
+        self.assertEqual([entry.track for entry in waiting[:2]], playlist[:])
         self.assertEqual(waiting[2:], old_waiting)
         self.assertIs(self.original.current_attempt, attempt)
 
@@ -1193,7 +1179,12 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
         exception = MagicMock(
             player=self.original,
             track=end.track,
-            exception={"message": "source refused", "severity": "common"},
+            exception={
+                "message": "source refused",
+                "severity": "common",
+                "cause": "refused",
+                "causeStackTrace": "",
+            },
         )
         handler = self.components.playback_events
         await handler._on_track_exception(exception)
@@ -1258,7 +1249,7 @@ class TestComposedSessionRecovery(unittest.IsolatedAsyncioTestCase):
     async def test_voice_close_4006_recovers_missing_player(self) -> None:
         snapshot = self.session.snapshot()
         with patch.object(
-            mafic.Node, "fetch_player", side_effect=mafic.HTTPNotFound("missing")
+            mafic.RESTClient, "fetch_player", side_effect=mafic.HTTPNotFound("missing")
         ):
             await self.components.voice_lifecycle._on_websocket_closed(
                 mafic.WebSocketClosedEvent(
