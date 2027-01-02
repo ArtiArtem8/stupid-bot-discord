@@ -235,7 +235,7 @@ class ConnectionManager:
 
     def has_ready_node(self) -> bool:
         """Return whether the pool has a usable Lavalink node."""
-        return any(node.available for node in self.pool.nodes)
+        return bool(self.pool.nodes)
 
     def owns_node(self, node: mafic.Node[discord.Client]) -> bool:
         return self.pool.label_to_node.get(node.label) is node
@@ -254,17 +254,21 @@ class ConnectionManager:
         guild = self.bot.get_guild(player.guild.id)
         return guild is not None and guild.voice_client is player
 
-    def is_player_usable(self, player: object) -> TypeGuard[MusicPlayer]:
-        """Return whether a current, connected player uses an available node."""
-        if not self.is_current_player(player) or player.connected is not True:
+    def owns_player(self, player: object) -> TypeGuard[MusicPlayer]:
+        """Check both registries even while the voice connection is recovering."""
+        if not self.is_current_player(player):
             return False
         node = player.assigned_node
         return (
             node is not None
+            and self.owns_node(node)
+            and node.available
             and node.get_player(player.guild.id) is player
-            and node in self.pool.nodes
-            and node.available is True
         )
+
+    def is_player_usable(self, player: object) -> TypeGuard[MusicPlayer]:
+        """Require a connected voice transport before issuing commands."""
+        return self.owns_player(player) and player.connected
 
     def _log_player_state(
         self,
@@ -302,7 +306,7 @@ class ConnectionManager:
             connected,
             node is not None and node.get_player(player_guild_id) is player,
             node.label if node is not None else None,
-            node is not None and node in self.pool.nodes,
+            node is not None and self.owns_node(node),
             node.available if node is not None else None,
         )
 

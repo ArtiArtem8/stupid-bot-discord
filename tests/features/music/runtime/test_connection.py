@@ -334,7 +334,7 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
 
         node = MagicMock(label="down", available=False)
         mock_pool = MagicMock(label_to_node={})
-        mock_pool.nodes = [node]
+        mock_pool.nodes = []
         mock_pool.label_to_node = {"down": node}
         mock_pool_class.return_value = mock_pool
         manager = ConnectionManager(self.bot)
@@ -401,6 +401,7 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
         guild.voice_client = current_player
         self.bot.get_guild.return_value = guild
         mock_pool_class.return_value.nodes = [node]
+        mock_pool_class.return_value.label_to_node = {node.label: node}
         manager = ConnectionManager(self.bot)
 
         result = manager.is_player_usable(other_player)
@@ -417,11 +418,23 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
         guild.voice_client = player
         self.bot.get_guild.return_value = guild
         mock_pool_class.return_value.nodes = [node]
+        mock_pool_class.return_value.label_to_node = {node.label: node}
         manager = ConnectionManager(self.bot)
 
         result = manager.is_player_usable(player)
 
         self.assertTrue(result)
+
+    def test_replacement_with_same_label_does_not_own_old_player(self) -> None:
+        guild = MagicMock(id=123)
+        old = MagicMock(label="MAIN", available=True)
+        player = _FakeMusicPlayer(guild, old)
+        guild.voice_client = player
+        self.bot.get_guild.return_value = guild
+        replacement = MagicMock(label="MAIN", available=True)
+        self.manager.pool = MagicMock(label_to_node={"MAIN": replacement})
+
+        self.assertFalse(self.manager.owns_player(player))
 
     @patch("stupidbot.features.music.runtime.connection.mafic.NodePool")
     def test_disconnected_current_player_is_not_usable(
@@ -433,11 +446,11 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
         guild.voice_client = player
         self.bot.get_guild.return_value = guild
         mock_pool_class.return_value.nodes = [node]
+        mock_pool_class.return_value.label_to_node = {node.label: node}
         manager = ConnectionManager(self.bot)
 
-        result = manager.is_player_usable(player)
-
-        self.assertFalse(result)
+        self.assertTrue(manager.owns_player(player))
+        self.assertFalse(manager.is_player_usable(player))
 
     async def test_join_already_connected(self) -> None:
         guild = MagicMock()
@@ -500,6 +513,7 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
         player = _FakeMusicPlayer(guild, node, connected=False)
         self.bot.get_guild.return_value = guild
         mock_pool_class.return_value.nodes = [node]
+        mock_pool_class.return_value.label_to_node = {node.label: node}
         manager = ConnectionManager(self.bot)
         channel = MagicMock(spec=discord.VoiceChannel)
 
@@ -1076,8 +1090,7 @@ class TestConnectionManager(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         guild = MagicMock(id=123)
         node = MagicMock(available=True)
-        mock_pool = MagicMock(label_to_node={})
-        mock_pool.nodes = [node]
+        mock_pool = MagicMock(label_to_node={node.label: node}, nodes=[node])
         mock_pool_class.return_value = mock_pool
         manager = ConnectionManager(self.bot)
         player = _FakeMusicPlayer(guild, node)
