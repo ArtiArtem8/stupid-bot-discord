@@ -123,23 +123,12 @@ class _AvailabilityResult(Enum):
     TERMINAL_FAILURE = auto()
 
 
-def _is_retryable_connect_error(exc: Exception) -> bool:
-    # TLS verification and protocol errors share the connection-error base.
-    if isinstance(
-        exc,
-        (
-            aiohttp.ClientSSLError,
-            aiohttp.ServerFingerprintMismatch,
-            aiohttp.TooManyRedirects,
-        ),
-    ):
-        return False
-    if isinstance(exc, (mafic.HTTPException, aiohttp.ClientResponseError)):
-        return exc.status == 429 or 500 <= exc.status < 600
-    return isinstance(
-        exc,
-        (aiohttp.ClientConnectionError, aiohttp.ClientPayloadError, TimeoutError),
-    )
+_CONNECT_ERRORS = (
+    aiohttp.ClientError,
+    TimeoutError,
+    mafic.HTTPException,
+    mafic.UnsupportedVersion,
+)
 
 
 class ConnectionManager:
@@ -231,9 +220,9 @@ class ConnectionManager:
                 self._next_connect_retry_at = 0.0
                 logger.info("Mafic node pool initialized successfully")
 
-            except (aiohttp.ClientError, TimeoutError, mafic.HTTPException) as exc:
+            except _CONNECT_ERRORS as exc:
                 self._last_connect_error = type(exc).__name__
-                if not _is_retryable_connect_error(exc):
+                if not mafic.is_retryable_connect_error(exc):
                     raise
                 self._next_connect_retry_at = (
                     time.monotonic() + config.LAVALINK_CONNECT_RETRY_DELAY
@@ -377,7 +366,7 @@ class ConnectionManager:
             await self.initialize()
         except NodeNotConnectedError:
             return _AvailabilityResult.RETRY_LATER
-        except (aiohttp.ClientError, TimeoutError, mafic.HTTPException) as exc:
+        except _CONNECT_ERRORS as exc:
             # initialize converts retryable external failures to NodeNotConnectedError.
             logger.warning(
                 "Lavalink unavailable due to terminal connection failure (%s)",

@@ -1809,6 +1809,7 @@ class TestNodeLifecycleRecovery(unittest.IsolatedAsyncioTestCase):
         self,
         *,
         close_first: bool = True,
+        server_version: str = "4.2.2",
         get_players: Callable[[web.Request], Awaitable[web.StreamResponse]]
         | None = None,
         delete_player: Callable[[web.Request], Awaitable[web.StreamResponse]]
@@ -1817,7 +1818,7 @@ class TestNodeLifecycleRecovery(unittest.IsolatedAsyncioTestCase):
         | None = None,
     ) -> int:
         async def version(_request: web.Request) -> web.Response:
-            return web.Response(text="4.2.2")
+            return web.Response(text=server_version)
 
         async def players(_request: web.Request) -> web.Response:
             return web.json_response([])
@@ -1882,6 +1883,19 @@ class TestNodeLifecycleRecovery(unittest.IsolatedAsyncioTestCase):
         guild.voice_client = player
         node._add_player(guild.id, player)
         return player
+
+    async def test_unsupported_version_blocks_join_before_voice_connect(self) -> None:
+        port = await self._start_server(server_version="4.1.9")
+        channel = MagicMock(spec=discord.VoiceChannel)
+        async with self._lavalink_config(port):
+            result = await self.manager.join(
+                MagicMock(id=1, voice_client=None), channel
+            )
+
+        self.assertEqual(result, (VoiceCheckResult.MUSIC_SERVICE_UNAVAILABLE, None))
+        self.assertTrue(self.manager.is_known_unavailable())
+        self.assertEqual(self.websocket_attempts, 0)
+        channel.connect.assert_not_awaited()
 
     async def test_stale_unavailable_does_not_remove_recovered_node(self) -> None:
         port = await self._start_server()
@@ -2477,6 +2491,7 @@ class TestLavalinkBootstrap(unittest.IsolatedAsyncioTestCase):
         connection_key = MagicMock(host="localhost", port=2333, is_ssl=True, ssl=True)
         errors = (
             mafic.HTTPUnauthorized("invalid credentials"),
+            mafic.UnsupportedVersion("4.1.9"),
             mafic.HTTPBadRequest("bad request"),
             mafic.HTTPNotFound("missing endpoint"),
             mafic.HTTPException(403, "forbidden"),
